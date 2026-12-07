@@ -32,7 +32,7 @@
 ## 安装提醒
 
 - 不要只拿 exe；同目录的 `runtime\`、`ui\`、`WebView2Loader.dll` 都要在。
-- 如果 VocoType 也开着，右 Alt 会打架；先退出它或换键。
+- 如果 VocoType 也开着，两个软件会抢右 Alt，先退出它或换键；这是热键冲突，不是哪一方的问题。
 - 安装版把配置/历史/模型放在 `%LOCALAPPDATA%\Voicelet`；便携版放在程序目录。
 
 ## 校验
