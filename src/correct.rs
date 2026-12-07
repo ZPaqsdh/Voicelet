@@ -1,0 +1,478 @@
+use crate::config::Hotword;
+use pinyin::ToPinyinMulti;
+
+pub struct Change {
+    pub from: String,
+    pub to: String,
+    pub layer: String,
+}
+
+// 近音声母/韵母表：只收常见混淆，避免把任何同韵的字都纠掉。
+const INITIAL_GROUPS: &[&[&str]] = &[
+    &["zh", "z"],
+    &["ch", "c"],
+    &["sh", "s"],
+    &["n", "l"],
+    &["f", "h"],
+    &["r", "l"],
+];
+const FINAL_GROUPS: &[&[&str]] = &[
+    &["an", "ang"],
+    &["en", "eng"],
+    &["in", "ing"],
+    &["ian", "iang"],
+    &["uan", "uang"],
+    &["un", "uen"],
+    &["v", "u"],
+    &["o", "uo"],
+];
+
+const INITIALS: &[&str] = &[
+    "zh", "ch", "sh", "b", "p", "m", "f", "d", "t", "n", "l", "g", "k", "h", "j", "q", "x", "r",
+    "z", "c", "s", "y", "w",
+];
+
+pub fn apply(text: &str, hotwords: &[Hotword], fuzzy: bool) -> (String, Vec<Change>) {
+    let mut t = text.to_string();
+    let mut changes = vec![];
+    for h in hotwords {
+        if !h.wrong.is_empty() && t.contains(&h.wrong) {
+            t = t.replace(&h.wrong, &h.word);
+            changes.push(Change {
+                from: h.wrong.clone(),
+                to: h.word.clone(),
+                layer: "词库".into(),
+            });
+        }
+    }
+    if fuzzy {
+        for h in hotwords {
+            let word_chars: Vec<char> = h.word.chars().collect();
+            if word_chars.len() < 2 || !word_chars.iter().all(|c| is_han(*c)) {
+                continue;
+            }
+            let chars: Vec<char> = t.chars().collect();
+            let n = word_chars.len();
+            let mut out = String::with_capacity(t.len() + 8);
+            let mut i = 0usize;
+            let mut changed = false;
+            while i < chars.len() {
+                if i + n <= chars.len() {
+                    let window = &chars[i..i + n];
+                    if window.iter().all(|c| is_han(*c))
+                        && window != word_chars.as_slice()
+                        && window_matches(window, &word_chars)
+                    {
+                        out.push_str(&h.word);
+                        changes.push(Change {
+                            from: window.iter().collect(),
+                            to: h.word.clone(),
+                            layer: "拼音".into(),
+                        });
+                        i += n;
+                        changed = true;
+                        continue;
+                    }
+                }
+                out.push(chars[i]);
+                i += 1;
+            }
+            if changed {
+                t = out;
+            }
+        }
+    }
+    (t, changes)
+}
+
+/// 常用缩写白名单：全大写时保留；其它全大写词转 Title Case。
+const ACRONYMS: &[&str] = &[
+    "AI", "API", "ASR", "CEO", "CLI", "CPU", "CSS", "CTO", "DLL", "DNS", "EXE", "GPU", "GUI",
+    "HTML", "HTTP", "HTTPS", "ID", "IDE", "IP", "IT", "JPG", "JS", "JSON", "LLM", "OCR", "OK",
+    "OS", "PC", "PDF", "PNG", "PPT", "SDK", "SQL", "TTS", "TXT", "UI", "URI", "URL", "USB", "UX",
+    "VPN", "WAV", "XML",
+];
+
+/// 英文 Title Case：全小写词首字母大写；全大写词转 Title Case（缩写白名单除外）；
+/// 混合大小写词（GitHub/iPhone）保持。跳过 URL/邮箱/代码/路径/数字/下划线/连字符。
+pub fn capitalize_english_words(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len() + 4);
+    let mut i = 0usize;
+    while i < chars.len() {
+        let c = chars[i];
+        if c.is_ascii_alphabetic() {
+            let start = i;
+            let mut j = i;
+            while j < chars.len() {
+                let ch = chars[j];
+                if ch.is_ascii_alphabetic() {
+                    j += 1;
+                } else if ch == '\'' || ch == '’' {
+                    j += 1;
+                } else {
+                    break;
+                }
+            }
+            let end = j;
+            let skipped = cap_context_skip(&chars, start, end);
+            let word: String = chars[start..end].iter().collect();
+            let letters: Vec<char> = word.chars().filter(|c| c.is_ascii_alphabetic()).collect();
+            let all_upper = !letters.is_empty() && letters.iter().all(|c| c.is_ascii_uppercase());
+            let all_lower = !letters.is_empty() && letters.iter().all(|c| c.is_ascii_lowercase());
+            if skipped || letters.is_empty() {
+                for ch in &chars[start..end] {
+                    out.push(*ch);
+                }
+            } else if all_upper {
+                let key = word.to_ascii_uppercase();
+                let base = key.strip_suffix("'S").unwrap_or(&key);
+                if ACRONYMS.contains(&key.as_str()) {
+                    for ch in &chars[start..end] {
+                        out.push(*ch);
+                    }
+                } else if ACRONYMS.contains(&base) && key.ends_with("'S") {
+                    // API'S -> API's
+                    let base_len = base.len();
+                    for (k, ch) in word.chars().enumerate() {
+                        if k < base_len {
+                            out.push(ch.to_ascii_uppercase());
+                        } else {
+                            out.push(ch.to_ascii_lowercase());
+                        }
+                    }
+                } else {
+                    // HELLO / DON'T -> Hello / Don't
+                    let mut first_letter = true;
+                    for ch in &chars[start..end] {
+                        if ch.is_ascii_alphabetic() {
+                            if first_letter {
+                                out.push(ch.to_ascii_uppercase());
+                                first_letter = false;
+                            } else {
+                                out.push(ch.to_ascii_lowercase());
+                            }
+                        } else {
+                            out.push(*ch);
+                        }
+                    }
+                }
+            } else if all_lower {
+                out.push(chars[start].to_ascii_uppercase());
+                for ch in &chars[start + 1..end] {
+                    out.push(*ch);
+                }
+            } else {
+                // 已混合大小写（GitHub/iPhone）保持
+                for ch in &chars[start..end] {
+                    out.push(*ch);
+                }
+            }
+            i = end;
+        } else {
+            out.push(c);
+            i += 1;
+        }
+    }
+    out
+}
+
+fn cap_context_skip(chars: &[char], start: usize, end: usize) -> bool {
+    const BLOCKERS: &[char] = &[
+        '@', '_', '/', '\\', ':', '=', '?', '&', '%', '#', '+', '-', '~', '|', '<', '>', '[', ']',
+        '{', '}', '(', ')',
+    ];
+    if start > 0 {
+        let p = chars[start - 1];
+        if BLOCKERS.contains(&p) || p.is_ascii_digit() {
+            return true;
+        }
+        // example.com 的 com：前一个 `.` 再前一个是字母 -> 域名，跳过。
+        if p == '.' && start >= 2 && chars[start - 2].is_ascii_alphanumeric() {
+            return true;
+        }
+    }
+    if let Some(n) = chars.get(end) {
+        if BLOCKERS.contains(n) || n.is_ascii_digit() {
+            return true;
+        }
+        // example.com 的 example：后一个 `.` 再后一个是字母/数字 -> 域名，跳过。
+        if *n == '.' {
+            if let Some(n2) = chars.get(end + 1) {
+                if n2.is_ascii_alphanumeric() {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// 纠错摘要，供日志与上屏结果展示（真实读取 from/to/layer）
+pub fn summarize(changes: &[Change]) -> String {
+    changes
+        .iter()
+        .map(|c| format!("[{}]{}=>{}", c.layer, c.from, c.to))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn is_han(c: char) -> bool {
+    matches!(c, '\u{4e00}'..='\u{9fff}')
+}
+
+fn pinyin_options(c: char) -> Vec<String> {
+    c.to_pinyin_multi()
+        .map(|m| {
+            m.into_iter()
+                .map(|p| normalize(p.plain()))
+                .collect::<Vec<String>>()
+        })
+        .unwrap_or_default()
+}
+
+fn normalize(s: &str) -> String {
+    // pinyin 0.10 的 plain 对 ü 输出 "lü"；统一成 v，和韵母表/split 保持一致。
+    s.replace('ü', "v").replace("u:", "v")
+}
+
+fn split_syllable(s: &str) -> (&str, &str) {
+    for init in INITIALS {
+        if let Some(rest) = s.strip_prefix(init) {
+            return (init, rest);
+        }
+    }
+    ("", s)
+}
+
+fn in_group(groups: &[&[&str]], a: &str, b: &str) -> bool {
+    a == b || groups.iter().any(|g| g.contains(&a) && g.contains(&b))
+}
+
+fn lev_le_one(a: &str, b: &str) -> bool {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    if a.len().abs_diff(b.len()) > 1 {
+        return false;
+    }
+    let (mut i, mut j, mut edits) = (0usize, 0usize, 0usize);
+    while i < a.len() && j < b.len() {
+        if a[i] == b[j] {
+            i += 1;
+            j += 1;
+            continue;
+        }
+        edits += 1;
+        if edits > 1 {
+            return false;
+        }
+        if a.len() > b.len() {
+            i += 1;
+        } else if b.len() > a.len() {
+            j += 1;
+        } else {
+            i += 1;
+            j += 1;
+        }
+    }
+    edits + (a.len() - i) + (b.len() - j) <= 1
+}
+
+fn syllable_cost(a: &str, b: &str) -> u8 {
+    if a == b {
+        return 0;
+    }
+    let (ia, fa) = split_syllable(a);
+    let (ib, fb) = split_syllable(b);
+    if in_group(INITIAL_GROUPS, ia, ib) && fa == fb {
+        return 1;
+    }
+    if ia == ib && in_group(FINAL_GROUPS, fa, fb) {
+        return 1;
+    }
+    if ia == ib && lev_le_one(fa, fb) {
+        return 1;
+    }
+    if fa == fb && lev_le_one(ia, ib) {
+        return 1;
+    }
+    if lev_le_one(a, b) && a.chars().count().min(b.chars().count()) >= 3 {
+        return 1;
+    }
+    2
+}
+
+fn char_cost(a: char, b: char) -> u8 {
+    if a == b {
+        return 0;
+    }
+    let pa = pinyin_options(a);
+    let pb = pinyin_options(b);
+    if pa.is_empty() || pb.is_empty() {
+        return 2;
+    }
+    let mut best = 2;
+    for x in &pa {
+        for y in &pb {
+            best = best.min(syllable_cost(x, y));
+        }
+    }
+    best
+}
+
+fn window_matches(window: &[char], word: &[char]) -> bool {
+    if window.len() != word.len() || window.len() < 2 {
+        return false;
+    }
+    let mut total = 0u8;
+    for (a, b) in window.iter().zip(word.iter()) {
+        let c = char_cost(*a, *b);
+        if c >= 2 {
+            return false;
+        }
+        total = total.saturating_add(c);
+    }
+    let limit = if window.len() <= 3 { 1 } else { 2 };
+    total <= limit
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hw(word: &str, wrong: &str) -> Hotword {
+        Hotword {
+            word: word.into(),
+            wrong: wrong.into(),
+            py: String::new(),
+            src: "test".into(),
+        }
+    }
+
+    #[test]
+    fn exact_wrong_is_replaced() {
+        let (t, ch) = apply("前文很好", &[hw("千问", "前文")], false);
+        assert_eq!(t, "千问很好");
+        assert_eq!(ch.len(), 1);
+    }
+
+    #[test]
+    fn correct_word_is_untouched() {
+        let (t, ch) = apply("千问很好", &[hw("千问", "前文")], true);
+        assert_eq!(t, "千问很好");
+        assert!(ch.is_empty());
+    }
+
+    #[test]
+    fn homophone_is_replaced_when_fuzzy_on() {
+        let (t, ch) = apply("前文很好", &[hw("千问", "")], true);
+        assert_eq!(t, "千问很好");
+        assert_eq!(ch[0].layer, "拼音");
+    }
+
+    #[test]
+    fn fuzzy_off_keeps_homophone() {
+        let (t, ch) = apply("前文很好", &[hw("千问", "")], false);
+        assert_eq!(t, "前文很好");
+        assert!(ch.is_empty());
+    }
+
+    #[test]
+    fn english_hotword_not_fuzzy_matched() {
+        let (t, _) = apply("mini vovo", &[hw("MiniVoco", "")], true);
+        assert_eq!(t, "mini vovo");
+    }
+
+    #[test]
+    fn learned_candidate_chain_is_applied() {
+        let (t, ch) = apply("放时间早上九点", &[hw("上班时间", "放时间")], true);
+        assert_eq!(t, "上班时间早上九点");
+        assert_eq!(ch[0].layer, "词库");
+    }
+
+    #[test]
+    fn near_sound_final_is_replaced() {
+        // 珀 po / 普 pu：声母相同，整音节距离 1
+        let (t, ch) = apply("克里普很好", &[hw("克里珀", "")], true);
+        assert_eq!(t, "克里珀很好");
+        assert_eq!(ch[0].layer, "拼音");
+    }
+
+    #[test]
+    fn heteronym_is_replaced() {
+        // 长有 zhang/chang 两读，常 chang 应能命中
+        let (t, _) = apply("常大以后", &[hw("长大", "")], true);
+        assert_eq!(t, "长大以后");
+    }
+
+    #[test]
+    fn unrelated_word_not_fuzzy_matched() {
+        let (t, ch) = apply("今天天气不错", &[hw("苹果", "")], true);
+        assert_eq!(t, "今天天气不错");
+        assert!(ch.is_empty());
+    }
+
+    #[test]
+    fn wrong_mapping_layer_wins_before_fuzzy() {
+        let (t, ch) = apply("前文很好", &[hw("千问", "前文")], true);
+        assert_eq!(t, "千问很好");
+        assert_eq!(ch[0].layer, "词库");
+    }
+
+    #[test]
+    fn english_title_case_each_word() {
+        assert_eq!(capitalize_english_words("hello world"), "Hello World");
+        assert_eq!(capitalize_english_words("hello. world"), "Hello. World");
+        assert_eq!(capitalize_english_words("don't stop"), "Don't Stop");
+        assert_eq!(
+            capitalize_english_words("你好 hello，world。hello."),
+            "你好 Hello，World。Hello."
+        );
+        assert_eq!(capitalize_english_words("i am here"), "I Am Here");
+    }
+
+    #[test]
+    fn english_title_case_skips_mixed_and_code() {
+        assert_eq!(
+            capitalize_english_words("GitHub iPhone API"),
+            "GitHub iPhone API"
+        );
+        assert_eq!(capitalize_english_words("HELLO hello"), "Hello Hello");
+        assert_eq!(
+            capitalize_english_words("visit https://example.com or mail a@b.com"),
+            "Visit https://example.com Or Mail a@b.com"
+        );
+        assert_eq!(
+            capitalize_english_words("foo_bar file.txt v1.2 1st"),
+            "foo_bar file.txt v1.2 1st"
+        );
+        assert_eq!(capitalize_english_words("hello-world"), "hello-world");
+    }
+
+    #[test]
+    fn english_all_caps_becomes_title_case() {
+        assert_eq!(
+            capitalize_english_words("HELLO MAER ARE YOU"),
+            "Hello Maer Are You"
+        );
+        assert_eq!(capitalize_english_words("DON'T STOP"), "Don't Stop");
+        assert_eq!(capitalize_english_words("I AM"), "I Am");
+        assert_eq!(
+            capitalize_english_words("USE THE API AND PDF"),
+            "Use The API And PDF"
+        );
+        assert_eq!(capitalize_english_words("API'S CPU URL"), "API's CPU URL");
+        assert_eq!(
+            capitalize_english_words("THE TRIVBAL CHIEF"),
+            "The Trivbal Chief"
+        );
+    }
+
+    #[test]
+    fn two_char_near_sound_is_conservative() {
+        // 两个音节都不同则不应纠（避免大面积误伤）
+        let (t, ch) = apply("香蕉很好", &[hw("苹果", "")], true);
+        assert_eq!(t, "香蕉很好");
+        assert!(ch.is_empty());
+    }
+}

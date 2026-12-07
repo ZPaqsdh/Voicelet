@@ -1,0 +1,4344 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod asr;
+mod audio;
+mod autostart;
+mod bar;
+mod brand;
+mod caret;
+mod config;
+mod correct;
+mod download;
+mod live_asr;
+mod orb;
+mod output;
+mod preflight;
+mod preview_diff;
+mod stream;
+mod textnorm;
+mod vad;
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering as AO};
+use std::sync::mpsc::{self, Sender};
+use std::sync::OnceLock;
+use std::sync::{Arc, Mutex};
+use tray_icon::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tray_icon::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use winit::application::ApplicationHandler;
+use winit::event::WindowEvent;
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::window::{Window, WindowId};
+use wry::http::Request;
+use wry::WebViewBuilder;
+
+#[derive(Clone)]
+enum Cmd {
+    Eval(String),
+    StartRec,
+    StopRec,
+    ToggleRec,
+    SaveConfig(String),
+    Log(String),
+    Reset,
+    GetConfig,
+    ListDevices,
+    Mem,
+    MicTest,
+    MicProbe(String),
+    BrowseDir,
+    PickModelDir,
+    ValidateModelDir(String),
+    ShowWindow,
+    HideWindow,
+    Exit,
+    ReregisterHotkey,
+    Output(String),
+    ConfirmHeld(String),
+    Copy(String),
+    StreamStart(String),
+    StreamProgress {
+        done: usize,
+        total: usize,
+    },
+    StreamEnd {
+        ok: bool,
+    },
+    ExportHistory,
+    Download(String, Option<usize>, bool),
+    DownloadProgress {
+        engine: String,
+        pct: f64,
+        done: u64,
+        total: u64,
+        msg: String,
+    },
+    CancelDownload,
+    DownloadDone {
+        engine: String,
+        ok: bool,
+        msg: String,
+    },
+    GetModel,
+    GetAutostart,
+    SetAutostart(bool),
+    OrbClick(bool),
+    OrbMenu,
+    OrbIdle(u32),
+    RecBusyDone,
+    BarHide(u64),
+    CancelRec,
+    OrbDragStart,
+    OrbMove(i32, i32),
+    OrbMoveEnd,
+    OrbHide,
+    WinDragStart,
+    WinMove(i32, i32),
+    WinDragEnd,
+    WinMin,
+    WinMax,
+    WinClose,
+    Bar {
+        st: String,
+        msg: String,
+    },
+    /// 流式预览引擎加载结果（不影响最终离线识别）。
+    PreviewEngine {
+        ok: bool,
+        msg: String,
+    },
+    PreviewPartial {
+        seq: u64,
+        text: String,
+        tokens: Vec<String>,
+        ts: Vec<f32>,
+    },
+    PreviewFinished {
+        seq: u64,
+        text: String,
+    },
+    PreviewError {
+        seq: u64,
+        msg: String,
+    },
+    PreviewHold {
+        seq: u64,
+        text: String,
+        reason: String,
+    },
+    PreviewFinal {
+        seq: u64,
+        text: String,
+        hot: Vec<(usize, usize)>,
+        weak: Vec<(usize, usize)>,
+    },
+    PreviewStartSend(u64),
+    PreviewPaste(u64),
+    PreviewDoneUi(u64),
+    PreviewSendDone {
+        anim: String,
+    },
+    PreviewHeight(u32),
+    PreviewReady,
+    PreviewHide(u64),
+    GetPreviewModel,
+    PreviewDownload(Option<usize>, bool),
+    PreviewDownloadProgress {
+        pct: f64,
+        done: u64,
+        total: u64,
+        msg: String,
+    },
+    PreviewDownloadDone {
+        ok: bool,
+        msg: String,
+    },
+}
+
+struct Shared {
+    root: PathBuf,
+    program_root: PathBuf,
+    preflight: preflight::Report,
+    cfg: Mutex<config::Config>,
+    rec: Mutex<Option<audio::Recorder>>,
+    rec_active: std::sync::atomic::AtomicBool,
+    rec_busy: std::sync::atomic::AtomicBool,
+    /// 从工作线程往 UI 线程推 JS 的通道（打字进度等）
+    tx_typing: Sender<String>,
+    /// 工作线程推 Cmd 的通道（桌面流式浮层等）
+    tx_cmd: Sender<Cmd>,
+}
+
+struct App {
+    shared: Arc<Shared>,
+    tx: Sender<Cmd>,
+    window: Option<Window>,
+    webview: Option<wry::WebView>,
+    bar: Option<bar::Bar>,
+    orb: Option<orb::Orb>,
+    stream: Option<stream::StreamOverlay>,
+    bar_id: Option<WindowId>,
+    bar_test: bool,
+    bar_flow_test: bool,
+    bar_flow_step: u8,
+    bar_flow_at: Option<std::time::Instant>,
+    bar_wav_test: Option<PathBuf>,
+    overlay_test: Option<config::DesktopMode>,
+    type_test: bool,
+    start_hidden: bool,
+    start_page: Option<String>,
+    bar_test_until: Option<std::time::Instant>,
+    /// 持有托盘句柄；drop 会移除托盘图标
+    #[allow(dead_code)]
+    tray: Option<tray_icon::TrayIcon>,
+    tray_rec_item: Option<MenuItem>,
+    mem_next: Option<std::time::Instant>,
+    /// 电平推送限频（30Hz）；事件循环可能被 WebView 消息唤醒得很频繁，
+    /// 不能按 tick 次数无脑 evaluate_script，否则会形成"eval→消息→再 eval"风暴。
+    level_next: Option<std::time::Instant>,
+    orb_drag_base: Option<(i32, i32)>,
+    /// 实时预览 worker；只在 desktop_preview 开启时创建。
+    live: Option<live_asr::LivePreview>,
+    preview_seq: u64,
+    last_preview: String,
+    preview_engine_ok: Option<bool>,
+    preview_final_text: String,
+    preview_send_started: bool,
+    preview_pasted: bool,
+    preview_target: isize,
+    preview_anim: String,
+    preview_paste_result: Option<(bool, String)>,
+    preview_demo: bool,
+}
+
+impl App {
+    fn eval(&self, js: &str) {
+        if let Some(w) = &self.webview {
+            let _ = w.evaluate_script(js);
+        }
+    }
+    fn push_cfg(&self) {
+        let c = self.shared.cfg.lock().unwrap().clone();
+        let pf = serde_json::to_string(&self.shared.preflight).unwrap();
+        // 预检先到，首启欢迎页打开时就能读到；配置随后触发路由/渲染。
+        self.eval(&format!(
+            "window.__preflight && __preflight({}); window.__realConfig && __realConfig({}); window.__appVersion && __appVersion('{}')",
+            pf,
+            serde_json::to_string(&c).unwrap(),
+            env!("CARGO_PKG_VERSION")
+        ));
+    }
+    fn push_preview_model(&self) {
+        let dir = self.shared.cfg.lock().unwrap().model_dir(&self.shared.root);
+        let found = live_asr::find_preview_model(&dir);
+        let sources: Vec<String> = download::sources("preview")
+            .into_iter()
+            .map(|s| s.label)
+            .collect();
+        let payload = serde_json::json!({
+            "ready": found.is_some(),
+            "dir": found.as_ref().map(|p| p.display().to_string()).unwrap_or_default(),
+            "modelDir": dir.display().to_string(),
+            "bytes": download::PREVIEW_SPEC.bytes,
+            "sources": sources,
+            "engineOk": self.preview_engine_ok,
+        });
+        self.eval(&format!(
+            "window.__previewModel&&window.__previewModel({payload})"
+        ));
+    }
+
+    fn push_model(&self) {
+        let (dir, mdir, engine) = {
+            let g = self.shared.cfg.lock().unwrap();
+            (
+                g.model_dir(&self.shared.root),
+                g.settings.mdir.clone(),
+                g.settings.engine.clone(),
+            )
+        };
+        let engines = ["sensevoice", "qwen", "firered"];
+        let checks: Vec<(&str, asr::ModelCheck, bool)> = engines
+            .iter()
+            .map(|e| {
+                let c = asr::check(e, &dir);
+                let ok = c.has_model && c.has_tokens;
+                (*e, c, ok)
+            })
+            .collect();
+        {
+            // 配置文件里的 downloaded 只作缓存；每次推送都按磁盘实际状态纠正，避免“假已下载”。
+            let mut g = self.shared.cfg.lock().unwrap();
+            let mut changed = false;
+            for (e, _, ok) in &checks {
+                changed |= g.downloaded.set(e, *ok);
+            }
+            if changed {
+                if let Err(e) = g.save(&self.shared.root) {
+                    log_cfg_error(&self.shared.root, "保存模型状态", &e);
+                }
+            }
+        }
+        let ready = checks
+            .iter()
+            .map(|(e, _, ok)| ((*e).to_string(), serde_json::Value::Bool(*ok)))
+            .collect::<serde_json::Map<String, serde_json::Value>>();
+        let dirs = checks
+            .iter()
+            .map(|(e, c, _)| ((*e).to_string(), serde_json::Value::String(c.dir.clone())))
+            .collect::<serde_json::Map<String, serde_json::Value>>();
+        let source_labels = engines
+            .iter()
+            .map(|e| {
+                let labels = download::sources(e)
+                    .into_iter()
+                    .map(|s| serde_json::Value::String(s.label))
+                    .collect::<Vec<_>>();
+                ((*e).to_string(), serde_json::Value::Array(labels))
+            })
+            .collect::<serde_json::Map<String, serde_json::Value>>();
+        let sense_ok = checks
+            .iter()
+            .find(|(e, _, _)| *e == "sensevoice")
+            .map(|(_, _, ok)| *ok)
+            .unwrap_or(false);
+        let exe = std::env::current_exe()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default();
+        let v = serde_json::json!({
+            "dir": dir.display().to_string(),
+            "actual": checks.iter().find(|(e,_,_)| *e==engine).map(|(_,c,_)| c.dir.clone()).unwrap_or_default(),
+            "mdir": mdir,
+            "engine": engine,
+            "ready": ready,
+            "dirs": dirs,
+            "sources": source_labels,
+            "exe": exe,
+            "root": self.shared.program_root.display().to_string(),
+            "models": dir.display().to_string(),
+            "config": self.shared.root.join("config.json").display().to_string(),
+            "logs": self.shared.root.join("data").join("logs").join(brand::LOG_FILE).display().to_string(),
+            "ok": sense_ok,
+        });
+        self.eval(&format!("window.__realModel && __realModel({v})"));
+    }
+
+    fn set_orb(&mut self, st: &str) {
+        let seq = ORB_SEQ.fetch_add(1, AO::SeqCst) + 1;
+        if let Some(o) = &mut self.orb {
+            o.state(st);
+        }
+        if st == "err" {
+            let tx = self.tx.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(1800));
+                let _ = tx.send(Cmd::OrbIdle(seq));
+            });
+        }
+    }
+
+    /// 建窗后如果前台被自家窗口抢走：普通启动还原到主窗，自启动/自检还原到建窗前窗口。
+    fn restore_startup_focus(&self, prev: isize) {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::System::Threading::GetCurrentProcessId;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetForegroundWindow, GetWindowThreadProcessId, IsWindow, SetForegroundWindow,
+        };
+        unsafe {
+            let cur = GetForegroundWindow();
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(cur, Some(&mut pid as *mut u32));
+            if pid != GetCurrentProcessId() {
+                return; // 前台已属于别的应用/用户，别抢
+            }
+            if !self.bar_test && !self.start_hidden {
+                let main = MAIN_HWND.load(AO::SeqCst);
+                if main != 0 && cur.0 as isize != main {
+                    let _ = SetForegroundWindow(HWND(main as *mut core::ffi::c_void));
+                }
+                return;
+            }
+            if prev != 0 && prev != cur.0 as isize {
+                let h = HWND(prev as *mut core::ffi::c_void);
+                if IsWindow(Some(h)).as_bool() {
+                    let _ = SetForegroundWindow(h);
+                }
+            }
+        }
+    }
+
+    fn push_mem(&self) {
+        let (mb, n) = mem_mb();
+        self.eval(&format!(
+            "window.__memMB={mb};window.__realMem && __realMem({mb},{n})"
+        ));
+    }
+    fn overlay_mode(&self) -> config::DesktopMode {
+        if let Some(m) = self.overlay_test {
+            return m;
+        }
+        self.shared.cfg.lock().unwrap().settings.desktop_mode()
+    }
+
+    fn hide_bar(&mut self) {
+        if let Some(b) = &mut self.bar {
+            b.hide();
+        }
+    }
+
+    fn hide_stream(&mut self) {
+        if let Some(s) = &mut self.stream {
+            s.hide();
+        }
+    }
+
+    /// 所有语音条显示都走这里：预览/无浮层模式下绝不弹 bar。
+    fn show_bar(&mut self, st: &str, msg: &str) {
+        match self.overlay_mode() {
+            config::DesktopMode::Bar => {
+                self.hide_stream();
+                if let Some(b) = &mut self.bar {
+                    b.show(st, msg);
+                }
+            }
+            config::DesktopMode::Preview => {
+                self.hide_bar();
+                match st {
+                    "rec" => self.show_preview_arm(msg),
+                    "busy" => self.show_preview_finalizing(msg),
+                    "err" => self.show_preview_error(msg),
+                    _ => {}
+                }
+            }
+            config::DesktopMode::None => {
+                self.hide_bar();
+                self.hide_stream();
+            }
+        }
+    }
+
+    fn show_preview_arm(&mut self, msg: &str) {
+        let (theme, pos, anim) = {
+            let c = self.shared.cfg.lock().unwrap();
+            (
+                c.settings.theme.clone(),
+                c.settings.preview_pos.clone(),
+                if self.preview_demo {
+                    self.preview_anim.clone()
+                } else {
+                    c.settings.preview_anim.clone()
+                },
+            )
+        };
+        self.preview_target = caret::foreground_hwnd();
+        let _ = append_log(
+            &self.shared.root,
+            &format!(
+                "[{}] [preview] target {}",
+                now_cn().0,
+                caret::hwnd_info(self.preview_target)
+            ),
+        );
+        self.preview_anim = match anim.as_str() {
+            "collapse" => "collapse",
+            "float" => "float",
+            "delayed" => "delayed",
+            _ => "float",
+        }
+        .into();
+        self.preview_final_text.clear();
+        self.preview_send_started = false;
+        self.preview_pasted = false;
+        self.preview_paste_result = None;
+        if let Some(s) = &mut self.stream {
+            s.show_arm(&stream::ArmCfg {
+                theme,
+                pos,
+                anim: self.preview_anim.clone(),
+                msg: msg.to_string(),
+            });
+        }
+    }
+
+    fn show_preview_finalizing(&mut self, msg: &str) {
+        if let Some(s) = &mut self.stream {
+            s.finalizing(msg);
+        }
+    }
+
+    fn show_preview_text(&mut self, text: &str) {
+        if self.overlay_mode() != config::DesktopMode::Preview {
+            self.hide_stream();
+            return;
+        }
+        self.hide_bar();
+        if let Some(s) = &mut self.stream {
+            s.show_text(text);
+        }
+    }
+
+    fn show_preview_error(&mut self, msg: &str) {
+        if self.overlay_mode() != config::DesktopMode::Preview {
+            return;
+        }
+        self.hide_bar();
+        if let Some(s) = &mut self.stream {
+            s.show_error(msg);
+        }
+    }
+
+    fn finish_preview(&mut self, ok: bool) {
+        if self.overlay_mode() != config::DesktopMode::Preview {
+            return;
+        }
+        if let Some(s) = &mut self.stream {
+            s.finish(ok);
+        }
+    }
+
+    fn start_preview_demo(&mut self) {
+        self.preview_seq = 1;
+        self.preview_pasted = false;
+        self.preview_send_started = false;
+        self.preview_paste_result = None;
+        self.show_preview_arm("正在听…（演示）");
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let steps = [
+                (1000u64, "你好"),
+                (700, "你好世界"),
+                (700, "你好世界今天"),
+                (700, "你好世界今天天气不错"),
+                (800, "你好世界今天天气不错我们出去玩吧"),
+            ];
+            for (ms, text) in steps {
+                std::thread::sleep(std::time::Duration::from_millis(ms));
+                let _ = tx.send(Cmd::PreviewPartial {
+                    seq: 1,
+                    text: text.into(),
+                    tokens: Vec::new(),
+                    ts: Vec::new(),
+                });
+            }
+            std::thread::sleep(std::time::Duration::from_millis(900));
+            let _ = tx.send(Cmd::PreviewFinal {
+                seq: 1,
+                text: "你好，世界，今天天气不错，我们出去玩吧。".into(),
+                hot: vec![(0, 2)],
+                weak: vec![(2, 4), (16, 18)],
+            });
+        });
+    }
+
+    fn preview_paste(&mut self, seq: u64) {
+        if seq != self.preview_seq || self.preview_pasted {
+            return;
+        }
+        self.preview_pasted = true;
+        if self.preview_demo {
+            self.preview_paste_result = Some((true, "演示发送".into()));
+            return;
+        }
+        let text = self.preview_final_text.clone();
+        let target = self.preview_target;
+        let fg = caret::foreground_hwnd();
+        let _ = append_log(
+            &self.shared.root,
+            &format!(
+                "[{}] [preview] paste {}字 target={} fg={} {} {}",
+                now_cn().0,
+                text.chars().count(),
+                caret::hwnd_info(target),
+                caret::hwnd_info(fg),
+                caret::focus_info(target),
+                caret::modifier_state()
+            ),
+        );
+        if target != 0 && fg != target {
+            let _ = output::copy_text(&text);
+            self.preview_paste_result = Some((false, "已复制 · 前台已切换".into()));
+            return;
+        }
+        let focus = caret::focus_hwnd(target).unwrap_or(0);
+        let res = if focus != 0 {
+            output::paste_to_control(&text, focus)
+        } else {
+            output::paste_text(&text)
+        };
+        match res {
+            Ok(()) => {
+                self.preview_paste_result = Some((true, "已发送".into()));
+            }
+            Err(e) => {
+                self.preview_paste_result = Some((false, format!("粘贴失败：{e}")));
+            }
+        }
+    }
+
+    fn hide_disallowed_overlays(&mut self) {
+        let mode = self.overlay_mode();
+        if mode != config::DesktopMode::Bar {
+            self.hide_bar();
+        }
+        if mode != config::DesktopMode::Preview {
+            self.hide_stream();
+        }
+    }
+
+    fn show_window(&self) {
+        if let Some(w) = &self.window {
+            w.set_visible(true);
+            w.set_minimized(false);
+            restyle_window(w);
+            w.focus_window();
+        }
+    }
+}
+
+impl ApplicationHandler<Cmd> for App {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        if self.window.is_some() || self.bar.is_some() {
+            return;
+        }
+        // 记录建窗前的真实前台：winit 建第一个窗口时可能把它设成前台，
+        // 即使 with_active(false) + WS_EX_NOACTIVATE。悬浮条/流式窗绝不能抢焦点。
+        let prev_fg =
+            unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow().0 as isize };
+        // --bar-test 只建语音条，不弹主窗，避免测试时抢占桌面
+        if !self.bar_test {
+            self.build_main(el);
+        }
+        self.build_bar(el);
+        self.build_orb(el);
+        self.build_stream(el);
+        self.restore_startup_focus(prev_fg);
+        if let Some(pg) = self.start_page.clone() {
+            let tx = self.tx.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(1200));
+                let _ = tx.send(Cmd::Eval(format!("try{{var n=document.querySelector('.navitem[data-page=\"{pg}\"]');if(n)n.click();}}catch(e){{}}")));
+            });
+        }
+        self.push_cfg();
+        self.push_model();
+        self.push_preview_model();
+        self.push_mem();
+        if self.preview_demo {
+            self.start_preview_demo();
+        }
+    }
+
+    fn user_event(&mut self, el: &ActiveEventLoop, cmd: Cmd) {
+        match cmd {
+            Cmd::ToggleRec => {
+                use std::sync::atomic::Ordering;
+                if self.shared.rec_busy.load(Ordering::SeqCst) {
+                    self.eval("__realToast('正在识别，请稍等')");
+                    return;
+                }
+                if self.shared.rec_active.load(Ordering::SeqCst) {
+                    self.user_event(el, Cmd::StopRec);
+                } else {
+                    self.user_event(el, Cmd::StartRec);
+                }
+            }
+            Cmd::Eval(js) => self.eval(&js),
+            Cmd::ReregisterHotkey => {
+                let g = self.shared.cfg.lock().unwrap();
+                apply_hotkey(&g.settings.hotkey, g.settings.mode == "hold");
+                drop(g);
+                let hk = config::hotkey_string(&self.shared.cfg.lock().unwrap().settings.hotkey);
+                let _ = append_log(
+                    &self.shared.root,
+                    &format!("[{}] 热键注册 {hk}", now_cn().0),
+                );
+            }
+            Cmd::GetConfig => self.push_cfg(),
+            Cmd::GetModel => {
+                self.push_model();
+                self.push_preview_model();
+            }
+            Cmd::GetAutostart => {
+                let on = autostart::is_enabled();
+                self.eval(&format!(
+                    "window.__autostart && __autostart({}, '')",
+                    if on { "true" } else { "false" }
+                ));
+            }
+            Cmd::SetAutostart(on) => {
+                let exe = std::env::current_exe().ok();
+                let res = exe
+                    .as_deref()
+                    .ok_or_else(|| anyhow::anyhow!("无法获取程序路径"))
+                    .and_then(|p| autostart::set_enabled(on, p));
+                match res {
+                    Ok(()) => {
+                        let msg = if on {
+                            "已开启开机自启动（静默到托盘）"
+                        } else {
+                            "已关闭开机自启动"
+                        };
+                        let _ = append_log(
+                            &self.shared.root,
+                            &format!("[{}] [autostart] {msg}", now_cn().0),
+                        );
+                        let js = format!(
+                            "window.__autostart && __autostart({}, ''); window.__realToast && __realToast({}, 'ok')",
+                            if on { "true" } else { "false" },
+                            serde_json::to_string(msg).unwrap_or_else(|_| "\"已完成\"".into())
+                        );
+                        self.eval(&js);
+                    }
+                    Err(e) => {
+                        let msg = format!("开机自启动设置失败：{e}");
+                        let _ = append_log(
+                            &self.shared.root,
+                            &format!("[{}] [autostart] {msg}", now_cn().0),
+                        );
+                        let js = format!(
+                            "window.__autostart && __autostart({}, {}); window.__realToast && __realToast({}, 'err')",
+                            if on { "false" } else { "true" },
+                            serde_json::to_string(&msg).unwrap_or_else(|_| "\"设置失败\"".into()),
+                            serde_json::to_string(&msg).unwrap_or_else(|_| "\"设置失败\"".into())
+                        );
+                        self.eval(&js);
+                    }
+                }
+            }
+            Cmd::OrbClick(stop) => {
+                // 球的点击带“点击瞬间球处于什么状态”：停止点击延迟到识别结束/空闲时才到，
+                // 也只能 Stop，不会反过来又开一段。
+                use std::sync::atomic::Ordering;
+                if self.shared.rec_busy.load(Ordering::SeqCst) {
+                    self.eval("__realToast('正在识别，请稍等')");
+                    return;
+                }
+                if stop {
+                    self.user_event(el, Cmd::StopRec);
+                } else {
+                    self.user_event(el, Cmd::StartRec);
+                }
+            }
+            Cmd::OrbMenu => orb_menu(el, &self.tx),
+            Cmd::OrbIdle(seq) => {
+                if ORB_SEQ.load(AO::SeqCst) == seq
+                    && !self.shared.rec_active.load(AO::SeqCst)
+                    && !self.shared.rec_busy.load(AO::SeqCst)
+                {
+                    if let Some(o) = &mut self.orb {
+                        o.state("idle");
+                    }
+                }
+            }
+            Cmd::RecBusyDone => {
+                self.shared.rec_busy.store(false, AO::SeqCst);
+            }
+            Cmd::CancelRec => {
+                use std::sync::atomic::Ordering;
+                if self.shared.rec_active.swap(false, Ordering::SeqCst) {
+                    let g = self.shared.rec.lock().unwrap();
+                    if let Some(r) = g.as_ref() {
+                        let _ = r.stop();
+                    }
+                    drop(g);
+                    self.eval("__realState('idle')");
+                    self.hide_bar();
+                    self.hide_stream();
+                    self.set_orb("idle");
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!(
+                            "[{}] trigger CancelRec (modifier-only + other key)",
+                            now_cn().0
+                        ),
+                    );
+                }
+            }
+            Cmd::BarHide(seq) => {
+                if let Some(b) = &mut self.bar {
+                    b.hide_if_seq(seq);
+                }
+            }
+            Cmd::OrbDragStart => {
+                self.orb_drag_base = self.orb.as_ref().map(|o| o.pos());
+            }
+            Cmd::OrbMove(dx, dy) => {
+                if let (Some(o), Some((bx, by))) = (&self.orb, self.orb_drag_base) {
+                    o.move_to(bx, by, dx, dy);
+                }
+            }
+            Cmd::OrbMoveEnd => {
+                self.orb_drag_base = None;
+            }
+            Cmd::OrbHide => {
+                if let Some(o) = &self.orb {
+                    o.set_visible(false);
+                }
+                let mut g = self.shared.cfg.lock().unwrap();
+                g.settings.orb = false;
+                if let Err(e) = g.save(&self.shared.root) {
+                    log_cfg_error(&self.shared.root, "保存悬浮球状态", &e);
+                }
+                drop(g);
+                self.eval("try{S.settings.orb=false;var o=document.getElementById('sw-orb');if(o)o.checked=false;}catch(e){}__realToast('悬浮状态球已隐藏，可在设置里重新打开')");
+            }
+
+            Cmd::WinDragStart => drag_begin(),
+            Cmd::WinMove(x, y) => drag_move(x, y),
+            Cmd::WinDragEnd => {
+                *DRAG.lock().unwrap() = None;
+            }
+            Cmd::WinMin => {
+                if let Some(w) = &self.window {
+                    w.set_minimized(true);
+                }
+            }
+            Cmd::WinMax => {
+                if let Some(w) = &self.window {
+                    let maxed = !w.is_maximized();
+                    w.set_maximized(maxed);
+                    restyle_window(w);
+                    self.eval(&format!(
+                        "try{{window.__setWinMaxed&&__setWinMaxed({})}}catch(e){{}}",
+                        maxed
+                    ));
+                }
+            }
+            Cmd::WinClose => {
+                if let Some(w) = &self.window {
+                    w.set_visible(false);
+                }
+            }
+            Cmd::Mem => self.push_mem(),
+            Cmd::ListDevices => {
+                let devs = audio::list_input_devices();
+                self.eval(&format!(
+                    "window.__realDevices && __realDevices({})",
+                    serde_json::to_string(&devs).unwrap()
+                ));
+            }
+            Cmd::ShowWindow => self.show_window(),
+            Cmd::HideWindow => {
+                if let Some(w) = &self.window {
+                    w.set_visible(false);
+                }
+            }
+            Cmd::Exit => {
+                el.exit();
+            }
+            Cmd::MicTest => {
+                self.eval("window.__micState && __micState('checking')");
+                let dev = self.shared.cfg.lock().unwrap().settings.dev.clone();
+                let (same, recording) = {
+                    let g = self.shared.rec.lock().unwrap();
+                    match g.as_ref() {
+                        Some(r) => (r.pref == dev, r.is_recording()),
+                        None => (false, false),
+                    }
+                };
+                let res = if same && recording {
+                    Ok(())
+                } else {
+                    if !recording {
+                        // 非录音状态：清掉旧流，按所选设备严格打开一次。
+                        *self.shared.rec.lock().unwrap() = None;
+                    }
+                    audio::Recorder::probe(&dev)
+                };
+                match res {
+                    Ok(()) => {
+                        let _ = append_log(
+                            &self.shared.root,
+                            &format!("[{}] [mic] 设备检测成功：{dev}", now_cn().0),
+                        );
+                        self.eval("window.__micState && __micState('ok')");
+                    }
+                    Err(e) => {
+                        let _ = append_log(
+                            &self.shared.root,
+                            &format!("[{}] [mic] 设备检测失败：{dev}（{e}）", now_cn().0),
+                        );
+                        self.eval("window.__micState && __micState('err')");
+                    }
+                }
+            }
+            Cmd::MicProbe(dev_arg) => {
+                let dev = if dev_arg.is_empty() {
+                    self.shared.cfg.lock().unwrap().settings.dev.clone()
+                } else {
+                    dev_arg
+                };
+                let active = self.shared.rec_active.load(AO::SeqCst);
+                let busy = self.shared.rec_busy.load(AO::SeqCst);
+                if active || busy {
+                    self.eval("window.__micProbe && window.__micProbe({ok:false,peak:0,err:'正在录音/识别，请结束当前任务后再检测'})");
+                } else {
+                    self.eval("window.__micProbeState && window.__micProbeState('checking')");
+                    let tx = self.tx.clone();
+                    std::thread::spawn(move || {
+                        let js = match audio::Recorder::measure_peak(&dev, 1400) {
+                            Ok(peak) => format!(
+                                "window.__micProbe && window.__micProbe({{ok:{},peak:{:.4},err:''}})",
+                                peak > 0.02,
+                                peak
+                            ),
+                            Err(e) => format!(
+                                "window.__micProbe && window.__micProbe({{ok:false,peak:0,err:{}}})",
+                                serde_json::to_string(&format!("{e}")).unwrap()
+                            ),
+                        };
+                        let _ = tx.send(Cmd::Eval(js));
+                    });
+                }
+            }
+            Cmd::BrowseDir => {
+                let tx = self.tx.clone();
+                std::thread::spawn(move || {
+                    if let Some(p) = pick_folder() {
+                        let _ = tx.send(Cmd::Eval(format!(
+                            "window.__realDir && __realDir({})",
+                            serde_json::to_string(&p).unwrap()
+                        )));
+                    }
+                });
+            }
+            Cmd::PickModelDir => {
+                let tx = self.tx.clone();
+                std::thread::spawn(move || {
+                    if let Some(p) = pick_folder() {
+                        let chk = download::validate_dir(std::path::Path::new(&p));
+                        let _ = tx.send(Cmd::Eval(format!(
+                            "window.__modelDirCheck && __modelDirCheck({})",
+                            serde_json::to_string(&chk).unwrap()
+                        )));
+                    }
+                });
+            }
+            Cmd::ValidateModelDir(path) => {
+                let tx = self.tx.clone();
+                std::thread::spawn(move || {
+                    let chk = download::validate_dir(std::path::Path::new(&path));
+                    let _ = tx.send(Cmd::Eval(format!(
+                        "window.__modelDirCheck && __modelDirCheck({})",
+                        serde_json::to_string(&chk).unwrap()
+                    )));
+                });
+            }
+            Cmd::StartRec => {
+                use std::sync::atomic::Ordering;
+                let _ = append_log(
+                    &self.shared.root,
+                    &format!("[{}] trigger StartRec", now_cn().0),
+                );
+                if self.shared.rec_busy.load(Ordering::SeqCst) {
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!("[{}] trigger StartRec rejected (busy)", now_cn().0),
+                    );
+                    self.eval("__realToast('正在识别，请稍等')");
+                    return;
+                }
+                let (dev, preview_on, model_dir, engine) = {
+                    let c = self.shared.cfg.lock().unwrap();
+                    (
+                        c.settings.dev.clone(),
+                        c.settings.desktop_preview,
+                        c.model_dir(&self.shared.root),
+                        c.settings.engine.clone(),
+                    )
+                };
+                let check = asr::check(&engine, &model_dir);
+                if !(check.has_model && check.has_tokens) {
+                    let name = download::spec(&engine).map(|s| s.name).unwrap_or("识别");
+                    let msg = format!("{name} 模型未就绪，请先下载或选择模型目录");
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!("[{}] [model] StartRec rejected: {msg}", now_cn().0),
+                    );
+                    self.eval(&format!(
+                        "__realToast({},'err')",
+                        serde_json::to_string(&msg).unwrap()
+                    ));
+                    self.eval("__realState('idle')");
+                    return;
+                }
+                if !voicelet_shared::preview_gate(
+                    preview_on,
+                    live_asr::find_preview_model(&model_dir).is_some(),
+                ) {
+                    let msg = "预览模型未下载，已阻止预览录音；请先在设置页下载预览模型";
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!(
+                            "[{}] [preview] StartRec rejected: model missing",
+                            now_cn().0
+                        ),
+                    );
+                    self.eval(&format!(
+                        "__realToast({},'err')",
+                        serde_json::to_string(&msg).unwrap()
+                    ));
+                    self.eval("__realState('idle')");
+                    self.push_preview_model();
+                    return;
+                }
+                if self.shared.rec_active.swap(true, Ordering::SeqCst) {
+                    return;
+                } // 去重：热键/球/胶囊
+                  // 先把语音条亮出来（内部会收起文字窗），声卡初始化再在后台完成；
+                  // 否则用户按住后长时间看不到反馈。
+                self.show_bar("rec", "正在听…");
+                self.eval("__realState('rec')");
+                self.set_orb("rec");
+                if let Some(it) = &self.tray_rec_item {
+                    let _ = it.set_text("停止录音");
+                }
+                if preview_on {
+                    if self.live.is_none() {
+                        self.live = Some(live_asr::LivePreview::spawn(
+                            self.shared.program_root.clone(),
+                            model_dir,
+                            self.tx.clone(),
+                        ));
+                    }
+                    self.preview_seq = self.preview_seq.wrapping_add(1);
+                    self.last_preview.clear();
+                }
+                let mut g = self.shared.rec.lock().unwrap();
+                // 换了输入设备就重建采集流（否则整个进程都还用旧设备）
+                if g.as_ref().map(|r| r.pref != dev).unwrap_or(true) {
+                    *g = None;
+                }
+                if g.is_none() {
+                    match audio::Recorder::new(&dev) {
+                        Ok(r) => *g = Some(r),
+                        Err(e) => {
+                            self.shared.rec_active.store(false, Ordering::SeqCst);
+                            let msg = format!("录音设备错误: {e}");
+                            self.eval(&format!(
+                                "__realToast({},'err')",
+                                serde_json::to_string(&msg).unwrap()
+                            ));
+                            drop(g);
+                            self.eval("__realState('idle')");
+                            self.show_bar("err", &msg);
+                            self.set_orb("err");
+                            if let Some(it) = &self.tray_rec_item {
+                                let _ = it.set_text("开始录音");
+                            }
+                            return;
+                        }
+                    }
+                }
+                if let Some(r) = g.as_ref() {
+                    if preview_on {
+                        if let Some(live) = &self.live {
+                            r.set_tap(Some(live.audio_tx()));
+                            live.start(self.preview_seq, r.rate);
+                        }
+                    }
+                    r.start();
+                }
+                drop(g);
+            }
+            Cmd::StopRec => {
+                use std::sync::atomic::Ordering;
+                let _ = append_log(
+                    &self.shared.root,
+                    &format!("[{}] trigger StopRec", now_cn().0),
+                );
+                if !self.shared.rec_active.swap(false, Ordering::SeqCst) {
+                    return;
+                } // 去重
+                  // 从停下这一刻就进入 busy，堵住“停下→开线程”之间再起一段的竞态。
+                self.shared.rec_busy.store(true, Ordering::SeqCst);
+                // 先切圆圈/停波形，再复制音频 buffer；否则松键后还会看到波形残留
+                self.eval("__realState('busy')");
+                self.show_bar("busy", "识别中…");
+                self.set_orb("busy");
+                if let Some(it) = &self.tray_rec_item {
+                    let _ = it.set_text("开始录音");
+                }
+                let (samples, rate) = {
+                    let g = self.shared.rec.lock().unwrap();
+                    if let Some(r) = g.as_ref() {
+                        r.set_tap(None);
+                    }
+                    if let Some(live) = &self.live {
+                        live.stop();
+                    }
+                    match g.as_ref() {
+                        Some(r) => (r.stop(), r.rate),
+                        None => (vec![], 48000),
+                    }
+                };
+                if samples.len() < 1600 {
+                    self.shared.rec_busy.store(false, Ordering::SeqCst);
+                    self.eval("__realState('idle','未检测到语音')");
+                    self.set_orb("err");
+                    self.show_bar("err", "没收到声音 · 说话时间太短");
+                    return;
+                }
+                let sh = self.shared.clone();
+                let tx = self.tx.clone();
+                let pseq = self.preview_seq;
+                let ptext = self.last_preview.clone();
+                let preview_on = self.shared.cfg.lock().unwrap().settings.desktop_preview;
+                let finished = Arc::new(AtomicBool::new(false));
+                let cancel = Arc::new(AtomicBool::new(false));
+                let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+                {
+                    let sh_wd = sh.clone();
+                    let tx_wd = tx.clone();
+                    let finished_wd = finished.clone();
+                    let cancel_wd = cancel.clone();
+                    std::thread::spawn(move || {
+                        if done_rx
+                            .recv_timeout(std::time::Duration::from_secs(45))
+                            .is_ok()
+                        {
+                            return;
+                        }
+                        if finished_wd
+                            .compare_exchange(false, true, AO::SeqCst, AO::SeqCst)
+                            .is_err()
+                        {
+                            return;
+                        }
+                        cancel_wd.store(true, AO::SeqCst);
+                        sh_wd.rec_busy.store(false, AO::SeqCst);
+                        let msg = "识别超时（45秒）· 已停止，未上屏；请拆短再试".to_string();
+                        let _ =
+                            append_log(&sh_wd.root, &format!("[{}] [watchdog] {msg}", now_cn().0));
+                        let js = serde_json::to_string(&msg).unwrap();
+                        let _ = tx_wd.send(Cmd::Eval(format!(
+                            "__realState('idle',{js});__realToast({js},'err')"
+                        )));
+                        let _ = tx_wd.send(Cmd::Bar {
+                            st: "err".into(),
+                            msg: msg.clone(),
+                        });
+                        if preview_on {
+                            let _ = tx_wd.send(Cmd::PreviewError {
+                                seq: pseq,
+                                msg: msg.clone(),
+                            });
+                        }
+                        let _ = tx_wd.send(Cmd::RecBusyDone);
+                    });
+                    let sh_worker = sh.clone();
+                    let tx_worker = tx.clone();
+                    let finished_worker = finished.clone();
+                    let cancel_worker = cancel.clone();
+                    std::thread::spawn(move || {
+                        let res = process_utterance(
+                            &sh_worker,
+                            &samples,
+                            rate,
+                            pseq,
+                            &ptext,
+                            &cancel_worker,
+                        );
+                        if finished_worker
+                            .compare_exchange(false, true, AO::SeqCst, AO::SeqCst)
+                            .is_err()
+                        {
+                            let _ = append_log(
+                                &sh_worker.root,
+                                &format!(
+                                    "[{}] [utterance] late result ignored after timeout",
+                                    now_cn().0
+                                ),
+                            );
+                            let _ = done_tx.send(());
+                            return;
+                        }
+                        match res {
+                            Ok((js, _nchars, _ms)) => {
+                                let _ = tx_worker.send(Cmd::Eval(js));
+                                let _ = tx_worker.send(Cmd::RecBusyDone);
+                            }
+                            Err(e) => {
+                                let msg = format!("{e}");
+                                let _ = append_log(
+                                    &sh_worker.root,
+                                    &format!("[{}] [utterance] error: {msg}", now_cn().0),
+                                );
+                                let js = serde_json::to_string(&msg).unwrap();
+                                let _ = tx_worker.send(Cmd::Eval(format!(
+                                    "__realState('idle',{js});__realToast({js},'err')"
+                                )));
+                                let _ = tx_worker.send(Cmd::Bar {
+                                    st: "err".into(),
+                                    msg: msg.clone(),
+                                });
+                                if preview_on {
+                                    let _ = tx_worker.send(Cmd::PreviewError { seq: pseq, msg });
+                                }
+                                let _ = tx_worker.send(Cmd::RecBusyDone);
+                            }
+                        }
+                        let _ = done_tx.send(());
+                    });
+                }
+            }
+            Cmd::PreviewEngine { ok, msg } => {
+                self.preview_engine_ok = Some(ok);
+                let _ = append_log(
+                    &self.shared.root,
+                    &format!(
+                        "[{}] [preview] 流式引擎{} {}",
+                        now_cn().0,
+                        if ok { "就绪" } else { "失败" },
+                        msg
+                    ),
+                );
+                if ok {
+                    self.push_preview_model();
+                } else {
+                    let text = format!("预览引擎启动失败：{msg}");
+                    self.eval(&format!(
+                        "__realToast({},'err');window.__previewEngineError&&window.__previewEngineError({})",
+                        serde_json::to_string(&text).unwrap(),
+                        serde_json::to_string(&text).unwrap()
+                    ));
+                    self.push_preview_model();
+                }
+            }
+            Cmd::PreviewPartial {
+                seq,
+                text,
+                tokens,
+                ts,
+            } => {
+                if seq != self.preview_seq {
+                    return;
+                }
+                let (hw, auto_punc) = {
+                    let c = self.shared.cfg.lock().unwrap();
+                    (c.hotwords.clone(), c.settings.auto_punc)
+                };
+                let text = textnorm::format_preview_live(&text, &tokens, &ts, &hw, auto_punc);
+                let first = self.last_preview.is_empty() && !text.is_empty();
+                self.last_preview = text.clone();
+                if let Some(s) = &mut self.stream {
+                    s.partial(&text);
+                }
+                if first {
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!(
+                            "[{}] [preview] first partial seq={} {}字",
+                            now_cn().0,
+                            seq,
+                            text.chars().count()
+                        ),
+                    );
+                }
+            }
+            Cmd::PreviewFinished { seq, text } => {
+                if seq == self.preview_seq {
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!(
+                            "[{}] [preview] finished seq={} {}字",
+                            now_cn().0,
+                            seq,
+                            text.chars().count()
+                        ),
+                    );
+                    self.last_preview = text;
+                }
+            }
+            Cmd::PreviewError { seq, msg } => {
+                if seq == self.preview_seq {
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!("[{}] [preview] error seq={} {}", now_cn().0, seq, msg),
+                    );
+                    self.show_preview_error(&msg);
+                }
+            }
+            Cmd::PreviewHold { seq, text, reason } => {
+                if seq == self.preview_seq {
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!("[{}] [preview] hold seq={} {reason}", now_cn().0, seq),
+                    );
+                    if let Some(s) = &mut self.stream {
+                        s.hold(&text, &reason);
+                    }
+                }
+            }
+            Cmd::PreviewFinal {
+                seq,
+                text,
+                hot,
+                weak,
+            } => {
+                if seq != self.preview_seq {
+                    return;
+                }
+                self.preview_final_text = text.clone();
+                if let Some(s) = &mut self.stream {
+                    s.show_final(&text, &hot, &weak);
+                } else {
+                    self.show_preview_error("预览窗不可用");
+                    return;
+                }
+                let tx = self.tx.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(450));
+                    let _ = tx.send(Cmd::PreviewStartSend(seq));
+                });
+            }
+            Cmd::PreviewStartSend(seq) => {
+                if seq != self.preview_seq || self.preview_send_started {
+                    return;
+                }
+                if self.preview_final_text.is_empty() {
+                    self.show_preview_error("预览定稿为空");
+                    return;
+                }
+                self.preview_send_started = true;
+                let anim = self.preview_anim.clone();
+                if let Some(s) = &mut self.stream {
+                    s.send(&anim);
+                }
+                let duration = match anim.as_str() {
+                    "float" => 420,
+                    "delayed" => 420,
+                    _ => 320,
+                };
+                if anim == "delayed" {
+                    let tx = self.tx.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_millis(420));
+                        let _ = tx.send(Cmd::PreviewPaste(seq));
+                    });
+                } else {
+                    self.preview_paste(seq);
+                }
+                let tx = self.tx.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(duration + 40));
+                    let _ = tx.send(Cmd::PreviewDoneUi(seq));
+                });
+            }
+            Cmd::PreviewPaste(seq) => {
+                self.preview_paste(seq);
+            }
+            Cmd::PreviewDoneUi(seq) => {
+                if seq != self.preview_seq {
+                    return;
+                }
+                let (ok, msg) = self
+                    .preview_paste_result
+                    .clone()
+                    .unwrap_or_else(|| (false, "发送超时".into()));
+                if let Some(s) = &mut self.stream {
+                    s.done(ok, &msg);
+                }
+                let _ = append_log(
+                    &self.shared.root,
+                    &format!(
+                        "[{}] [preview] done seq={} ok={} {}",
+                        now_cn().0,
+                        seq,
+                        ok,
+                        msg
+                    ),
+                );
+            }
+            Cmd::PreviewSendDone { anim } => {
+                let _ = append_log(
+                    &self.shared.root,
+                    &format!("[{}] [preview] anim done {}", now_cn().0, anim),
+                );
+            }
+            Cmd::PreviewHeight(h) => {
+                if let Some(s) = &mut self.stream {
+                    s.set_height(h as f64);
+                }
+            }
+            Cmd::PreviewReady => {
+                let _ = append_log(
+                    &self.shared.root,
+                    &format!("[{}] [preview] webview ready", now_cn().0),
+                );
+            }
+            Cmd::PreviewHide(seq) => {
+                if let Some(s) = &mut self.stream {
+                    s.hide_if_seq(seq);
+                }
+            }
+            Cmd::Bar { st, msg } => {
+                self.show_bar(&st, &msg);
+                match st.as_str() {
+                    "ok" => self.set_orb("idle"),
+                    "err" => self.set_orb("err"),
+                    "rec" => self.set_orb("rec"),
+                    "busy" => self.set_orb("busy"),
+                    _ => {}
+                }
+            }
+            Cmd::SaveConfig(body) => {
+                let parsed = serde_json::from_str::<serde_json::Value>(&body)
+                    .map_err(|e| e.to_string())
+                    .and_then(|v| {
+                        v.get("config")
+                            .cloned()
+                            .ok_or_else(|| "缺少 config 字段".to_string())
+                    })
+                    .and_then(|c| {
+                        let obj = c.as_object().ok_or_else(|| "config 不是对象".to_string())?;
+                        for key in [
+                            "onboarded",
+                            "settings",
+                            "hotwords",
+                            "history",
+                            "candidates",
+                            "downloaded",
+                        ] {
+                            if !obj.contains_key(key) {
+                                return Err(format!("config 缺少字段 {key}"));
+                            }
+                        }
+                        serde_json::from_value::<config::Config>(c).map_err(|e| e.to_string())
+                    });
+                match parsed {
+                    Ok(mut nc) => {
+                        if let Some(reason) = config::hotkey_block_reason(&nc.settings.hotkey) {
+                            let _ = append_log(
+                                &self.shared.root,
+                                &format!("[{}] [hotkey] rejected: {reason}", now_cn().0),
+                            );
+                            self.eval(&format!(
+                                "window.__realToast && __realToast({},'err')",
+                                serde_json::to_string(reason).unwrap()
+                            ));
+                            return;
+                        }
+                        let overlay_fixed = nc.normalize();
+                        let overlay_state = (
+                            nc.settings.desktop_bar,
+                            nc.settings.desktop_preview,
+                            nc.settings.out.clone(),
+                        );
+                        let (hk_changed, save_res, orb_on, old) = {
+                            let mut g = self.shared.cfg.lock().unwrap();
+                            let old = g.clone();
+                            let hk_changed = config::hotkey_string(&g.settings.hotkey)
+                                != config::hotkey_string(&nc.settings.hotkey);
+                            *g = nc;
+                            (hk_changed, g.save(&self.shared.root), g.settings.orb, old)
+                        };
+                        if let Err(e) = save_res {
+                            *self.shared.cfg.lock().unwrap() = old;
+                            log_cfg_error(&self.shared.root, "保存配置", &e);
+                            self.eval(
+                                "window.__realToast && __realToast('设置保存失败，已恢复上次配置，请重试','err')",
+                            );
+                            return;
+                        }
+                        if hk_changed {
+                            let _ = self.tx.send(Cmd::ReregisterHotkey);
+                        }
+                        if let Some(o) = &self.orb {
+                            o.set_visible(orb_on);
+                        }
+                        self.hide_disallowed_overlays();
+                        if overlay_fixed {
+                            let (bar_on, preview_on, out) = overlay_state;
+                            let js = format!(
+                                "window.__realOverlay&&window.__realOverlay({})",
+                                serde_json::json!({
+                                    "desktop_bar": bar_on,
+                                    "desktop_preview": preview_on,
+                                    "out": out,
+                                })
+                            );
+                            self.eval(&js);
+                        }
+                        self.push_model();
+                        self.push_preview_model();
+                    }
+                    Err(e) => {
+                        log_cfg_error_text(&self.shared.root, "解析前端配置", &e);
+                        self.eval(
+                            "window.__realToast && __realToast('设置保存失败：格式异常','err')",
+                        );
+                    }
+                }
+            }
+            Cmd::Log(msg) => {
+                let line = format!("[{}] {}", now_cn().0, msg);
+                // 只追加到日志文件；config.json 里的 logs 仅内存态，避免每次 UI 日志整写整份配置
+                let mut g = self.shared.cfg.lock().unwrap();
+                g.logs.push(line.clone());
+                if g.logs.len() > 200 {
+                    g.logs.remove(0);
+                }
+                drop(g);
+                let _ = append_log(&self.shared.root, &line);
+            }
+            Cmd::Reset => {
+                let mut g = self.shared.cfg.lock().unwrap();
+                *g = config::Config::default();
+                if let Err(e) = g.save(&self.shared.root) {
+                    log_cfg_error(&self.shared.root, "重置配置", &e);
+                }
+                let c = g.clone();
+                drop(g);
+                self.hide_bar();
+                self.hide_stream();
+                self.eval(&format!(
+                    "__realConfig({})",
+                    serde_json::to_string(&c).unwrap()
+                ));
+                self.push_model();
+                self.push_preview_model();
+                self.eval("__realToast('已恢复初始数据')");
+            }
+            Cmd::ConfirmHeld(text) => {
+                let root = self.shared.root.clone();
+                {
+                    let mut g = self.shared.cfg.lock().unwrap();
+                    if let Some(h) = g.history.iter_mut().find(|h| h.held && h.text == text) {
+                        h.held = false;
+                        h.reason.clear();
+                    }
+                    if let Err(e) = g.save(&root) {
+                        log_cfg_error(&root, "确认待上屏文本", &e);
+                    }
+                }
+                let _ = self.tx.send(Cmd::Output(text));
+            }
+            Cmd::Output(text) => {
+                let root_confirm = self.shared.root.clone();
+                {
+                    let mut g = self.shared.cfg.lock().unwrap();
+                    if let Some(h) = g.history.iter_mut().find(|h| h.held && h.text == text) {
+                        h.held = false;
+                        h.reason.clear();
+                    }
+                    if let Err(e) = g.save(&root_confirm) {
+                        log_cfg_error(&root_confirm, "重新上屏清除待确认", &e);
+                    }
+                }
+                let cfg = self.shared.cfg.lock().unwrap().clone();
+                let tx = self.tx.clone();
+                let tx_typing = self.shared.tx_typing.clone();
+                let root = self.shared.root.clone();
+                std::thread::spawn(move || {
+                    let text = if cfg.settings.en_cap {
+                        correct::capitalize_english_words(&text)
+                    } else {
+                        text
+                    };
+                    let profile = output::speed_profile(&cfg.settings.speed);
+                    let preview = cfg.settings.desktop_preview;
+                    let _ = tx_typing.send(format!(
+                        "window.__streamStart&&window.__streamStart({})",
+                        serde_json::to_string(&text).unwrap_or_else(|_| "\"\"".into())
+                    ));
+                    let _ = tx.send(Cmd::StreamStart(text.clone()));
+                    let stream_tx = tx.clone();
+                    let mut gate = ProgressGate::default();
+                    let res = output::deliver_text(
+                        &text,
+                        &cfg.settings.out,
+                        cfg.settings.fallback,
+                        |s| {
+                            output::type_text_animated(s, &profile, |done, total| {
+                                if !gate.ready(done, total) {
+                                    return;
+                                }
+                                let js = format!(
+                                    "window.__typing&&window.__typing({done},{total});window.__streamProgress&&window.__streamProgress({done},{total})"
+                                );
+                                let _ = tx_typing.send(js);
+                                if preview {
+                                    let _ = stream_tx.send(Cmd::StreamProgress { done, total });
+                                }
+                            })
+                        },
+                        output::paste_text,
+                    );
+                    let ok = res.is_ok();
+                    let _ = tx_typing.send(format!(
+                        "window.__streamEnd&&window.__streamEnd({});window.__typing&&window.__typing(0,0)",
+                        if ok { "true" } else { "false" }
+                    ));
+                    let _ = tx.send(Cmd::StreamEnd { ok });
+                    if let Err(e) = res {
+                        let msg = format!("重新上屏失败：{e}");
+                        log_cfg_error_text(&root, "重新上屏", &msg);
+                        let js = format!(
+                            "window.__realToast && __realToast({}, 'err')",
+                            serde_json::to_string(&msg).unwrap_or_else(|_| "\"输出失败\"".into())
+                        );
+                        let _ = tx.send(Cmd::Eval(js));
+                    }
+                });
+            }
+            Cmd::StreamStart(text) => {
+                self.show_preview_text(&text);
+            }
+            Cmd::StreamProgress { done, total } => {
+                if self.overlay_mode() == config::DesktopMode::Preview {
+                    if let Some(s) = &self.stream {
+                        s.progress(done, total);
+                    }
+                }
+            }
+            Cmd::StreamEnd { ok } => {
+                self.finish_preview(ok);
+            }
+            Cmd::Copy(text) => {
+                std::thread::spawn(move || {
+                    if let Ok(mut cb) = arboard::Clipboard::new() {
+                        let _ = cb.set_text(text);
+                    }
+                });
+            }
+            Cmd::ExportHistory => {
+                let g = self.shared.cfg.lock().unwrap().clone();
+                let root = self.shared.root.clone();
+                let tx = self.tx.clone();
+                std::thread::spawn(move || {
+                    let content = g
+                        .history
+                        .iter()
+                        .map(|h| serde_json::to_string(h).unwrap())
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    let p = root.join("data").join("history.jsonl");
+                    let _ = std::fs::create_dir_all(root.join("data"));
+                    let _ = std::fs::write(&p, content);
+                    let _ = tx.send(Cmd::Eval(format!(
+                        "__realToast('已导出 {} 条到 data/history.jsonl')",
+                        g.history.len()
+                    )));
+                });
+            }
+            Cmd::GetPreviewModel => {
+                self.push_preview_model();
+            }
+            Cmd::PreviewDownload(source_start, restart) => {
+                if DOWNLOAD_ACTIVE.swap(true, AO::SeqCst) {
+                    self.eval("__realToast('模型正在下载，请勿重复点击')");
+                    return;
+                }
+                DOWNLOAD_CANCEL.store(false, AO::SeqCst);
+                let root = self.shared.root.clone();
+                let dir = self.shared.cfg.lock().unwrap().model_dir(&root);
+                if let Some(found) = live_asr::find_preview_model(&dir) {
+                    DOWNLOAD_ACTIVE.store(false, AO::SeqCst);
+                    let _ = self.tx.send(Cmd::PreviewDownloadDone {
+                        ok: true,
+                        msg: format!("预览模型已下载：{}", found.display()),
+                    });
+                    return;
+                }
+                if restart {
+                    let _ = std::fs::remove_dir_all(dir.join(".download-preview"));
+                }
+                self.eval("window.__previewDownloadStart && __previewDownloadStart()");
+                let tx = self.tx.clone();
+                std::thread::spawn(move || {
+                    let mut last_done = 0u64;
+                    let mut last_msg = String::new();
+                    let mut last_at = std::time::Instant::now() - std::time::Duration::from_secs(1);
+                    let mut cb = |done: u64, total: u64, msg: &str| {
+                        let pct = if total > 0 {
+                            let raw = done.min(total) as f64 * 100.0 / total as f64;
+                            (raw * 100.0).round() / 100.0
+                        } else {
+                            0.0
+                        };
+                        let now = std::time::Instant::now();
+                        let msg_changed = msg != last_msg;
+                        let progressed = done != last_done
+                            && now.duration_since(last_at) >= std::time::Duration::from_millis(250);
+                        if msg_changed || progressed || done >= total {
+                            last_done = done;
+                            last_msg = msg.into();
+                            last_at = now;
+                            let _ = tx.send(Cmd::PreviewDownloadProgress {
+                                pct,
+                                done,
+                                total,
+                                msg: last_msg.clone(),
+                            });
+                        }
+                    };
+                    let tx_log = tx.clone();
+                    let mut lg = |m: &str| {
+                        let _ = tx_log.send(Cmd::Log(format!("[预览下载] {m}")));
+                    };
+                    match install_model_with_resume(
+                        "preview",
+                        &dir,
+                        source_start,
+                        &DOWNLOAD_CANCEL,
+                        &mut cb,
+                        &mut lg,
+                    ) {
+                        Ok(found) => {
+                            let _ = tx.send(Cmd::PreviewDownloadDone {
+                                ok: true,
+                                msg: format!("预览模型已安装：{}", found.display()),
+                            });
+                        }
+                        Err(msg) => {
+                            lg(&format!("下载失败：{msg}"));
+                            let _ = tx.send(Cmd::PreviewDownloadDone { ok: false, msg });
+                        }
+                    }
+                });
+            }
+            Cmd::PreviewDownloadProgress {
+                pct,
+                done,
+                total,
+                msg,
+            } => {
+                let _ = self.eval(&format!(
+                    "window.__previewDownloadProgress&&window.__previewDownloadProgress({pct},{done},{total},{})",
+                    serde_json::to_string(&msg).unwrap_or_else(|_| "\"\"".into())
+                ));
+            }
+            Cmd::PreviewDownloadDone { ok, msg } => {
+                DOWNLOAD_ACTIVE.store(false, AO::SeqCst);
+                let _ = append_log(
+                    &self.shared.root,
+                    &format!("[{}] [预览下载] ok={} {}", now_cn().0, ok, msg),
+                );
+                let root = self.shared.root.clone();
+                {
+                    let mut g = self.shared.cfg.lock().unwrap();
+                    let dir = g.model_dir(&root);
+                    let ready = live_asr::find_preview_model(&dir).is_some();
+                    g.downloaded.set("preview", ok && ready);
+                    if let Err(e) = g.save(&root) {
+                        log_cfg_error(&root, "保存预览模型下载状态", &e);
+                    }
+                }
+                self.eval(&format!(
+                    "window.__previewDownloadDone&&window.__previewDownloadDone({}, {})",
+                    ok,
+                    serde_json::to_string(&msg).unwrap_or_else(|_| "\"\"".into())
+                ));
+                self.push_preview_model();
+            }
+            Cmd::Download(engine, source_start, restart) => {
+                let spec = match download::spec(&engine) {
+                    Some(s) => s,
+                    None => {
+                        self.eval("__realToast('未知模型引擎','err')");
+                        return;
+                    }
+                };
+                if DOWNLOAD_ACTIVE.swap(true, AO::SeqCst) {
+                    self.eval("__realToast('模型正在下载，请勿重复点击')");
+                    return;
+                }
+                DOWNLOAD_CANCEL.store(false, AO::SeqCst);
+                let root = self.shared.root.clone();
+                let model_dir = self.shared.cfg.lock().unwrap().model_dir(&root);
+                let c = asr::check(&engine, &model_dir);
+                if c.has_model && c.has_tokens {
+                    DOWNLOAD_ACTIVE.store(false, AO::SeqCst);
+                    // 必须回一条 Done，前端才能清掉“下载中”状态（UI 可能因外部文件变化而状态过期）。
+                    let _ = self.tx.send(Cmd::DownloadDone {
+                        engine,
+                        ok: true,
+                        msg: format!("{} 已下载", spec.name),
+                    });
+                } else {
+                    let tx = self.tx.clone();
+                    let dir = model_dir.clone();
+                    let eng = engine.clone();
+                    let name = spec.name.to_string();
+                    self.eval(&format!(
+                        "window.__downloadStart && __downloadStart({})",
+                        serde_json::to_string(&engine).unwrap()
+                    ));
+                    std::thread::spawn(move || {
+                        // 百分比保留两位小数：大模型前 1% 有近 9MB，整数百分比会让
+                        // 用户在前几十秒一直看到 0%，误以为下载卡死。
+                        let mut last_pct = -1.0f64;
+                        let mut last_done = 0u64;
+                        let mut last_msg = String::new();
+                        let mut last_sent =
+                            std::time::Instant::now() - std::time::Duration::from_secs(1);
+                        let mut cb = |done: u64, total: u64, msg: &str| {
+                            let pct = if total > 0 {
+                                let raw = done.min(total) as f64 * 100.0 / total as f64;
+                                (raw * 100.0).round() / 100.0
+                            } else {
+                                0.0
+                            };
+                            let now = std::time::Instant::now();
+                            let msg_changed = msg != last_msg;
+                            let progressed = done != last_done;
+                            let finished = total > 0 && done >= total;
+                            let due = now.duration_since(last_sent)
+                                >= std::time::Duration::from_millis(250);
+                            // 关键：不能只在整数百分比变化时发事件，否则同一百分比内
+                            // 字节数/速度全部冻结，UI 看起来“有码率但不动”。
+                            if msg_changed || (progressed && due) || finished || last_pct < 0.0 {
+                                last_pct = pct;
+                                last_done = done;
+                                last_msg = msg.to_string();
+                                last_sent = now;
+                                let _ = tx.send(Cmd::DownloadProgress {
+                                    engine: eng.clone(),
+                                    pct,
+                                    done,
+                                    total,
+                                    msg: msg.into(),
+                                });
+                            }
+                        };
+                        let tx_log = tx.clone();
+                        let mut lg = |m: &str| {
+                            let _ = tx_log.send(Cmd::Log(format!("[下载] {m}")));
+                        };
+                        if restart {
+                            let stage = dir.join(format!(".download-{eng}"));
+                            match std::fs::remove_dir_all(&stage) {
+                                Ok(_) => {
+                                    lg(&format!("用户选择从头下载，已清除断点 {}", stage.display()))
+                                }
+                                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                                Err(e) => lg(&format!("清除断点失败：{e}")),
+                            }
+                        }
+                        let sources = download::ordered_sources(&eng, source_start);
+                        let part_path = dir
+                            .join(format!(".download-{eng}"))
+                            .join("model.tar.bz2.part");
+                        let mut result: Option<anyhow::Result<std::path::PathBuf>> = None;
+                        let mut last_err: Option<anyhow::Error> = None;
+                        let mut saw_no_range = false;
+                        'sources: for (i, src) in sources.iter().enumerate() {
+                            if i > 0 {
+                                let _ = tx.send(Cmd::Log(format!(
+                                    "[下载] 自动切换下载源：{}",
+                                    src.label
+                                )));
+                                let done_now =
+                                    std::fs::metadata(&part_path).map(|m| m.len()).unwrap_or(0);
+                                cb(done_now, src.total, &format!("切换下载源：{}…", src.label));
+                            }
+                            // 同一源允许连续续传：GitHub 经常下载几十 MB 后断开，
+                            // 只要本次有新增字节就继续从断点重试；没有新增才换源。
+                            // 卡死/不支持 Range 不原地重试，避免白等。
+                            let mut attempt = 0u32;
+                            loop {
+                                if DOWNLOAD_CANCEL.load(AO::SeqCst) {
+                                    break 'sources;
+                                }
+                                let before =
+                                    std::fs::metadata(&part_path).map(|m| m.len()).unwrap_or(0);
+                                if attempt > 0 {
+                                    std::thread::sleep(std::time::Duration::from_millis(600));
+                                }
+                                attempt += 1;
+                                match download::install(
+                                    &eng,
+                                    &dir,
+                                    src,
+                                    &mut cb,
+                                    &mut lg,
+                                    &DOWNLOAD_CANCEL,
+                                ) {
+                                    Ok(p) => {
+                                        result = Some(Ok(p));
+                                        break 'sources;
+                                    }
+                                    Err(e) => {
+                                        let text = e.to_string();
+                                        let no_range = text.contains(download::NO_RANGE_PREFIX);
+                                        let stalled = text.contains(download::STALL_PREFIX);
+                                        if no_range {
+                                            saw_no_range = true;
+                                        }
+                                        last_err = Some(e);
+                                        if DOWNLOAD_CANCEL.load(AO::SeqCst) {
+                                            break 'sources;
+                                        }
+                                        if no_range || stalled {
+                                            break;
+                                        }
+                                        let after = std::fs::metadata(&part_path)
+                                            .map(|m| m.len())
+                                            .unwrap_or(0);
+                                        let gained = after.saturating_sub(before);
+                                        // 有新增就继续同源续传，最多 64 次；无新增直接换源。
+                                        // GitHub 常见每几十 MB 断一次，只要还在增长就值得继续。
+                                        if gained > 0 && attempt < 64 {
+                                            lg(&format!(
+                                                "下载源 {} 中断，本次新增 {} KB，继续从断点重试（第 {} 次）",
+                                                src.label,
+                                                gained / 1024,
+                                                attempt + 1
+                                            ));
+                                            continue;
+                                        }
+                                        lg(&format!(
+                                            "下载源 {} 未收到有效数据，切换下一个源",
+                                            src.label
+                                        ));
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        let (ok, msg) = match result {
+                            Some(Ok(p)) => (true, format!("{name} 已下载：{}", p.display())),
+                            _ => {
+                                let raw = last_err
+                                    .map(|e| e.to_string())
+                                    .unwrap_or_else(|| "没有可用下载源".into());
+                                let raw = raw
+                                    .replace(download::NO_RANGE_PREFIX, "")
+                                    .replace(download::STALL_PREFIX, "");
+                                let raw = if saw_no_range {
+                                    format!("{}（可稍后重试，或选择从头下载）", raw)
+                                } else {
+                                    raw
+                                };
+                                (false, raw)
+                            }
+                        };
+                        DOWNLOAD_ACTIVE.store(false, AO::SeqCst);
+                        let _ = tx.send(Cmd::DownloadDone {
+                            engine: eng,
+                            ok,
+                            msg,
+                        });
+                    });
+                }
+            }
+            Cmd::DownloadProgress {
+                engine,
+                pct,
+                done,
+                total,
+                msg,
+            } => {
+                self.eval(&format!(
+                    "window.__downloadProgress && __downloadProgress({}, {}, {}, {}, {})",
+                    serde_json::to_string(&engine).unwrap(),
+                    pct,
+                    done,
+                    total,
+                    serde_json::to_string(&msg).unwrap()
+                ));
+            }
+            Cmd::CancelDownload => {
+                if DOWNLOAD_ACTIVE.load(AO::SeqCst) {
+                    DOWNLOAD_CANCEL.store(true, AO::SeqCst);
+                    self.eval("window.__downloadCancelPending && __downloadCancelPending(); window.__previewDownloadCancelPending && __previewDownloadCancelPending();");
+                }
+            }
+            Cmd::DownloadDone { engine, ok, msg } => {
+                if let Some(_spec) = download::spec(&engine) {
+                    let mut g = self.shared.cfg.lock().unwrap();
+                    let dir = g.model_dir(&self.shared.root);
+                    let c = asr::check(&engine, &dir);
+                    g.downloaded.set(&engine, ok && c.has_model && c.has_tokens);
+                    if let Err(e) = g.save(&self.shared.root) {
+                        log_cfg_error(&self.shared.root, "保存模型下载状态", &e);
+                    }
+                }
+                self.eval(&format!(
+                    "window.__downloadDone && __downloadDone({}, {}, {})",
+                    serde_json::to_string(&engine).unwrap(),
+                    ok,
+                    serde_json::to_string(&msg).unwrap()
+                ));
+                self.push_model();
+                self.push_preview_model();
+                self.push_cfg();
+            }
+        }
+    }
+
+    fn window_event(&mut self, _el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        // 事件必须按窗口路由：主窗、语音条、悬浮球是三个独立 winit 窗口。
+        // 之前只挡了语音条，悬浮球建窗时的 Resized(72×72) 落到主窗处理器，
+        // 把主 WebView set_bounds 成球大小 → 整个界面只剩左上角一条（BUG-035）。
+        let is_main = self.window.as_ref().map(|w| w.id()) == Some(_id);
+        if !is_main {
+            if Some(_id) == self.bar_id && matches!(&event, WindowEvent::CloseRequested) {
+                if let Some(b) = &mut self.bar {
+                    b.hide();
+                }
+            }
+            return;
+        }
+        match event {
+            WindowEvent::CloseRequested => {
+                if let Some(w) = &self.window {
+                    w.set_visible(false);
+                }
+            }
+            WindowEvent::Resized(size) => {
+                // 最小化时 Windows 会报 0×0，别把 WebView 缩没
+                if size.width == 0 || size.height == 0 {
+                    return;
+                }
+                if let (Some(w), Some(wv)) = (&self.window, &self.webview) {
+                    let s = size.to_logical::<u32>(w.scale_factor());
+                    let _ = wv.set_bounds(wry::Rect {
+                        position: wry::dpi::LogicalPosition::new(0, 0).into(),
+                        size: wry::dpi::LogicalSize::new(s.width, s.height).into(),
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        let rec_live = self
+            .shared
+            .rec_active
+            .load(std::sync::atomic::Ordering::SeqCst);
+        let tick_ms = if rec_live { 33 } else { 50 };
+        el.set_control_flow(ControlFlow::WaitUntil(
+            std::time::Instant::now() + std::time::Duration::from_millis(tick_ms),
+        ));
+        // 托盘菜单
+        while let Ok(ev) = tray_icon::menu::MenuEvent::receiver().try_recv() {
+            let id = ev.id().0.clone();
+            let c = match id.as_str() {
+                "open" => Cmd::ShowWindow,
+                "rec" => {
+                    let st = self
+                        .shared
+                        .rec
+                        .lock()
+                        .unwrap()
+                        .as_ref()
+                        .map(|r| r.is_recording())
+                        .unwrap_or(false);
+                    if st {
+                        Cmd::StopRec
+                    } else {
+                        Cmd::StartRec
+                    }
+                }
+                "hist" => {
+                    self.show_window();
+                    Cmd::Eval("window.__mv && __mv.goPage('p-hist')".into())
+                }
+                "exit" => Cmd::Exit,
+                _ => continue,
+            };
+            self.user_event(el, c);
+        }
+        // 托盘左键 → 显示主窗
+        while let Ok(ev) = TrayIconEvent::receiver().try_recv() {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = ev
+            {
+                self.show_window();
+            }
+        }
+        // 电平推送（仅录音中）：主界面 + 桌面语音条都吃这一份真实电平
+        let (rec_on, lv) = {
+            let g = self.shared.rec.lock().unwrap();
+            match g.as_ref() {
+                Some(r) => (r.is_recording(), r.level()),
+                None => (false, 0.0),
+            }
+        };
+        if !rec_on {
+            self.level_next = None;
+        }
+        let level_due = self
+            .level_next
+            .map(|t| std::time::Instant::now() >= t)
+            .unwrap_or(true);
+        if rec_on && level_due {
+            // 最多 30Hz 推送：事件循环可能因为 WebView 消息高速唤醒，
+            // 按 tick 无节制 eval 会反过来制造消息风暴，拖慢波形与热键。
+            self.level_next =
+                Some(std::time::Instant::now() + std::time::Duration::from_millis(33));
+            // 只给真正可见的 WebView 发 level；隐藏的 orb/主窗 evaluate_script
+            // 会在录音时拖住主线程，导致热键松开/波形更新延迟。
+            let bar_on = self.bar.as_ref().map(|b| b.visible()).unwrap_or(false);
+            let main_on = self
+                .window
+                .as_ref()
+                .and_then(|w| w.is_visible())
+                .unwrap_or(false);
+            // 语音条可见时不再同时驱动主窗点阵，少一次 evaluate_script 阻塞
+            if main_on && !bar_on {
+                self.eval(&format!("window.__realLevel && __realLevel({lv:.3})"));
+            }
+            if let Some(b) = &self.bar {
+                if bar_on {
+                    b.level(lv);
+                }
+            }
+            if self.overlay_mode() == config::DesktopMode::Preview {
+                if let Some(s) = &self.stream {
+                    if s.visible() {
+                        s.level(lv);
+                    }
+                }
+            }
+            if let Some(o) = &mut self.orb {
+                if o.visible() {
+                    o.level(lv);
+                }
+            }
+        }
+        // 内存每 2 秒刷新一次（含 WebView2 子进程）
+        if self.window.is_some()
+            && self
+                .mem_next
+                .map(|t| std::time::Instant::now() >= t)
+                .unwrap_or(true)
+        {
+            self.mem_next = Some(std::time::Instant::now() + std::time::Duration::from_secs(2));
+            self.push_mem();
+        }
+        // 点阵球动画
+        if let Some(o) = &mut self.orb {
+            o.tick();
+        }
+        // 语音条到时自动收起
+        if let Some(b) = &mut self.bar {
+            b.tick();
+        }
+        // --bar-flow-test：按真实节奏推进 rec → busy → ok → err → hide
+        if self.bar_flow_test {
+            if let Some(t) = self.bar_flow_at {
+                if std::time::Instant::now() >= t {
+                    let (st, msg, next_ms): (&str, String, u64) = match self.bar_flow_step {
+                        0 => ("rec", "语音条流程自检".to_string(), 1600),
+                        1 => ("busy", String::new(), 2000),
+                        2 => ("ok", String::new(), 1500),
+                        3 => ("err", "没听清 · 再说一遍".to_string(), 3200),
+                        _ => ("hide", String::new(), 0),
+                    };
+                    self.bar_flow_step = self.bar_flow_step.saturating_add(1);
+                    if st == "hide" {
+                        self.hide_bar();
+                        self.hide_stream();
+                    } else {
+                        self.show_bar(st, &msg);
+                    }
+                    self.bar_flow_at = if next_ms > 0 {
+                        Some(std::time::Instant::now() + std::time::Duration::from_millis(next_ms))
+                    } else {
+                        None
+                    };
+                }
+            }
+        }
+        // --bar-test：到时退出（仅自检用）
+        if let Some(t) = self.bar_test_until {
+            if std::time::Instant::now() >= t {
+                el.exit();
+            }
+        }
+    }
+}
+
+impl App {
+    fn build_main(&mut self, el: &ActiveEventLoop) {
+        let attrs = Window::default_attributes()
+            .with_title(brand::TITLE_MAIN)
+            .with_inner_size(winit::dpi::LogicalSize::new(1180.0, 820.0))
+            .with_transparent(true)
+            .with_decorations(false)
+            // 先隐藏建窗：剥完样式位再首次显示，DWM 才不会缓存系统标题栏残影
+            .with_visible(false);
+        let window = el.create_window(attrs).unwrap();
+        {
+            use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            if let Ok(h) = window.window_handle() {
+                if let RawWindowHandle::Win32(w) = h.as_raw() {
+                    let hwnd = w.hwnd.get() as isize;
+                    MAIN_HWND.store(hwnd, AO::SeqCst);
+                    let h = windows::Win32::Foundation::HWND(hwnd as *mut core::ffi::c_void);
+                    strip_dwm_frame(h);
+                    strip_window_styles(h);
+                    install_frameless_guard(h, false);
+                    set_window_icon(h);
+                }
+            }
+        }
+        let program_root = self.shared.program_root.clone();
+        let html = std::fs::read_to_string(program_root.join("ui").join("index.html"))
+            .unwrap_or_else(|_| "<html><body>UI missing</body></html>".to_string());
+        let tx = self.tx.clone();
+        // 显式铺满：wry 的 build_as_child 不会自动跟随父窗尺寸（只有非 child 才装父窗子类），
+        // 不写 bounds 会停在默认 200×200。Resized 事件负责后续同步。
+        let isz = window.inner_size().to_logical::<f64>(window.scale_factor());
+        let webview = WebViewBuilder::new()
+            .with_transparent(true)
+            .with_bounds(wry::Rect {
+                position: wry::dpi::LogicalPosition::new(0.0, 0.0).into(),
+                size: wry::dpi::LogicalSize::new(isz.width, isz.height).into(),
+            })
+            .with_html(html)
+            .with_ipc_handler(move |req: Request<String>| {
+                let body = req.body().clone();
+                let v: serde_json::Value = match serde_json::from_str(&body) {
+                    Ok(v) => v,
+                    Err(_) => return,
+                };
+                let cmd = v.get("cmd").and_then(|c| c.as_str()).unwrap_or("");
+                let g = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+                let c = match cmd {
+                    "startRec" => Cmd::StartRec,
+                    "stopRec" => Cmd::StopRec,
+                    "getConfig" => Cmd::GetConfig,
+                    "saveConfig" => Cmd::SaveConfig(body),
+                    "log" => Cmd::Log(g("msg")),
+                    "reset" => Cmd::Reset,
+                    "listDevices" => Cmd::ListDevices,
+                    "mem" => Cmd::Mem,
+                    "micTest" => Cmd::MicTest,
+                    "micProbe" => Cmd::MicProbe(g("dev")),
+                    "browseDir" => Cmd::BrowseDir,
+                    "pickModelDir" => Cmd::PickModelDir,
+                    "validateModelDir" => Cmd::ValidateModelDir(g("path")),
+                    "showWindow" => Cmd::ShowWindow,
+                    "hideWindow" => Cmd::HideWindow,
+                    "output" => Cmd::Output(g("text")),
+                    "confirmHeld" => Cmd::ConfirmHeld(g("text")),
+                    "copy" => Cmd::Copy(g("text")),
+                    "exportHistory" => Cmd::ExportHistory,
+                    "download" => Cmd::Download(
+                        g("engine"),
+                        v.get("source").and_then(|x| x.as_u64()).map(|x| x as usize),
+                        v.get("restart").and_then(|x| x.as_bool()).unwrap_or(false),
+                    ),
+                    "cancelDownload" => Cmd::CancelDownload,
+                    "getPreviewModel" => Cmd::GetPreviewModel,
+                    "previewDownload" => Cmd::PreviewDownload(
+                        v.get("source").and_then(|x| x.as_u64()).map(|x| x as usize),
+                        v.get("restart").and_then(|x| x.as_bool()).unwrap_or(false),
+                    ),
+                    "getModel" => Cmd::GetModel,
+                    "getAutostart" => Cmd::GetAutostart,
+                    "setAutostart" => Cmd::SetAutostart(
+                        v.get("enabled").and_then(|x| x.as_bool()).unwrap_or(false),
+                    ),
+                    "winDragStart" => Cmd::WinDragStart,
+                    "winMove" => Cmd::WinMove(
+                        v.get("x").and_then(|x| x.as_i64()).unwrap_or(0) as i32,
+                        v.get("y").and_then(|y| y.as_i64()).unwrap_or(0) as i32,
+                    ),
+                    "winDragEnd" => Cmd::WinDragEnd,
+                    "winMin" => Cmd::WinMin,
+                    "winMax" => Cmd::WinMax,
+                    "winClose" => Cmd::WinClose,
+                    _ => return,
+                };
+                let _ = tx.send(c);
+            })
+            .build_as_child(&window)
+            .unwrap();
+        self.window = Some(window);
+        self.webview = Some(webview);
+        // 首次显示后立刻做一次 raw hide/show：winit 的 show 仍会合成一条
+        // 系统标题栏长条（实测），这一下把 DWM 的首帧丢掉。窗口只闪一帧。
+        if let Some(w) = &self.window {
+            restyle_window(w);
+            if !self.start_hidden {
+                w.set_visible(true);
+                restyle_window(w);
+                use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+                if let Ok(h) = w.window_handle() {
+                    if let RawWindowHandle::Win32(raw) = h.as_raw() {
+                        use windows::Win32::UI::WindowsAndMessaging::{
+                            ShowWindow, SW_HIDE, SW_SHOWNOACTIVATE,
+                        };
+                        let hwnd = windows::Win32::Foundation::HWND(
+                            raw.hwnd.get() as *mut core::ffi::c_void
+                        );
+                        unsafe {
+                            let _ = ShowWindow(hwnd, SW_HIDE);
+                            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                        }
+                        restyle_window(w);
+                    }
+                }
+            }
+        }
+        if self.type_test {
+            // 打字自检只落在自家「识别历史」的搜索框里，绝不往任意前台窗口打字
+            self.eval("try{var n=document.querySelector('.navitem[data-page=\"p-hist\"]');if(n)n.click();setTimeout(function(){var s=document.getElementById('hsearch');if(s){s.focus();s.value='';}},350);}catch(e){}");
+            let sh = self.shared.clone();
+            std::thread::spawn(move || {
+                use windows::Win32::UI::WindowsAndMessaging::{
+                    GetForegroundWindow, SetForegroundWindow,
+                };
+                let want = MAIN_HWND.load(AO::SeqCst);
+                let mut focused = false;
+                for _ in 0..40 {
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    if want != 0 && unsafe { GetForegroundWindow().0 as isize } == want {
+                        focused = true;
+                        break;
+                    }
+                    if want != 0 {
+                        unsafe {
+                            let _ = SetForegroundWindow(windows::Win32::Foundation::HWND(
+                                want as *mut core::ffi::c_void,
+                            ));
+                        }
+                    }
+                }
+                if !focused {
+                    let _ = append_log(
+                        &sh.root,
+                        &format!("[{}] 打字自检跳过：窗口不在前台", now_cn().0),
+                    );
+                    let _ = sh
+                        .tx_typing
+                        .send("window.__typing && __typing(0,0)".to_string());
+                    return;
+                }
+                let text =
+                    "这是模拟打字的真实效果，逗号会停一下。句号停得更久！可以看得出是逐字进去的。";
+                let _ = sh.tx_typing.send(format!(
+                    "window.__streamStart&&window.__streamStart({})",
+                    serde_json::to_string(text).unwrap_or_else(|_| "\"\"".into())
+                ));
+                let _ = sh.tx_cmd.send(Cmd::StreamStart(text.to_string()));
+                let _ = sh
+                    .tx_typing
+                    .send("window.__typing && __typing(0,1)".to_string());
+                let stream_tx = sh.tx_cmd.clone();
+                let profile = output::SpeedProfile {
+                    per_char_ms: 30,
+                    sentence_pause_ms: 240,
+                    clause_pause_ms: 90,
+                };
+                let ok = output::type_text_animated(text, &profile, |d, t| {
+                    let js = format!(
+                        "window.__typing&&window.__typing({d},{t});window.__streamProgress&&window.__streamProgress({d},{t})"
+                    );
+                    let _ = sh.tx_typing.send(js);
+                    let _ = stream_tx.send(Cmd::StreamProgress { done: d, total: t });
+                });
+                let ok = ok.is_ok();
+                let _ = sh.tx_typing.send(format!(
+                    "window.__streamEnd&&window.__streamEnd({});window.__typing&&window.__typing(0,0)",
+                    if ok { "true" } else { "false" }
+                ));
+                let _ = sh.tx_cmd.send(Cmd::StreamEnd { ok });
+                let _ = append_log(
+                    &sh.root,
+                    &format!(
+                        "[{}] 打字自检 {} 字，结果 {}",
+                        now_cn().0,
+                        text.chars().count(),
+                        ok
+                    ),
+                );
+            });
+        }
+    }
+
+    fn build_stream(&mut self, el: &ActiveEventLoop) {
+        match stream::StreamOverlay::new(el, self.tx.clone(), &self.shared.program_root) {
+            Ok(s) => self.stream = Some(s),
+            Err(e) => {
+                let _ = append_log(
+                    &self.shared.root,
+                    &format!("[{}] 流式浮层创建失败: {e}", now_cn().0),
+                );
+            }
+        }
+    }
+
+    fn build_orb(&mut self, _el: &ActiveEventLoop) {
+        match orb::Orb::new(_el, self.tx.clone()) {
+            Ok(o) => {
+                // 窗口先隐藏建好，这里按配置决定是否首次显示
+                let orb_on = self.shared.cfg.lock().unwrap().settings.orb;
+                o.set_visible(orb_on);
+                self.orb = Some(o);
+            }
+            Err(e) => {
+                let _ = append_log(
+                    &self.shared.root,
+                    &format!("[{}] 点阵球创建失败: {e}", now_cn().0),
+                );
+            }
+        }
+    }
+
+    fn build_bar(&mut self, el: &ActiveEventLoop) {
+        // 桌面悬浮语音条：独立置顶窗口，录音时出现在任务栏上方居中
+        match bar::Bar::new(el, self.tx.clone()) {
+            Ok(b) => {
+                self.bar_id = Some(b.window_id());
+                self.bar = Some(b);
+            }
+            Err(e) => {
+                let _ = append_log(
+                    &self.shared.root,
+                    &format!("[{}] 悬浮语音条创建失败: {e}", now_cn().0),
+                );
+            }
+        }
+        if let Some(wav) = self.bar_wav_test.clone() {
+            // 真实链路自检：WAV → ASR → 实际投递 → 勾，不弹主窗、不取声
+            let delay: u64 = std::env::var("MINIVOCO_BAR_TEST_DELAY_MS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(1500);
+            let secs: u64 = std::env::var("MINIVOCO_BAR_TEST_SECS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(30);
+            let sh = self.shared.clone();
+            let tx = self.tx.clone();
+            let root = self.shared.root.clone();
+            let wav_display = wav.display().to_string();
+            let _ = append_log(
+                &self.shared.root,
+                &format!(
+                    "[{}] 语音条 WAV 自检 {} delay={delay}ms {secs}s",
+                    now_cn().0,
+                    wav_display
+                ),
+            );
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(delay));
+                let _ = tx.send(Cmd::Bar {
+                    st: "busy".into(),
+                    msg: String::new(),
+                });
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                let res = read_wav_mono(&wav).and_then(|(samples, rate)| {
+                    process_utterance(
+                        &sh,
+                        &samples,
+                        rate,
+                        0,
+                        "",
+                        &std::sync::atomic::AtomicBool::new(false),
+                    )
+                });
+                match res {
+                    Ok((_, n, ms)) => {
+                        let _ = append_log(
+                            &root,
+                            &format!("[{}] [bar-wav-test] 完成 输出{n}字 识别{ms}ms", now_cn().0),
+                        );
+                    }
+                    Err(e) => {
+                        let msg = e.to_string();
+                        let _ = append_log(
+                            &root,
+                            &format!("[{}] [bar-wav-test] 失败 {msg}", now_cn().0),
+                        );
+                        let _ = tx.send(Cmd::Bar {
+                            st: "err".into(),
+                            msg,
+                        });
+                    }
+                }
+            });
+            self.bar_test_until = Some(
+                std::time::Instant::now()
+                    + std::time::Duration::from_millis(delay)
+                    + std::time::Duration::from_secs(secs),
+            );
+        } else if self.bar_flow_test {
+            // 状态流转自检：rec → busy → ok → err → hide，不取声、不弹主窗
+            let delay: u64 = std::env::var("MINIVOCO_BAR_TEST_DELAY_MS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(1500);
+            let secs: u64 = std::env::var("MINIVOCO_BAR_TEST_SECS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(10);
+            self.bar_flow_step = 0;
+            self.bar_flow_at =
+                Some(std::time::Instant::now() + std::time::Duration::from_millis(delay));
+            self.bar_test_until = Some(
+                std::time::Instant::now()
+                    + std::time::Duration::from_millis(delay)
+                    + std::time::Duration::from_secs(secs),
+            );
+            let _ = append_log(
+                &self.shared.root,
+                &format!(
+                    "[{}] 语音条流程自检启动 delay={delay}ms {secs}s",
+                    now_cn().0
+                ),
+            );
+        } else if self.bar_test {
+            let test_state =
+                std::env::var("MINIVOCO_BAR_TEST_STATE").unwrap_or_else(|_| "rec".to_string());
+            let test_state = match test_state.as_str() {
+                "rec" | "busy" | "ok" | "err" => test_state,
+                _ => "rec".to_string(),
+            };
+            let test_msg = std::env::var("MINIVOCO_BAR_TEST_MSG").unwrap_or_else(|_| {
+                if test_state == "err" {
+                    "没听清 · 再说一遍".to_string()
+                } else {
+                    "语音条自检".to_string()
+                }
+            });
+            // 只有 rec 自检需要取声；busy/ok/err 只做视觉/点击穿透检查。
+            // MINIVOCO_BAR_TEST_MIC=0 可在不碰音频设备的情况下单独验 rec 视觉。
+            let want_mic = std::env::var("MINIVOCO_BAR_TEST_MIC")
+                .map(|v| v != "0")
+                .unwrap_or(true);
+            if test_state == "rec" && want_mic {
+                let mut g = self.shared.rec.lock().unwrap();
+                match audio::Recorder::new("") {
+                    Ok(r) => {
+                        r.start();
+                        *g = Some(r);
+                    }
+                    Err(e) => {
+                        let _ = append_log(
+                            &self.shared.root,
+                            &format!("[{}] 语音条自检取声失败: {e}", now_cn().0),
+                        );
+                    }
+                }
+            }
+            let delay: u64 = std::env::var("MINIVOCO_BAR_TEST_DELAY_MS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(1500);
+            let secs: u64 = std::env::var("MINIVOCO_BAR_TEST_SECS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(6);
+            let tx = self.tx.clone();
+            let st = test_state.clone();
+            let msg = test_msg.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(delay));
+                let _ = tx.send(Cmd::Bar { st, msg });
+            });
+            let _ = append_log(
+                &self.shared.root,
+                &format!(
+                    "[{}] 语音条自检启动 state={} msg={} delay={delay}ms {secs}s",
+                    now_cn().0,
+                    test_state,
+                    test_msg
+                ),
+            );
+            self.bar_test_until = Some(
+                std::time::Instant::now()
+                    + std::time::Duration::from_millis(delay)
+                    + std::time::Duration::from_secs(secs),
+            );
+        }
+    }
+}
+
+/// 显示后再剥一次：winit 在 show 窗口时会把 WS_OVERLAPPEDWINDOW / EX 样式重新套回来（实测），
+/// 只做建窗时的一次剥离不够（再次显示/最大化都会复位）。
+fn restyle_window(window: &Window) {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    if let Ok(h) = window.window_handle() {
+        if let RawWindowHandle::Win32(w) = h.as_raw() {
+            let hwnd = windows::Win32::Foundation::HWND(w.hwnd.get() as *mut core::ffi::c_void);
+            strip_dwm_frame(hwnd);
+            strip_window_styles(hwnd);
+        }
+    }
+}
+
+const FRAMELESS_SUBCLASS_ID: usize = 0x4D56_0001;
+
+/// 在窗口过程层守住"无框"：winit 每次 show/minimize/maximize/DPI 变化都会重新
+/// SetWindowLong 套回 WS_OVERLAPPEDWINDOW；事后剥会留下标题栏残影。这里在
+/// WM_STYLECHANGING 阶段直接改掉 styleNew，样式根本不会被真正套上（根治 BUG-037）。
+unsafe extern "system" fn frameless_subclass_proc(
+    hwnd: windows::Win32::Foundation::HWND,
+    msg: u32,
+    wparam: windows::Win32::Foundation::WPARAM,
+    lparam: windows::Win32::Foundation::LPARAM,
+    _uidsubclass: usize,
+    dwrefdata: usize,
+) -> windows::Win32::Foundation::LRESULT {
+    use windows::Win32::UI::Shell::DefSubclassProc;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GWL_STYLE, STYLESTRUCT, WM_NCACTIVATE, WM_NCPAINT, WM_STYLECHANGING,
+        WS_CAPTION, WS_EX_CLIENTEDGE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_WINDOWEDGE,
+        WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
+    };
+    // 非客户区一律不画：系统标题栏长条就是从 WM_NCPAINT / 主题 NC 绘制来的。
+    // 这是无边框窗口的经典做法，和样式位剥离叠加后，任何 show/最小化/还原都不会再出长条。
+    const WM_NCUAHDRAWCAPTION: u32 = 0x00AE;
+    const WM_NCUAHDRAWFRAME: u32 = 0x00AF;
+    if msg == WM_NCPAINT || msg == WM_NCUAHDRAWCAPTION || msg == WM_NCUAHDRAWFRAME {
+        return windows::Win32::Foundation::LRESULT(0);
+    }
+    if msg == WM_NCACTIVATE {
+        // 通知系统非客户区"已更新"，不要重画
+        return windows::Win32::Foundation::LRESULT(1);
+    }
+    if msg == WM_STYLECHANGING {
+        let ss = unsafe { &mut *(lparam.0 as *mut STYLESTRUCT) };
+        let index = wparam.0 as i32;
+        if index == GWL_STYLE.0 {
+            ss.styleNew &= !(WS_CAPTION.0
+                | WS_THICKFRAME.0
+                | WS_SYSMENU.0
+                | WS_MAXIMIZEBOX.0
+                | WS_MINIMIZEBOX.0);
+        } else if index == GWL_EXSTYLE.0 {
+            ss.styleNew &= !(WS_EX_WINDOWEDGE.0 | WS_EX_CLIENTEDGE.0);
+            if dwrefdata == 1 {
+                ss.styleNew |= WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0;
+            }
+        }
+    }
+    unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+}
+
+pub(crate) fn install_frameless_guard(hwnd: windows::Win32::Foundation::HWND, is_orb: bool) {
+    use windows::Win32::UI::Shell::SetWindowSubclass;
+    unsafe {
+        let _ = SetWindowSubclass(
+            hwnd,
+            Some(frameless_subclass_proc),
+            FRAMELESS_SUBCLASS_ID,
+            if is_orb { 1 } else { 0 },
+        );
+    }
+}
+
+/// 彻底去掉 WS_CAPTION / WS_THICKFRAME / WS_SYSMENU 等框架位（含 EX 的 3D 凸起边）。
+/// DWM 描边只是表象；这些样式位在，系统仍会按"有边框窗口"处理，
+/// 在透明窗口上就会补画标题栏残影/白底方框。
+pub(crate) fn strip_window_styles(hwnd: windows::Win32::Foundation::HWND) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, GWL_STYLE,
+        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_CAPTION,
+        WS_EX_CLIENTEDGE, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU,
+        WS_THICKFRAME,
+    };
+    unsafe {
+        let st = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        let strip =
+            (WS_CAPTION.0 | WS_THICKFRAME.0 | WS_SYSMENU.0 | WS_MAXIMIZEBOX.0 | WS_MINIMIZEBOX.0)
+                as isize;
+        SetWindowLongPtrW(hwnd, GWL_STYLE, st & !strip);
+        // 扩展样式里的 3D 凸起边/客户区凹边也会画方框（悬浮球实测带 WS_EX_WINDOWEDGE）
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let strip_ex = (WS_EX_WINDOWEDGE.0 | WS_EX_CLIENTEDGE.0) as isize;
+        let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex & !strip_ex);
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+}
+
+// ============ 去掉 Win11 DWM 边框 ============
+// Win11 会给每个窗口画 1px 描边 + 系统圆角阴影，和自绘圆角叠在一起就出现"外框"。
+// 这里把非客户区渲染关掉、边框颜色设透明、圆角交给 CSS。
+pub(crate) fn strip_dwm_frame(hwnd: windows::Win32::Foundation::HWND) {
+    use windows::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_NCRENDERING_POLICY,
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWM_WINDOW_CORNER_PREFERENCE,
+    };
+    const DWMWA_COLOR_NONE: u32 = 0xFFFF_FFFE;
+    unsafe {
+        // 不要把 NCRENDERING 关掉：关掉会让 WS_CAPTION 重新露出来（系统标题栏回来）。
+        // 只把边框颜色设成"无" + 关掉系统圆角，边框/阴影由 CSS 负责。
+        let none = DWMWA_COLOR_NONE;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR,
+            &none as *const _ as *const core::ffi::c_void,
+            std::mem::size_of_val(&none) as u32,
+        );
+        // 圆角由 CSS 画，系统不要再加一层
+        let pref = DWM_WINDOW_CORNER_PREFERENCE(1); // DONOTROUND
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &pref as *const _ as *const core::ffi::c_void,
+            std::mem::size_of_val(&pref) as u32,
+        );
+        // DWM 的非客户区渲染会在最小化/还原后往客户端顶部补画一条系统标题栏
+        // （实测 "Voicelet" 长条）。样式位已由 frameless guard 永久剥离，
+        // 这里关掉 NC 渲染不会像 BUG-033 那样把标题栏带回来（BUG-037）。
+        // 注意：官方值 2 = DWMNCRP_DISABLED；windows crate 的 DWMNCRP_* 常量与此相反，别用。
+        let policy: u32 = 2;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_NCRENDERING_POLICY,
+            &policy as *const _ as *const core::ffi::c_void,
+            std::mem::size_of_val(&policy) as u32,
+        );
+    }
+}
+
+// ============ 无边框窗口拖拽（非模态，避免卡死） ============
+// winit 的 drag_window 会发 WM_NCLBUTTONDOWN 进入系统模态移动循环，
+// 消息泵被占住，WebView2 收不到消息 → 系统判定"未响应"。
+// 这里改成 JS 跟踪鼠标 + 主线程按增量 SetWindowPos。
+static DRAG: Mutex<Option<DragState>> = Mutex::new(None);
+
+struct DragState {
+    hwnd: isize,
+    start_win: (i32, i32),
+}
+
+fn drag_begin() {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, IsZoomed, ShowWindow, SW_RESTORE};
+    let hwnd = MAIN_HWND.load(AO::SeqCst);
+    if hwnd == 0 {
+        return;
+    }
+    let h = windows::Win32::Foundation::HWND(hwnd as *mut core::ffi::c_void);
+    let mut p = POINT::default();
+    unsafe {
+        let _ = GetCursorPos(&mut p);
+        // 最大化时拖动标题栏：先还原，再按拖动位移移动（与系统窗口行为一致）。
+        if IsZoomed(h).as_bool() {
+            let _ = ShowWindow(h, SW_RESTORE);
+        }
+    }
+    let (mut l, mut t) = (0i32, 0i32);
+    unsafe {
+        let mut r = windows::Win32::Foundation::RECT::default();
+        if windows::Win32::UI::WindowsAndMessaging::GetWindowRect(h, &mut r).is_ok() {
+            l = r.left;
+            t = r.top;
+        }
+    }
+    let _ = p; // 起始光标位置由前端按 screenX/Y 差值给出，这里只需窗口起点
+    *DRAG.lock().unwrap() = Some(DragState {
+        hwnd,
+        start_win: (l, t),
+    });
+}
+
+fn drag_move(dx: i32, dy: i32) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+    };
+    let g = DRAG.lock().unwrap();
+    let Some(st) = g.as_ref() else { return };
+    let x = st.start_win.0 + dx;
+    let y = st.start_win.1 + dy;
+    unsafe {
+        let _ = SetWindowPos(
+            windows::Win32::Foundation::HWND(st.hwnd as *mut core::ffi::c_void),
+            None,
+            x,
+            y,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+}
+
+// ============ 全局热键：WH_KEYBOARD_LL 低级键盘钩子 ============
+// 用钩子而不是 RegisterHotKey：纯修饰键（右Alt）能按住说话，且不会吞掉普通键。
+static HK_TX: OnceLock<Sender<Cmd>> = OnceLock::new();
+static HK_VK: AtomicU32 = AtomicU32::new(0xA5);
+static HK_MODS: AtomicU32 = AtomicU32::new(0);
+static HK_HOLD: AtomicBool = AtomicBool::new(true);
+static HK_DOWN: AtomicBool = AtomicBool::new(false);
+static HK_MODIFIER_ONLY: AtomicBool = AtomicBool::new(true);
+static HK_OTHER_KEY: AtomicBool = AtomicBool::new(false);
+static DOWNLOAD_ACTIVE: AtomicBool = AtomicBool::new(false);
+static DOWNLOAD_CANCEL: AtomicBool = AtomicBool::new(false);
+static ORB_SEQ: AtomicU32 = AtomicU32::new(0);
+static HK_HOOK: AtomicIsize = AtomicIsize::new(0);
+static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
+
+fn install_hotkey_hook(tx: Sender<Cmd>) {
+    let _ = HK_TX.set(tx);
+    match unsafe {
+        windows::Win32::UI::WindowsAndMessaging::SetWindowsHookExW(
+            windows::Win32::UI::WindowsAndMessaging::WH_KEYBOARD_LL,
+            Some(kbd_proc),
+            None,
+            0,
+        )
+    } {
+        Ok(h) => {
+            HK_HOOK.store(h.0 as isize, AO::SeqCst);
+        }
+        Err(e) => {
+            eprintln!("键盘钩子安装失败: {e}");
+        }
+    }
+}
+
+fn apply_hotkey(hk: &config::HotkeyCfg, hold: bool) {
+    let (vk, mods) = config::hotkey_vk(hk);
+    HK_VK.store(vk as u32, AO::SeqCst);
+    HK_MODS.store(mods, AO::SeqCst);
+    HK_HOLD.store(hold, AO::SeqCst);
+    HK_MODIFIER_ONLY.store(hk.modifier_only, AO::SeqCst);
+}
+
+fn mods_ok(need: u32) -> bool {
+    if need == 0 {
+        return true;
+    }
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    let down = |vk: i32| unsafe { (GetAsyncKeyState(vk) as u16 & 0x8000) != 0 };
+    let ctrl = down(0x11) || down(0xA2) || down(0xA3);
+    let shift = down(0x10) || down(0xA0) || down(0xA1);
+    let alt = down(0x12) || down(0xA4) || down(0xA5);
+    let win = down(0x5B) || down(0x5C);
+    (need & config::MOD_CTRL == 0 || ctrl)
+        && (need & config::MOD_SHIFT == 0 || shift)
+        && (need & config::MOD_ALT == 0 || alt)
+        && (need & config::MOD_WIN == 0 || win)
+}
+
+unsafe extern "system" fn kbd_proc(
+    code: i32,
+    wparam: windows::Win32::Foundation::WPARAM,
+    lparam: windows::Win32::Foundation::LPARAM,
+) -> windows::Win32::Foundation::LRESULT {
+    if code >= 0 {
+        let kb = unsafe {
+            &*(lparam.0 as *const windows::Win32::UI::WindowsAndMessaging::KBDLLHOOKSTRUCT)
+        };
+        let vk = kb.vkCode as u16;
+        let target = HK_VK.load(AO::Relaxed) as u16;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+        };
+        let msg = wparam.0 as u32;
+        let is_down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+        let is_up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
+        if target == 0 {
+            return unsafe {
+                windows::Win32::UI::WindowsAndMessaging::CallNextHookEx(None, code, wparam, lparam)
+            };
+        }
+        if vk != target {
+            // 纯修饰键热键（如左 Alt）开始录音后，若 220ms 内又按了别的键
+            // （Alt+Tab、Alt+菜单字母等），标记并在定时器里取消，避免系统快捷键误触发识别。
+            if is_down && HK_DOWN.load(AO::Relaxed) {
+                HK_OTHER_KEY.store(true, AO::SeqCst);
+            }
+            return unsafe {
+                windows::Win32::UI::WindowsAndMessaging::CallNextHookEx(None, code, wparam, lparam)
+            };
+        }
+        if is_down && mods_ok(HK_MODS.load(AO::Relaxed)) {
+            if !HK_DOWN.swap(true, AO::SeqCst) {
+                // 纯修饰键：Ctrl/Shift/Win 同时按着（AltGr 等）不触发
+                if HK_MODIFIER_ONLY.load(AO::Relaxed) {
+                    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+                    let down = |v: i32| unsafe { (GetAsyncKeyState(v) as u16 & 0x8000) != 0 };
+                    if down(0x11)
+                        || down(0xA2)
+                        || down(0xA3)
+                        || down(0x10)
+                        || down(0xA0)
+                        || down(0xA1)
+                        || down(0x5B)
+                        || down(0x5C)
+                    {
+                        HK_DOWN.store(false, AO::SeqCst);
+                        return unsafe {
+                            windows::Win32::UI::WindowsAndMessaging::CallNextHookEx(
+                                None, code, wparam, lparam,
+                            )
+                        };
+                    }
+                }
+                HK_OTHER_KEY.store(false, AO::SeqCst);
+                if let Some(tx) = HK_TX.get() {
+                    let cmd = if HK_HOLD.load(AO::Relaxed) {
+                        Cmd::StartRec
+                    } else {
+                        Cmd::ToggleRec
+                    };
+                    let _ = tx.send(cmd);
+                    if HK_MODIFIER_ONLY.load(AO::Relaxed) {
+                        let tx2 = tx.clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(std::time::Duration::from_millis(220));
+                            if HK_OTHER_KEY.load(AO::SeqCst) {
+                                let _ = tx2.send(Cmd::CancelRec);
+                            }
+                        });
+                    }
+                }
+            }
+        } else if is_up {
+            if HK_DOWN.swap(false, AO::SeqCst) && HK_HOLD.load(AO::Relaxed) {
+                if let Some(tx) = HK_TX.get() {
+                    let cmd = if HK_MODIFIER_ONLY.load(AO::Relaxed) && HK_OTHER_KEY.load(AO::SeqCst)
+                    {
+                        Cmd::CancelRec
+                    } else {
+                        Cmd::StopRec
+                    };
+                    let _ = tx.send(cmd);
+                }
+            }
+        }
+    }
+    unsafe { windows::Win32::UI::WindowsAndMessaging::CallNextHookEx(None, code, wparam, lparam) }
+}
+
+static SINGLETON_HANDLE: std::sync::OnceLock<isize> = std::sync::OnceLock::new();
+static LEGACY_SINGLETON_HANDLE: std::sync::OnceLock<isize> = std::sync::OnceLock::new();
+
+/// 0 = 无已有实例；1 = 新实例；2 = 旧版 MiniVoco 实例。
+static EXISTING_KIND: AtomicU32 = AtomicU32::new(0);
+
+fn acquire_named_mutex(name: &str, slot: &OnceLock<isize>) -> Option<bool> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
+    use windows::Win32::System::Threading::CreateMutexW;
+    let wide = to_wide(name);
+    match unsafe { CreateMutexW(None, false, PCWSTR(wide.as_ptr())) } {
+        Ok(h) => {
+            if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+                let _ = unsafe { CloseHandle(h) };
+                Some(false)
+            } else {
+                let _ = slot.set(h.0 as isize);
+                Some(true)
+            }
+        }
+        Err(_) => None,
+    }
+}
+
+/// 生产：同一 Windows 登录会话只允许一个 Voicelet GUI，没有任何测试豁免。
+/// 升级窗口期同时持有旧版互斥量，保证新版运行时旧版无法再起第二个托盘/钩子。
+fn acquire_singleton() -> bool {
+    if acquire_named_mutex(brand::MUTEX_NEW, &SINGLETON_HANDLE) == Some(false) {
+        EXISTING_KIND.store(1, AO::SeqCst);
+        return false;
+    }
+    if acquire_named_mutex(brand::MUTEX_LEGACY, &LEGACY_SINGLETON_HANDLE) == Some(false) {
+        EXISTING_KIND.store(2, AO::SeqCst);
+        return false;
+    }
+    true
+}
+
+fn existing_kind() -> u32 {
+    EXISTING_KIND.load(AO::SeqCst)
+}
+
+fn find_window_by_title(title: &str) -> Option<windows::Win32::Foundation::HWND> {
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+    let wide = to_wide(title);
+    unsafe { FindWindowW(None, PCWSTR(wide.as_ptr())).ok() }
+}
+
+fn find_main_window() -> Option<windows::Win32::Foundation::HWND> {
+    find_window_by_title(brand::TITLE_MAIN).or_else(|| find_window_by_title(brand::LEGACY_TITLE))
+}
+
+fn activate_existing() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        AllowSetForegroundWindow, IsIconic, SetForegroundWindow, ShowWindowAsync, ASFW_ANY,
+        SW_RESTORE, SW_SHOW,
+    };
+    for _ in 0..30 {
+        for title in [brand::TITLE_MAIN, brand::LEGACY_TITLE] {
+            if let Some(h) = find_window_by_title(title) {
+                if !h.is_invalid() {
+                    unsafe {
+                        let _ = ShowWindowAsync(
+                            h,
+                            if IsIconic(h).as_bool() {
+                                SW_RESTORE
+                            } else {
+                                SW_SHOW
+                            },
+                        );
+                        let _ = AllowSetForegroundWindow(ASFW_ANY);
+                        let _ = SetForegroundWindow(h);
+                    }
+                    return true;
+                }
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    false
+}
+
+/// 通用模型下载重试：同源断点续传、换源、取消与错误前缀清理。
+/// 预览下载和 `--download-model` 自测共用，避免再次出现“每个源只试一次”。
+fn install_model_with_resume(
+    engine: &str,
+    model_dir: &std::path::Path,
+    source_start: Option<usize>,
+    cancel: &std::sync::atomic::AtomicBool,
+    progress: &mut dyn FnMut(u64, u64, &str),
+    log: &mut dyn FnMut(&str),
+) -> Result<PathBuf, String> {
+    use std::sync::atomic::Ordering;
+    let sources = download::ordered_sources(engine, source_start);
+    if sources.is_empty() {
+        return Err("没有可用下载源".into());
+    }
+    let part = model_dir
+        .join(format!(".download-{engine}"))
+        .join("model.tar.bz2.part");
+    let mut saw_no_range = false;
+    let mut last_err: Option<String> = None;
+    for (i, src) in sources.iter().enumerate() {
+        if cancel.load(Ordering::SeqCst) {
+            return Err("用户取消".into());
+        }
+        if i > 0 {
+            log(&format!("自动切换下载源：{}", src.label));
+            let done = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+            progress(
+                done.min(src.total),
+                src.total,
+                &format!("切换下载源：{}…", src.label),
+            );
+        }
+        let mut attempt = 0u32;
+        loop {
+            if cancel.load(Ordering::SeqCst) {
+                return Err("用户取消".into());
+            }
+            let before = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+            if attempt > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(600));
+            }
+            attempt += 1;
+            match download::install(engine, model_dir, src, progress, log, cancel) {
+                Ok(p) => return Ok(p),
+                Err(e) => {
+                    let text = e.to_string();
+                    let no_range = text.contains(download::NO_RANGE_PREFIX);
+                    let stalled = text.contains(download::STALL_PREFIX);
+                    if no_range {
+                        saw_no_range = true;
+                    }
+                    last_err = Some(text);
+                    if cancel.load(Ordering::SeqCst) {
+                        return Err("用户取消".into());
+                    }
+                    if no_range || stalled {
+                        break;
+                    }
+                    let after = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+                    let gained = after.saturating_sub(before);
+                    if gained > 0 && attempt < 64 {
+                        log(&format!(
+                            "下载源 {} 中断，本次新增 {} KB，继续从断点重试（第 {} 次）",
+                            src.label,
+                            gained / 1024,
+                            attempt + 1
+                        ));
+                        continue;
+                    }
+                    log(&format!(
+                        "下载源 {} 未收到有效数据，切换下一个源",
+                        src.label
+                    ));
+                    break;
+                }
+            }
+        }
+    }
+    let raw = last_err
+        .unwrap_or_else(|| "没有可用下载源".into())
+        .replace(download::NO_RANGE_PREFIX, "")
+        .replace(download::STALL_PREFIX, "");
+    if saw_no_range {
+        Err(format!("{raw}（可稍后重试，或选择从头下载）"))
+    } else {
+        Err(raw)
+    }
+}
+
+fn main() -> anyhow::Result<()> {
+    let exe_root = std::env::current_exe()?
+        .parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("."));
+    let args: Vec<String> = std::env::args().collect();
+    let paths_res = preflight::resolve_paths(&exe_root);
+
+    if args.iter().any(|a| a == "--preflight-json") {
+        let fallback = voicelet_shared::paths::Paths::portable(&exe_root);
+        let report = match &paths_res {
+            Ok(paths) => preflight::run(paths, &exe_root),
+            Err(_) => preflight::run(&fallback, &exe_root),
+        };
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report).unwrap_or_else(|_| "{}".into())
+        );
+        std::process::exit(if report.ok { 0 } else { 2 });
+    }
+
+    let paths = match paths_res {
+        Ok(p) => p,
+        Err(e) => {
+            let fallback = voicelet_shared::paths::Paths::portable(&exe_root);
+            let report = preflight::run(&fallback, &exe_root);
+            preflight::show_fatal(&report);
+            eprintln!("{e}");
+            return Ok(());
+        }
+    };
+
+    let report = preflight::run(&paths, &exe_root);
+    if !report.ok {
+        preflight::show_fatal(&report);
+        return Ok(());
+    }
+    let program_root = paths.program_root.clone();
+    let root = paths.data_root.clone();
+    if let Ok(true) = voicelet_shared::paths::migrate_from_program_root(&paths) {
+        let _ = append_log(
+            &root,
+            &format!("[{}] [paths] 已从程序根迁移旧配置/历史到数据根", now_cn().0),
+        );
+    }
+    // WebView2 的缓存必须落在可写的数据根，不能默认生成在 exe 旁边。
+    // 用 WebView2 官方环境变量统一指定；主窗/语音条/悬浮球/预览共用这一份。
+    let udf = root.join("data").join("cache").join("webview2");
+    let _ = std::fs::create_dir_all(&udf);
+    std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &udf);
+    migrate_legacy_log(&root);
+    if let Some(wav) = args
+        .iter()
+        .find_map(|a| a.strip_prefix("--live-asr-test=").map(PathBuf::from))
+    {
+        // 只读 spike：不建窗/托盘/钩子，不写配置/历史。
+        let cfg = config::Config::load(&root);
+        let model_dir = cfg.model_dir(&root);
+        let chunk_ms = args
+            .iter()
+            .find_map(|a| a.strip_prefix("--live-chunk-ms="))
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(100);
+        let out = live_asr::spike(&wav, &program_root, &model_dir, chunk_ms)?;
+        let line = out.to_string();
+        if let Some(p) = args
+            .iter()
+            .find_map(|a| a.strip_prefix("--live-asr-out=").map(PathBuf::from))
+        {
+            let _ = std::fs::write(p, &line);
+        }
+        println!("LIVE_ASR_TEST {line}");
+        return Ok(());
+    }
+    let bar_flow_test = args.iter().any(|a| a == "--bar-flow-test");
+    let bar_wav_test = args
+        .iter()
+        .find_map(|a| a.strip_prefix("--bar-wav-test=").map(PathBuf::from));
+    let overlay_test_arg = args
+        .iter()
+        .find_map(|a| a.strip_prefix("--overlay-test="))
+        .and_then(|v| match v {
+            "bar" => Some(config::DesktopMode::Bar),
+            "preview" => Some(config::DesktopMode::Preview),
+            "none" => Some(config::DesktopMode::None),
+            _ => None,
+        });
+    let bar_test =
+        args.iter().any(|a| a == "--bar-test") || bar_flow_test || bar_wav_test.is_some();
+    // 自检默认保留语音条；显式 --overlay-test 优先。
+    let overlay_test = overlay_test_arg.or_else(|| {
+        if bar_test {
+            Some(config::DesktopMode::Bar)
+        } else {
+            None
+        }
+    });
+    let type_test = args.iter().any(|a| a == "--type-test");
+    let preview_demo = args.iter().any(|a| a == "--preview-demo");
+    let preview_demo_anim = args
+        .iter()
+        .find_map(|a| a.strip_prefix("--preview-anim="))
+        .unwrap_or("float")
+        .to_string();
+    // 需要真实热键的普通窗口测试（如 bar-live-rec）用 --no-tray：只跳托盘，保留钩子。
+    let no_tray = args.iter().any(|a| a == "--no-tray");
+    // 纯测试入口不建托盘、不装全局钩子：避免脚本强杀后 Explorer 留下 ghost tray。
+    let test_mode = bar_test || type_test || preview_demo || overlay_test.is_some();
+    let autostart_launch = args.iter().any(|a| a == "--autostart");
+    let start_page = args
+        .iter()
+        .find_map(|a| a.strip_prefix("--page=").map(|v| v.to_string()));
+    if let Some(dir) = args
+        .iter()
+        .find_map(|a| a.strip_prefix("--download-model="))
+    {
+        // 自测/修复入口：真实下载指定引擎到指定目录并校验；不启动 UI。
+        let download_engine = args
+            .iter()
+            .find_map(|a| a.strip_prefix("--download-engine="))
+            .unwrap_or("sensevoice")
+            .to_string();
+        let model_dir = PathBuf::from(dir);
+        let logp = root.join("data").join("download-test.log");
+        let _ = std::fs::create_dir_all(root.join("data"));
+        let mut logf = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&logp)
+            .ok();
+        if let Some(f) = logf.as_mut() {
+            use std::io::Write;
+            let _ = writeln!(
+                f,
+                "[{}] download start -> {}",
+                now_cn().0,
+                model_dir.display()
+            );
+        }
+        let mut last = 101u32;
+        let mut cb = |done: u64, total: u64, msg: &str| {
+            let pct = if total > 0 {
+                ((done.min(total) * 100) / total) as u32
+            } else {
+                0
+            };
+            if pct != last {
+                last = pct;
+                if let Some(f) = logf.as_mut() {
+                    use std::io::Write;
+                    let _ = writeln!(f, "[{}] {} {}% {}/{}", now_cn().0, msg, pct, done, total);
+                }
+            }
+        };
+        let mut logf2 = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&logp)
+            .ok();
+        let mut lg = |m: &str| {
+            if let Some(f) = logf2.as_mut() {
+                use std::io::Write;
+                let _ = writeln!(f, "[{}] {}", now_cn().0, m);
+            }
+        };
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let res = install_model_with_resume(
+            &download_engine,
+            &model_dir,
+            None,
+            &cancel,
+            &mut cb,
+            &mut lg,
+        );
+        if let Some(f) = logf.as_mut() {
+            use std::io::Write;
+            let _ = writeln!(
+                f,
+                "[{}] download result: {:?}",
+                now_cn().0,
+                res.as_ref()
+                    .map(|p| p.display().to_string())
+                    .map_err(|e| e.to_string())
+            );
+        }
+        res.map_err(|e| anyhow::anyhow!(e))?;
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--selftest-hotword") {
+        // 端到端证明：真实 ASR 输出 + 热词（含正确词同音模糊）后处理。
+        let model_dir = root.join("models");
+        let asr = asr::Asr::locate(&program_root, &model_dir, "sensevoice")?;
+        let wav = model_dir
+            .join("sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09")
+            .join("test_wavs")
+            .join("zh.wav");
+        let (raw, ms) = asr.recognize(&wav)?;
+        let hw = vec![config::Hotword {
+            word: "上班时间".into(),
+            wrong: "放时间".into(),
+            py: String::new(),
+            src: "自测".into(),
+        }];
+        let (text, changes) = correct::apply(&raw, &hw, true);
+        let logp = root.join("data").join("hotword-selftest.log");
+        let _ = std::fs::create_dir_all(root.join("data"));
+        let mut out = String::new();
+        out.push_str(&format!(
+            "raw={raw}
+corrected={text}
+changes={}
+ms={ms}
+",
+            changes.len()
+        ));
+        for c in &changes {
+            out.push_str(&format!(
+                "[{}]{}=>{}
+",
+                c.layer, c.from, c.to
+            ));
+        }
+        let _ = std::fs::write(&logp, out);
+        println!(
+            "HOTWORD raw={raw}
+HOTWORD corrected={text} changes={} ms={ms}",
+            changes.len()
+        );
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--selftest") {
+        let model_dir = root.join("models");
+        let asr = asr::Asr::locate(&program_root, &model_dir, "sensevoice")?;
+        let wav = model_dir
+            .join("sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09")
+            .join("test_wavs")
+            .join("zh.wav");
+        let (raw, ms) = asr.recognize(&wav)?;
+        let cfg = config::Config::load(&root);
+        let (text, changes) = correct::apply(&raw, &cfg.hotwords, cfg.settings.fuzzy);
+        println!("SELFTEST raw={raw}");
+        println!(
+            "SELFTEST corrected={text} changes={} ms={ms}",
+            changes.len()
+        );
+        println!("SELFTEST devices={:?}", audio::list_input_devices());
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--selftest-pipeline") {
+        let model_dir = root.join("models");
+        let wav = model_dir
+            .join("sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09")
+            .join("test_wavs")
+            .join("zh.wav");
+        let bytes = std::fs::read(&wav)?;
+        let pcm: Vec<f32> = bytes[44..]
+            .chunks(2)
+            .map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0)
+            .collect();
+        let mut at48 = Vec::with_capacity(pcm.len() * 3);
+        for i in 0..pcm.len() * 3 {
+            let p = i as f64 / 3.0;
+            let i0 = p.floor() as usize;
+            let i1 = (i0 + 1).min(pcm.len() - 1);
+            let f = (p - i0 as f64) as f32;
+            at48.push(pcm[i0] * (1.0 - f) + pcm[i1] * f);
+        }
+        let back = asr::resample_to_16k(&at48, 48000);
+        std::fs::create_dir_all(root.join("data"))?;
+        let tmp = root.join("data").join("pipeline.wav");
+        asr::write_wav(&tmp, &back, 16000)?;
+        let asr = asr::Asr::locate(&program_root, &model_dir, "sensevoice")?;
+        let (raw, ms) = asr.recognize(&tmp)?;
+        let cfg = config::Config::load(&root);
+        let (text, ch) = correct::apply(&raw, &cfg.hotwords, cfg.settings.fuzzy);
+        println!(
+            "PIPELINE samples48={} back16={} raw={raw} corrected={text} changes={} ms={ms}",
+            at48.len(),
+            back.len(),
+            ch.len()
+        );
+        return Ok(());
+    }
+    let gate_out = args.iter().find_map(|a| a.strip_prefix("--gate-out="));
+    if args.iter().any(|a| a == "--gate-selftest") {
+        let (ok, report) = vad::selftest();
+        let text = format!(
+            "{report}GATE_SELFTEST {}
+",
+            if ok { "PASS" } else { "FAIL" }
+        );
+        if let Some(p) = gate_out {
+            let _ = std::fs::write(p, &text);
+        }
+        print!("{text}");
+        if !ok {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if let Some(path) = args.iter().find_map(|a| a.strip_prefix("--gate-test=")) {
+        let (samples, rate) = read_wav_mono(std::path::Path::new(path))?;
+        let s16 = asr::resample_to_16k(&samples, rate);
+        let g = vad::analyze(&s16, 16000);
+        let line = format!(
+            "GATE {}
+",
+            serde_json::json!({
+                "wav": path,
+                "rate": rate,
+                "samples16": s16.len(),
+                "peak": g.peak,
+                "floor": g.floor,
+                "threshold": g.threshold,
+                "active_ms": g.active_ms,
+                "voiced_ms": g.voiced_ms,
+                "trim_start": g.trim_start,
+                "trim_end": g.trim_end,
+                "max_corr": g.max_corr,
+                "accepted": g.accepted
+            })
+        );
+        if let Some(p) = gate_out {
+            let _ = std::fs::write(p, &line);
+        }
+        print!("{line}");
+        return Ok(());
+    }
+    let textnorm_out = args.iter().find_map(|a| a.strip_prefix("--textnorm-out="));
+    if args.iter().any(|a| a == "--textnorm-selftest") {
+        let (ok, report) = textnorm::selftest_report();
+        if let Some(p) = textnorm_out {
+            let _ = std::fs::write(p, &report);
+        }
+        print!("{report}");
+        if !ok {
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if let Some(path) = args.iter().find_map(|a| a.strip_prefix("--textnorm-test=")) {
+        let (samples, rate) = read_wav_mono(std::path::Path::new(path))?;
+        let s16 = asr::resample_to_16k(&samples, rate);
+        let g = vad::analyze(&s16, 16000);
+        let cfg = std::fs::read_to_string(root.join("config.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str::<config::Config>(&t).ok())
+            .map(|mut c| {
+                c.normalize();
+                c
+            })
+            .unwrap_or_default();
+        let mut out = serde_json::json!({
+            "wav": path,
+            "gate": {
+                "accepted": g.accepted,
+                "voiced_ms": g.voiced_ms,
+                "active_ms": g.active_ms,
+                "peak": g.peak,
+                "floor": g.floor
+            },
+        });
+        if !g.accepted {
+            out["rejected"] = serde_json::Value::Bool(true);
+        } else {
+            let trimmed = g.trim(&s16);
+            let tmp =
+                std::env::temp_dir().join(format!("minivoco-textnorm-{}.wav", std::process::id()));
+            asr::write_wav(&tmp, trimmed, 16000)?;
+            let model_dir = cfg.model_dir(&root);
+            let asr = asr::Asr::locate(&program_root, &model_dir, &cfg.settings.engine)?;
+            let rec = asr.recognize_full(&tmp)?;
+            let _ = std::fs::remove_file(&tmp);
+            let opts = textnorm::Opts {
+                auto_punc: cfg.settings.auto_punc,
+                arabic_num: cfg.settings.arabic_num,
+                en_cap: cfg.settings.en_cap,
+                fuzzy: cfg.settings.fuzzy,
+            };
+            let (final_text, changes) =
+                textnorm::normalize(&rec.text, &rec.tokens, &rec.ts, &opts, &cfg.hotwords);
+            out["raw"] = serde_json::Value::String(rec.text);
+            out["final"] = serde_json::Value::String(final_text);
+            out["ms"] = serde_json::json!(rec.ms);
+            out["tokens"] = serde_json::json!(rec.tokens);
+            out["timestamps"] = serde_json::json!(rec.ts);
+            out["changes"] = serde_json::json!(changes
+                .iter()
+                .map(|c| serde_json::json!({
+                    "from": c.from,
+                    "to": c.to,
+                    "layer": c.layer
+                }))
+                .collect::<Vec<_>>());
+        }
+        let line = format!(
+            "{}
+",
+            out
+        );
+        if let Some(p) = textnorm_out {
+            let _ = std::fs::write(p, &line);
+        }
+        print!("{line}");
+        return Ok(());
+    }
+    if !acquire_singleton() {
+        // 开机自启动撞上已运行实例时静默退出，不能把用户主窗拉到前台抢焦点。
+        let activated = if autostart_launch {
+            false
+        } else {
+            activate_existing()
+        };
+        let who = if existing_kind() == 2 {
+            "旧版 MiniVoco"
+        } else {
+            brand::DISPLAY_NAME
+        };
+        let _ = append_log(
+            &root,
+            &format!(
+                "[{}] [single] 已有{}实例（全局单例）{}，{}后退出，未创建窗口/钩子",
+                now_cn().0,
+                who,
+                if autostart_launch {
+                    "（autostart）"
+                } else {
+                    ""
+                },
+                if activated {
+                    "激活主窗"
+                } else {
+                    "静默退出"
+                }
+            ),
+        );
+        return Ok(());
+    }
+    // 第二道闸：旧版本/被复制出来的 exe 可能不持有这个互斥量，但只要已有
+    // 一个 Voicelet 主窗，就仍然只激活它并退出，绝不创建第二个窗口/钩子。
+    if find_main_window().is_some() {
+        let activated = activate_existing();
+        let _ = append_log(
+            &root,
+            &format!(
+                "[{}] [single] 检测到已有 Voicelet 主窗（旧实例/副本），全局单例收口，{}后退出",
+                now_cn().0,
+                if activated {
+                    "激活主窗"
+                } else {
+                    "未找到主窗"
+                }
+            ),
+        );
+        return Ok(());
+    }
+    let _ = append_log(
+        &root,
+        &format!(
+            "[{}] [single] 全局单例已获取 pid={}",
+            now_cn().0,
+            std::process::id()
+        ),
+    );
+    // 只在真实生产启动（exe 同级有 runtime、非测试/--no-tray）迁移旧自启动值。
+    if !test_mode && !no_tray && program_root.join("runtime").exists() {
+        match autostart::migrate_legacy(&exe_root, &root.join("data")) {
+            Ok(Some(msg)) => {
+                let _ = append_log(&root, &format!("[{}] [autostart] {msg}", now_cn().0));
+            }
+            Ok(None) => {}
+            Err(e) => {
+                let _ = append_log(
+                    &root,
+                    &format!("[{}] [autostart] 迁移失败：{e}", now_cn().0),
+                );
+            }
+        }
+    }
+    let (cfg, load_report) = config::Config::load_with_report(&root);
+    if let Some(e) = &load_report.primary_error {
+        let _ = append_log(
+            &root,
+            &format!(
+                "[{}] [config] 主配置损坏：{}",
+                now_cn().0,
+                e.chars().take(300).collect::<String>()
+            ),
+        );
+    }
+    if load_report.recovered_from_backup {
+        let _ = append_log(
+            &root,
+            &format!(
+                "[{}] [config] 已从 config.json.bak 恢复并补回主配置",
+                now_cn().0
+            ),
+        );
+    }
+    if load_report.normalized {
+        let _ = append_log(
+            &root,
+            &format!(
+                "[{}] [overlay] 配置已纠正（preview 优先 / 预览仅剪贴板 / 两个浮层互斥）",
+                now_cn().0
+            ),
+        );
+        if let Err(e) = cfg.save(&root) {
+            log_cfg_error(&root, "保存纠正后的配置", &e);
+        }
+    }
+    let cfg_hk = cfg.settings.hotkey.clone();
+    let cfg_hold = cfg.settings.mode != "toggle";
+    let (tx, rx) = mpsc::channel::<Cmd>();
+    let (tx_typing, rx_typing) = mpsc::channel::<String>();
+    let tx_cmd = tx.clone();
+    let shared = Arc::new(Shared {
+        root,
+        program_root,
+        preflight: report,
+        cfg: Mutex::new(cfg),
+        rec: Mutex::new(None),
+        rec_active: std::sync::atomic::AtomicBool::new(false),
+        rec_busy: std::sync::atomic::AtomicBool::new(false),
+        tx_typing,
+        tx_cmd,
+    });
+
+    let event_loop: EventLoop<Cmd> = EventLoop::with_user_event().build()?;
+    let proxy = event_loop.create_proxy();
+    std::thread::spawn(move || {
+        while let Ok(c) = rx.recv() {
+            let _ = proxy.send_event(c);
+        }
+    });
+    let proxy2 = event_loop.create_proxy();
+    std::thread::spawn(move || {
+        while let Ok(js) = rx_typing.recv() {
+            let _ = proxy2.send_event(Cmd::Eval(js));
+        }
+    });
+
+    if test_mode {
+        let _ = append_log(
+            &shared.root,
+            &format!(
+                "[{}] [test] test_mode=true，跳过托盘与全局键盘钩子/热键",
+                now_cn().0
+            ),
+        );
+    } else {
+        install_hotkey_hook(tx.clone());
+        apply_hotkey(&cfg_hk, cfg_hold);
+        let hk_dbg = config::hotkey_string(&cfg_hk);
+        let _ = append_log(
+            &shared.root,
+            &format!("[{}] 键盘钩子已装载，热键 {hk_dbg}", now_cn().0),
+        );
+    }
+
+    // 真实 OS 托盘：测试模式/--no-tray 不创建，避免强杀留下 ghost tray
+    let tray_enabled = !test_mode && !no_tray;
+    if !tray_enabled && !test_mode {
+        let _ = append_log(
+            &shared.root,
+            &format!(
+                "[{}] [test] --no-tray，跳过托盘（保留全局钩子）",
+                now_cn().0
+            ),
+        );
+    }
+    let (tray, rec_item) = if tray_enabled {
+        build_tray()
+    } else {
+        (None, None)
+    };
+
+    let mut app = App {
+        shared,
+        tx,
+        window: None,
+        webview: None,
+        bar: None,
+        orb: None,
+        stream: None,
+        bar_id: None,
+        bar_test,
+        bar_flow_test,
+        bar_flow_step: 0,
+        bar_flow_at: None,
+        bar_wav_test,
+        overlay_test,
+        type_test,
+        start_hidden: autostart_launch,
+        start_page,
+        bar_test_until: None,
+        tray,
+        tray_rec_item: rec_item,
+        mem_next: None,
+        level_next: None,
+        orb_drag_base: None,
+        live: None,
+        preview_seq: 0,
+        last_preview: String::new(),
+        preview_engine_ok: None,
+        preview_final_text: String::new(),
+        preview_send_started: false,
+        preview_pasted: false,
+        preview_target: 0,
+        preview_anim: preview_demo_anim,
+        preview_paste_result: None,
+        preview_demo,
+    };
+    event_loop.run_app(&mut app)?;
+    Ok(())
+}
+
+/// 从 exe 资源 ID 1 设置窗口大/小图标；任务栏、Alt-Tab、窗口左上角都用同一套。
+fn set_window_icon(hwnd: windows::Win32::Foundation::HWND) {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{HINSTANCE, LPARAM, WPARAM};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        LoadImageW, SendMessageW, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, WM_SETICON,
+    };
+    unsafe {
+        let Ok(module) = GetModuleHandleW(None) else {
+            return;
+        };
+        let hinst = HINSTANCE(module.0);
+        let name = PCWSTR(1 as *const u16);
+        if let Ok(h) = LoadImageW(Some(hinst), name, IMAGE_ICON, 32, 32, LR_DEFAULTCOLOR) {
+            let _ = SendMessageW(
+                hwnd,
+                WM_SETICON,
+                Some(WPARAM(ICON_BIG as usize)),
+                Some(LPARAM(h.0 as isize)),
+            );
+        }
+        if let Ok(h) = LoadImageW(Some(hinst), name, IMAGE_ICON, 16, 16, LR_DEFAULTCOLOR) {
+            let _ = SendMessageW(
+                hwnd,
+                WM_SETICON,
+                Some(WPARAM(ICON_SMALL as usize)),
+                Some(LPARAM(h.0 as isize)),
+            );
+        }
+    }
+}
+
+fn build_tray() -> (Option<tray_icon::TrayIcon>, Option<MenuItem>) {
+    let menu = Menu::new();
+    let open = MenuItem::with_id("open", "打开主窗口", true, None);
+    let rec = MenuItem::with_id("rec", "开始录音", true, None);
+    let hist = MenuItem::with_id("hist", "识别历史", true, None);
+    let exit = MenuItem::with_id("exit", format!("退出 {}", brand::DISPLAY_NAME), true, None);
+    let _ = menu.append_items(&[&open, &rec, &hist, &PredefinedMenuItem::separator(), &exit]);
+    let icon = match tray_icon::Icon::from_resource(1, Some((32, 32))) {
+        Ok(i) => i,
+        Err(_) => return (None, None),
+    };
+    let tray = match TrayIconBuilder::new()
+        .with_menu(Box::new(menu))
+        .with_tooltip(brand::TOOLTIP)
+        .with_icon(icon)
+        .build()
+    {
+        Ok(t) => t,
+        Err(_) => return (None, None),
+    };
+    (Some(tray), Some(rec))
+}
+
+/// 悬浮球右键菜单（原生弹出菜单）
+fn orb_menu(_el: &ActiveEventLoop, tx: &Sender<Cmd>) {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, SetForegroundWindow,
+        TrackPopupMenu, MF_SEPARATOR, MF_STRING, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    };
+    unsafe {
+        let Ok(menu) = CreatePopupMenu() else { return };
+        let items = [
+            to_wide("打开主界面"),
+            to_wide("开始 / 停止录音"),
+            to_wide("隐藏悬浮球"),
+            to_wide(&format!("退出 {}", brand::DISPLAY_NAME)),
+        ];
+        let _ = AppendMenuW(menu, MF_STRING, 1, PCWSTR(items[0].as_ptr()));
+        let _ = AppendMenuW(menu, MF_STRING, 2, PCWSTR(items[1].as_ptr()));
+        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+        let _ = AppendMenuW(menu, MF_STRING, 3, PCWSTR(items[2].as_ptr()));
+        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+        let _ = AppendMenuW(menu, MF_STRING, 4, PCWSTR(items[3].as_ptr()));
+
+        let mut p = POINT::default();
+        let _ = GetCursorPos(&mut p);
+        // 先让窗口到前台，菜单点击后才会正常收起
+        let owner =
+            windows::Win32::Foundation::HWND(MAIN_HWND.load(AO::SeqCst) as *mut core::ffi::c_void);
+        let _ = SetForegroundWindow(owner);
+        let cmd = TrackPopupMenu(
+            menu,
+            TPM_RETURNCMD | TPM_RIGHTBUTTON,
+            p.x,
+            p.y,
+            Some(0),
+            owner,
+            None,
+        );
+        let _ = DestroyMenu(menu);
+        match cmd.0 {
+            1 => {
+                let _ = tx.send(Cmd::ShowWindow);
+            }
+            2 => {
+                let _ = tx.send(Cmd::ToggleRec);
+            }
+            3 => {
+                let _ = tx.send(Cmd::OrbHide);
+            }
+            4 => {
+                let _ = tx.send(Cmd::Exit);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn to_wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// 进程工作集（MB）
+fn proc_mem_mb(pid: u32) -> u64 {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
+    };
+    unsafe {
+        let Ok(h) = OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ,
+            false,
+            pid,
+        ) else {
+            return 0;
+        };
+        let mut c = PROCESS_MEMORY_COUNTERS::default();
+        c.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+        let ok = GetProcessMemoryInfo(h, &mut c, c.cb).is_ok();
+        let _ = CloseHandle(h);
+        if ok {
+            (c.WorkingSetSize / 1024 / 1024) as u64
+        } else {
+            0
+        }
+    }
+}
+
+/// 自己 + 所有子进程（WebView2 的 msedgewebview2.exe 是子进程，占大头）合计内存
+fn mem_mb() -> (u64, u32) {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+    let me = std::process::id();
+    let mut all: Vec<(u32, u32)> = Vec::new(); // (pid, ppid)
+    unsafe {
+        if let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) {
+            let mut e = PROCESSENTRY32W::default();
+            e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            if Process32FirstW(snap, &mut e).is_ok() {
+                loop {
+                    all.push((e.th32ProcessID, e.th32ParentProcessID));
+                    if Process32NextW(snap, &mut e).is_err() {
+                        break;
+                    }
+                }
+            }
+            let _ = CloseHandle(snap);
+        }
+    }
+    // 广度优先收集子孙进程
+    let mut tree = vec![me];
+    let mut i = 0;
+    while i < tree.len() {
+        let parent = tree[i];
+        for (pid, ppid) in &all {
+            if *ppid == parent && !tree.contains(pid) {
+                tree.push(*pid);
+            }
+        }
+        i += 1;
+    }
+    let total: u64 = tree.iter().map(|p| proc_mem_mb(*p)).sum();
+    (total, tree.len() as u32)
+}
+
+/// 首次改名启动时把旧日志复制到新日志；旧文件保留，回滚不丢历史。
+fn migrate_legacy_log(root: &PathBuf) {
+    let dir = root.join("data").join("logs");
+    let new = dir.join(brand::LOG_FILE);
+    let old = dir.join(brand::LEGACY_LOG_FILE);
+    if new.exists() || !old.exists() {
+        return;
+    }
+    if std::fs::copy(&old, &new).is_ok() {
+        let _ = append_log(
+            root,
+            &format!(
+                "[{}] [rebrand] migrated log from {}",
+                now_cn().0,
+                brand::LEGACY_LOG_FILE
+            ),
+        );
+    }
+}
+
+fn append_log(root: &PathBuf, line: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let dir = root.join("data").join("logs");
+    std::fs::create_dir_all(&dir)?;
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join(brand::LOG_FILE))?;
+    writeln!(f, "{line}")
+}
+
+fn log_cfg_error(root: &PathBuf, tag: &str, e: &anyhow::Error) {
+    let _ = append_log(root, &format!("[{}] [config] {}失败：{e}", now_cn().0, tag));
+}
+
+fn log_cfg_error_text(root: &PathBuf, tag: &str, e: &str) {
+    let _ = append_log(root, &format!("[{}] [config] {}失败：{e}", now_cn().0, tag));
+}
+
+fn pick_folder() -> Option<String> {
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+    use windows::Win32::UI::Shell::{
+        SHBrowseForFolderW, SHGetPathFromIDListW, BIF_NEWDIALOGSTYLE, BROWSEINFOW,
+    };
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let mut title: Vec<u16> = "选择模型目录\0".encode_utf16().collect();
+        let mut bi = BROWSEINFOW::default();
+        bi.lpszTitle = windows::core::PCWSTR(title.as_mut_ptr());
+        bi.ulFlags = BIF_NEWDIALOGSTYLE;
+        let pidl = SHBrowseForFolderW(&mut bi);
+        if pidl.is_null() {
+            return None;
+        }
+        let mut buf = [0u16; 260];
+        let ok = SHGetPathFromIDListW(pidl, &mut buf);
+        windows::Win32::System::Com::CoTaskMemFree(Some(pidl as *const _));
+        if ok.as_bool() {
+            Some(
+                String::from_utf16_lossy(&buf)
+                    .trim_end_matches('\0')
+                    .to_string(),
+            )
+        } else {
+            None
+        }
+    }
+}
+
+/// 自检用：读取 PCM WAV（16/32-bit int 或 32-bit float），混合为单声道。
+/// 只服务 `--bar-wav-test`，不做重采样；process_utterance 内部统一转 16k。
+fn read_wav_mono(path: &std::path::Path) -> anyhow::Result<(Vec<f32>, u32)> {
+    use anyhow::{bail, Context};
+    let b = std::fs::read(path).with_context(|| format!("读取 WAV 失败: {}", path.display()))?;
+    if b.len() < 44 || &b[0..4] != b"RIFF" || &b[8..12] != b"WAVE" {
+        bail!("不是 RIFF/WAVE 文件");
+    }
+    let mut pos = 12usize;
+    let mut fmt: Option<(u16, u16, u32, u16)> = None;
+    while pos + 8 <= b.len() {
+        let id = &b[pos..pos + 4];
+        let size = u32::from_le_bytes([b[pos + 4], b[pos + 5], b[pos + 6], b[pos + 7]]) as usize;
+        let body = pos + 8;
+        let end = body.saturating_add(size).min(b.len());
+        if id == b"fmt " && size >= 16 && body + 16 <= b.len() {
+            let tag = u16::from_le_bytes([b[body], b[body + 1]]);
+            let ch = u16::from_le_bytes([b[body + 2], b[body + 3]]);
+            let rate = u32::from_le_bytes([b[body + 4], b[body + 5], b[body + 6], b[body + 7]]);
+            let bits = u16::from_le_bytes([b[body + 14], b[body + 15]]);
+            fmt = Some((tag, ch, rate, bits));
+        } else if id == b"data" {
+            let (tag, ch, rate, bits) = fmt.ok_or_else(|| anyhow::anyhow!("WAV 缺少 fmt 块"))?;
+            let ch = ch.max(1) as usize;
+            let mut out = Vec::with_capacity((end - body) / 2);
+            let frame = match (tag, bits) {
+                (1, 16) => 2 * ch,
+                (1, 32) => 4 * ch,
+                (3, 32) => 4 * ch,
+                _ => bail!("暂不支持 WAV 编码 tag={tag} bits={bits}"),
+            };
+            let mut i = body;
+            while i + frame <= end {
+                let mut acc = 0f32;
+                for c in 0..ch {
+                    let o = i + c * (frame / ch);
+                    let v = match (tag, bits) {
+                        (1, 16) => i16::from_le_bytes([b[o], b[o + 1]]) as f32 / 32768.0,
+                        (1, 32) => {
+                            i32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) as f32
+                                / 2_147_483_648.0
+                        }
+                        (3, 32) => f32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]),
+                        _ => 0.0,
+                    };
+                    acc += v;
+                }
+                out.push(acc / ch as f32);
+                i += frame;
+            }
+            if out.is_empty() {
+                bail!("WAV 没有采样");
+            }
+            return Ok((out, rate));
+        }
+        pos = end + (size & 1);
+    }
+    bail!("WAV 缺少 data 块")
+}
+
+#[derive(Default)]
+struct ProgressGate {
+    last: Option<std::time::Instant>,
+}
+
+impl ProgressGate {
+    fn ready(&mut self, done: usize, total: usize) -> bool {
+        let force = done == 0 || done >= total;
+        let now = std::time::Instant::now();
+        if force
+            || self
+                .last
+                .map(|t| now.duration_since(t) >= std::time::Duration::from_millis(33))
+                .unwrap_or(true)
+        {
+            self.last = Some(now);
+            true
+        } else {
+            false
+        }
+    }
+}
+
+fn process_utterance(
+    sh: &Arc<Shared>,
+    samples: &[f32],
+    rate: u32,
+    preview_seq: u64,
+    preview_text: &str,
+    cancel: &AtomicBool,
+) -> anyhow::Result<(String, usize, u64)> {
+    let root = sh.root.clone();
+    let check_cancel = || -> anyhow::Result<()> {
+        if cancel.load(AO::Relaxed) {
+            anyhow::bail!("识别已取消")
+        }
+        Ok(())
+    };
+    let (cfg_snapshot, model_dir) = {
+        let g = sh.cfg.lock().unwrap();
+        (g.clone(), g.model_dir(&root))
+    };
+    let s16_full = asr::resample_to_16k(samples, rate);
+    // 人声门禁：不再用“整段峰值 > 0.003”放行底噪/键盘敲击。
+    // 噪声底 + 过零率 + 自相关浊音，没人声就不进 ASR（也就不会编出「嗯」）。
+    let gate = vad::analyze(&s16_full, 16000);
+    let _ = append_log(
+        &root,
+        &format!(
+            "[{}] [gate] peak={:.4} floor={:.4} active={}ms voiced={}ms accepted={}",
+            now_cn().0,
+            gate.peak,
+            gate.floor,
+            gate.active_ms,
+            gate.voiced_ms,
+            gate.accepted
+        ),
+    );
+    if !gate.accepted {
+        anyhow::bail!("没收到声音 · 说话时间太短");
+    }
+    let s16 = gate.trim(&s16_full);
+    if s16.is_empty() {
+        anyhow::bail!("没收到声音 · 说话时间太短");
+    }
+    let audio_ms = s16.len() as u64 * 1000 / 16000;
+    check_cancel()?;
+    let asr = asr::Asr::locate(&sh.program_root, &model_dir, &cfg_snapshot.settings.engine)?;
+    std::fs::create_dir_all(root.join("data"))?;
+    let wav = root.join("data").join("last.wav");
+    asr::write_wav(&wav, s16, 16000)?;
+    let _ = append_log(
+        &root,
+        &format!(
+            "[{}] [asr] start engine={} audio={}ms timeout=30000ms",
+            now_cn().0,
+            cfg_snapshot.settings.engine,
+            audio_ms
+        ),
+    );
+    let rec = asr.recognize_full(&wav)?;
+    let _ = append_log(&root, &format!("[{}] [asr] done ms={}", now_cn().0, rec.ms));
+    check_cancel()?;
+    let raw = rec.text.clone();
+    let ms = rec.ms;
+    if raw.trim().is_empty() {
+        let _ = append_log(
+            &root,
+            &format!("[{}] 模型无输出（有电平但没听清），未上屏", now_cn().0),
+        );
+        anyhow::bail!("没听清 · 再说一遍");
+    }
+    // 窄兜底：只有“嗯/呃/啊…”且浊音不足 400ms，多半是叹气/噪声被模型填词。
+    if vad::filler_only(raw.trim()) && gate.voiced_ms < 400 {
+        let _ = append_log(
+            &root,
+            &format!(
+                "[{}] [gate] 仅语气词且浊音不足（voiced={}ms），未上屏",
+                now_cn().0,
+                gate.voiced_ms
+            ),
+        );
+        anyhow::bail!("没听清 · 再说一遍");
+    }
+    let opts = textnorm::Opts {
+        auto_punc: cfg_snapshot.settings.auto_punc,
+        arabic_num: cfg_snapshot.settings.arabic_num,
+        en_cap: cfg_snapshot.settings.en_cap,
+        fuzzy: cfg_snapshot.settings.fuzzy,
+    };
+    let (text, changes) =
+        textnorm::normalize(&raw, &rec.tokens, &rec.ts, &opts, &cfg_snapshot.hotwords);
+    check_cancel()?;
+    let held_reason = match voicelet_shared::gate::classify(
+        &text,
+        cfg_snapshot.settings.hold_numeric,
+        cfg_snapshot.settings.hold_short_min,
+    ) {
+        voicelet_shared::gate::GateVerdict::Hold(reason) => Some(reason),
+        voicelet_shared::gate::GateVerdict::Allow => None,
+    };
+    let preview_mode = cfg_snapshot.settings.desktop_preview && cfg_snapshot.settings.out == "clip";
+    let _ = append_log(
+        &root,
+        &format!(
+            "[{}] [out] start mode={} chars={}",
+            now_cn().0,
+            if preview_mode {
+                "preview"
+            } else {
+                cfg_snapshot.settings.out.as_str()
+            },
+            text.chars().count()
+        ),
+    );
+    if let Some(reason) = held_reason {
+        let msg = format!("识别为{reason}，未自动上屏；请在历史里确认");
+        let _ = append_log(
+            &root,
+            &format!("[{}] [gate] held reason={reason} text={text}", now_cn().0),
+        );
+        let _ = sh.tx_cmd.send(Cmd::Eval(format!(
+            "__realToast({},'err')",
+            serde_json::to_string(&msg).unwrap()
+        )));
+        if preview_mode {
+            let _ = sh.tx_cmd.send(Cmd::PreviewHold {
+                seq: preview_seq,
+                text: text.clone(),
+                reason: format!("{reason} · 待确认 · 未上屏"),
+            });
+        }
+    }
+    let mut delivery_mode: &'static str = if held_reason.is_some() {
+        "held"
+    } else if preview_mode {
+        "preview"
+    } else {
+        ""
+    };
+    if held_reason.is_some() {
+        // 门禁只拦自动上屏；文本已写历史，用户在主窗确认后再走 Cmd::Output。
+    } else if preview_mode {
+        check_cancel()?;
+        let spans = preview_diff::build(preview_text, &text, &changes);
+        let _ = sh.tx_cmd.send(Cmd::PreviewFinal {
+            seq: preview_seq,
+            text: text.clone(),
+            hot: spans.hot,
+            weak: spans.weak,
+        });
+        let _ = append_log(
+            &root,
+            &format!(
+                "[{}] 预览定稿 {}字 纠错{}处（等待发送动画/粘贴）",
+                now_cn().0,
+                text.chars().count(),
+                changes.len()
+            ),
+        );
+    } else {
+        check_cancel()?;
+        let tx_typing = sh.tx_typing.clone();
+        let stream_tx = sh.tx_cmd.clone();
+        let profile = output::speed_profile(&cfg_snapshot.settings.speed);
+        let preview_overlay = cfg_snapshot.settings.desktop_preview;
+        let _ = tx_typing.send(format!(
+            "window.__streamStart&&window.__streamStart({})",
+            serde_json::to_string(&text).unwrap_or_else(|_| "\"\"".into())
+        ));
+        let _ = sh.tx_cmd.send(Cmd::StreamStart(text.clone()));
+        let mut gate = ProgressGate::default();
+        let deliver_start = std::time::Instant::now();
+        let res = output::deliver_text(
+            &text,
+            &cfg_snapshot.settings.out,
+            cfg_snapshot.settings.fallback,
+            |s| {
+                output::type_text_animated(s, &profile, |done, total| {
+                    if !gate.ready(done, total) {
+                        return;
+                    }
+                    let js = format!(
+                        "window.__typing&&window.__typing({done},{total});window.__streamProgress&&window.__streamProgress({done},{total})"
+                    );
+                    let _ = tx_typing.send(js);
+                    if preview_overlay {
+                        let _ = stream_tx.send(Cmd::StreamProgress { done, total });
+                    }
+                })
+            },
+            output::paste_text,
+        );
+        let deliver_ms = deliver_start.elapsed().as_millis();
+        let stream_ok = res.is_ok();
+        delivery_mode = match &res {
+            Ok(d) => d.mode(),
+            Err(_) => "",
+        };
+        let _ = tx_typing.send(format!(
+            "window.__streamEnd&&window.__streamEnd({});window.__typing&&window.__typing(0,0)",
+            if stream_ok { "true" } else { "false" }
+        ));
+        let _ = sh.tx_cmd.send(Cmd::StreamEnd { ok: stream_ok });
+        if let Err(e) = res {
+            let _ = append_log(&root, &format!("[{}] 文字输出失败：{e}", now_cn().0));
+            return Err(e);
+        }
+        let _ = append_log(
+            &root,
+            &format!(
+                "[{}] 上屏 {}字 mode={} speed={} 用时{}ms",
+                now_cn().0,
+                text.chars().count(),
+                cfg_snapshot.settings.out,
+                cfg_snapshot.settings.speed,
+                deliver_ms
+            ),
+        );
+    }
+    // 勾必须在“文字真正投递完成”这一刻出现；预览模式由预览窗自己的 Sending/Done
+    // 负责，这里的 Bar ok 只用于把 orb/主状态切回 idle。
+    let _ = sh.tx_cmd.send(Cmd::Bar {
+        st: "ok".into(),
+        msg: String::new(),
+    });
+    let now = now_cn();
+    let engine_name = download::spec(&cfg_snapshot.settings.engine)
+        .map(|s| s.name)
+        .unwrap_or("SenseVoice-Small");
+    let device_name = match cfg_snapshot.settings.dev.as_str() {
+        "cable" => "CABLE Output".to_string(),
+        "usb" => "USB Audio".to_string(),
+        "realtek" => "Realtek".to_string(),
+        other => other.to_string(),
+    };
+    let entry = config::HistEntry {
+        ts: now.0.clone(),
+        date: now.1.clone(),
+        dur: s16.len() as f64 / 16000.0,
+        engine: engine_name.into(),
+        device: device_name,
+        ms,
+        text: text.clone(),
+        fix: changes.len() as u32,
+        held: held_reason.is_some(),
+        reason: held_reason.unwrap_or("").into(),
+    };
+    {
+        let mut g = sh.cfg.lock().unwrap();
+        g.history.insert(0, entry.clone());
+        if g.history.len() > 100 {
+            g.history.pop();
+        }
+        if let Err(e) = g.save(&root) {
+            log_cfg_error(&root, "保存识别历史", &e);
+        }
+    }
+    let detail = correct::summarize(&changes);
+    let _ = append_log(
+        &root,
+        &format!(
+            "[{}] 识别完成 {}ms 纠错{}处 输出{}字 {}",
+            now.0,
+            ms,
+            changes.len(),
+            text.chars().count(),
+            if detail.is_empty() {
+                String::new()
+            } else {
+                format!("| {detail}")
+            }
+        ),
+    );
+    let chars = if held_reason.is_some() {
+        0
+    } else {
+        text.chars().count()
+    };
+    let delivery_payload = format!("{{\"mode\":\"{}\",\"chars\":{}}}", delivery_mode, chars);
+    let state_msg = if held_reason.is_some() {
+        "待确认 · 未上屏".to_string()
+    } else {
+        format!("完成 · 耗时{ms}ms")
+    };
+    Ok((
+        format!(
+            "__realResult({}, {});__realState('idle',{})",
+            serde_json::to_string(&entry).unwrap(),
+            delivery_payload,
+            serde_json::to_string(&state_msg).unwrap()
+        ),
+        chars,
+        ms,
+    ))
+}
+
+fn now_cn() -> (String, String) {
+    // 用系统本地时间，避免 UI 本地日期与后端硬编码 UTC+8 在非东八区错位。
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    (
+        format!("{:02}:{:02}:{:02}", t.wHour, t.wMinute, t.wSecond),
+        format!("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay),
+    )
+}

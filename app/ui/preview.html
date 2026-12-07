@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>Voicelet Preview</title><style>
+  :root{
+    --bg:#ffffff;--fg:#18181b;--muted:#71717a;--faint:#a1a1aa;--line:#e4e4e7;
+    --amber:#b45309;--amber-bg:#fef3c7;--weak:#a16207;--ok:#16a34a;--rec:#dc2626;
+    --ring:rgb(24 24 27 / .10);--shadow:0 14px 38px -16px rgb(0 0 0 / .30),0 2px 10px rgb(0 0 0 / .08);
+    --preview-line:22.275px;--ease:cubic-bezier(.34,1.2,.64,1);
+  }
+  html[data-theme="dark"]{
+    --bg:#18181b;--fg:#f4f4f5;--muted:#a1a1aa;--faint:#71717a;--line:#3f3f46;
+    --amber:#fbbf24;--amber-bg:rgb(251 191 36 / .16);--weak:#d4a72c;--ok:#4ade80;--rec:#f87171;
+    --ring:rgb(255 255 255 / .10);--shadow:0 14px 38px -16px rgb(0 0 0 / .60),0 2px 10px rgb(0 0 0 / .28);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;
+    pointer-events:none;user-select:none;font-family:"Microsoft YaHei UI","Segoe UI",system-ui,sans-serif}
+  .card{position:absolute;inset:8px;display:grid;grid-template-columns:18px 1fr;
+    grid-template-rows:minmax(var(--preview-line),auto) auto;column-gap:10px;row-gap:0;align-content:center;
+    padding:10px 13px 9px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:14px;
+    box-shadow:var(--shadow);overflow:hidden;transform-origin:50% 100%;
+    transition:opacity .18s ease,transform .22s cubic-bezier(.34,1.2,.64,1),filter .22s ease}
+  .rail{grid-column:1;grid-row:1;width:18px;height:var(--preview-line);align-self:start;margin-top:1px;
+    display:grid;place-items:center;position:relative}
+  .rec-shape{grid-area:1/1;width:7px;height:7px;border-radius:50%;background:var(--fg);opacity:.35;
+    transition:width .26s var(--ease),height .26s var(--ease),border-radius .26s var(--ease),
+      background-color .2s ease,opacity .2s ease,box-shadow .2s ease;
+    animation:recbreathe 1.6s ease-in-out infinite}
+  @keyframes recbreathe{0%,100%{transform:scale(.86);opacity:.28}50%{transform:scale(1);opacity:.5}}
+  .card[data-state="listening"] .rec-shape,
+  .card[data-state="finalizing"] .rec-shape,
+  .card[data-state="correcting"] .rec-shape{width:11px;height:11px;border-radius:3px;opacity:1;
+    background:var(--rec);box-shadow:0 0 0 4px color-mix(in srgb,var(--rec) 12%,transparent)}
+  .card[data-state="listening"] .rec-shape{animation:recpulse 1.15s ease-in-out infinite}
+  @keyframes recpulse{0%,100%{transform:scale(1);box-shadow:0 0 0 4px color-mix(in srgb,var(--rec) 14%,transparent)}
+    50%{transform:scale(.8);box-shadow:0 0 0 7px color-mix(in srgb,var(--rec) 5%,transparent)}}
+  .card[data-state="finalizing"] .rec-shape{animation:none}
+  .card[data-state="correcting"] .rec-shape{background:var(--amber);
+    box-shadow:0 0 0 3px color-mix(in srgb,var(--amber) 12%,transparent);animation:none}
+  .card[data-state="sending"] .rec-shape,.card[data-state="done"] .rec-shape,
+  .card[data-state="error"] .rec-shape{display:none}
+  .rec-ring{display:none;grid-area:1/1;width:16px;height:16px;border-radius:50%;
+    border:1.5px solid var(--line);border-top-color:var(--fg);animation:pvspin .8s linear infinite;
+    transform-origin:center}
+  @keyframes pvspin{to{transform:rotate(360deg)}}
+  .card[data-state="finalizing"] .rec-ring{display:block}
+  .check,.x{display:none;grid-area:1/1;width:16px;height:16px;stroke:currentColor;fill:none;
+    stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+  .card[data-state="done"] .check{display:block;color:var(--ok)}
+  .card[data-state="error"] .x{display:block;color:var(--rec)}
+  .card[data-state="sending"] .check{display:block;color:var(--ok)}
+  .main{display:contents}
+  .txt{grid-column:2;grid-row:1;min-width:0;align-self:start;font-size:13.5px;line-height:1.65;
+    white-space:pre-wrap;overflow-wrap:anywhere;max-height:calc(var(--preview-line)*6);
+    overflow:hidden;scrollbar-width:none}
+  .txt::-webkit-scrollbar{display:none}
+  .sw{display:inline-block;opacity:0;transform:translateY(4px);
+    transition:opacity .28s cubic-bezier(.34,1.2,.64,1),transform .28s cubic-bezier(.34,1.2,.64,1),
+      filter .35s cubic-bezier(.34,1.2,.64,1),color .2s ease,background-color .2s ease}
+  .sw.set{opacity:1;transform:none;filter:blur(0)}
+  .sw.pop{animation:pvreveal .35s cubic-bezier(.34,1.2,.64,1)}
+  @keyframes pvreveal{from{filter:blur(4px)}to{filter:blur(0)}}
+  .sw.hw{color:var(--amber);background:var(--amber-bg);border-radius:3px;padding:0 1px;
+    animation:pvhot .6s ease-out}
+  .sw.df{text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px;
+    text-decoration-color:var(--weak);animation:pvweak .3s ease-out}
+  @keyframes pvhot{0%{background:transparent}30%{background:var(--amber-bg)}100%{background:var(--amber-bg)}}
+  @keyframes pvweak{from{opacity:.35}to{opacity:1}}
+  .scaret{display:inline-block;width:2px;height:1.05em;border-radius:1px;background:var(--fg);
+    vertical-align:-.16em;margin-left:2px;animation:pvblink 1.05s step-end infinite}
+  @keyframes pvblink{0%,49%{opacity:1}50%,100%{opacity:0}}
+  .meta{grid-column:2;grid-row:2;min-width:0;align-self:start;
+    font-size:10.5px;line-height:1.35;color:var(--muted);margin-top:4px;
+    display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex-shrink:0}
+  .card.no-text{grid-template-rows:auto}
+  .card.no-text .rail{grid-row:1;margin-top:0}
+  .card.no-text .meta{grid-row:1;margin-top:0;display:flex;align-items:center;
+    white-space:normal;line-height:var(--preview-line);overflow:visible;text-overflow:clip}
+  .card[data-state="error"] .meta{color:var(--rec)}
+  .meta b{font-weight:500;color:var(--fg)}
+  .card[data-state="error"]{border-color:color-mix(in srgb,var(--rec) 42%,var(--line));background:color-mix(in srgb,var(--bg) 90%,var(--rec) 10%)}
+  .card[data-state="error"] .meta{color:var(--rec)}
+  .card[data-state="correcting"] .txt{opacity:.96}
+  .card.sending .txt{pointer-events:none}
+  /* 1. 收拢发光 + 勾 */
+  .card.send-collapse{animation:pvsendcollapse .32s cubic-bezier(.4,0,.2,1) forwards}
+  .card.send-collapse .txt{animation:pvtxtout .28s ease-in forwards}
+  .card.send-collapse::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+    background:linear-gradient(100deg,transparent 20%,rgb(255 255 255 / .55) 48%,transparent 72%);
+    transform:translateX(-120%);animation:pvsweep .32s ease-out forwards}
+  html[data-theme="dark"] .card.send-collapse::after{background:linear-gradient(100deg,transparent 20%,rgb(255 255 255 / .18) 48%,transparent 72%)}
+  @keyframes pvsendcollapse{0%{transform:none}55%{transform:translateY(-2px) scale(.985)}100%{transform:translateY(1px) scale(.965)}}
+  @keyframes pvtxtout{to{opacity:0;filter:blur(1px)}}
+  @keyframes pvsweep{to{transform:translateX(120%)}}
+  /* 2. 上浮模糊淡出 */
+  .card.send-float{animation:pvsendfloat .42s cubic-bezier(.4,0,.2,1) forwards}
+  .card.send-float .sw{animation:pvfloat .42s cubic-bezier(.4,0,.2,1) forwards;
+    animation-delay:calc(var(--i,0) * 9ms)}
+  @keyframes pvsendfloat{0%{transform:none}100%{transform:translateY(-2px) scale(.98)}}
+  @keyframes pvfloat{to{opacity:0;filter:blur(3px);transform:translateY(-8px)}}
+  /* 4. 延迟粘贴：收拢更慢，进度环 */
+  .card.send-delayed{animation:pvsenddelay .42s cubic-bezier(.4,0,.2,1) forwards}
+  .card.send-delayed .txt{animation:pvtxtout .38s ease-in forwards}
+  .card.send-delayed .meta::after{content:"";width:9px;height:9px;border-radius:50%;
+    border:1.5px solid var(--line);border-top-color:var(--fg);animation:pvspin .7s linear infinite}
+  @keyframes pvsenddelay{0%{transform:none}70%{transform:translateY(-1px) scale(.99)}100%{transform:translateY(1px) scale(.97)}}
+  .card.pvout{opacity:0;transform:translateY(4px) scale(.97)}
+  @media (prefers-reduced-motion:reduce){
+    .rec-shape,.rec-ring,.scaret{animation:none!important}
+    .sw{opacity:1;transform:none;filter:none;transition:opacity .12s linear}
+    .card{animation:none!important;transition:opacity .12s linear}
+    .card::after{display:none}
+  }
+</style></head>
+<body>
+<div class="card" id="card" data-state="hidden">
+  <div class="rail" aria-hidden="true">
+    <span class="rec-shape"></span>
+    <span class="rec-ring"></span>
+    <svg class="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>
+    <svg class="x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+  </div>
+  <div class="main">
+    <div class="txt" id="txt" aria-live="polite"></div>
+    <div class="meta" id="meta">正在听…</div>
+  </div>
+</div>
+<script>
+'use strict';
+(function(){
+  var card=document.getElementById('card'), txt=document.getElementById('txt'), meta=document.getElementById('meta');
+  var ipc=function(o){ try{ window.ipc.postMessage(JSON.stringify(o)); }catch(e){} };
+  var S={state:'hidden',text:'',final:'',spans:[],caret:null,anim:'float',theme:'light',sent:false};
+  var reduce=matchMedia('(prefers-reduced-motion: reduce)');
+  var heightTimer=null, lastH=0;
+  function cpLen(s){return Array.from(String(s==null?'':s)).length;}
+  function tokenize(text){
+    var re=/([一-鿿]{1,3}|[，。！？；：、,.!?;:]|[A-Za-z]+|\s+)/g, out=[], last=0, cp=0, m;
+    function chars(s){ for(var ch of Array.from(s)){ out.push({s:ch,start:cp,end:cp+1}); cp++; } }
+    while((m=re.exec(text))){
+      if(m.index>last) chars(text.slice(last,m.index));
+      var tok=m[0], n=cpLen(tok);
+      out.push({s:tok,start:cp,end:cp+n,raw:tok}); cp+=n; last=m.index+tok.length;
+    }
+    if(last<text.length) chars(text.slice(last));
+    return out;
+  }
+  function setMeta(s){ meta.textContent=s||''; }
+  function updateNoText(){ card.classList.toggle('no-text', !txt.textContent.trim()); }
+  function reportHeight(){
+    updateNoText();
+    if(heightTimer) return;
+    heightTimer=setTimeout(function(){
+      updateNoText();
+      heightTimer=null;
+      var cs=getComputedStyle(txt), maxH=parseFloat(cs.maxHeight)||Infinity;
+      var txtH=Math.min(txt.scrollHeight,maxH);
+      var metaH=meta.offsetHeight||0;
+      var content=10+9+txtH+(metaH?4+metaH:0);
+      var h=Math.ceil(Math.max(74,content)+16);
+      if(Math.abs(h-lastH)<2) return;
+      lastH=h; ipc({cmd:'pvH',h:h});
+    },50);
+  }
+  var ro=new ResizeObserver(reportHeight); ro.observe(card);
+  function clearText(){ txt.textContent=''; S.spans=[]; S.caret=null; }
+  function ensureCaret(){
+    if(!S.caret){ S.caret=document.createElement('span'); S.caret.className='scaret'; }
+    if(txt.lastChild!==S.caret) txt.append(S.caret);
+  }
+  function setState(st){ S.state=st; card.dataset.state=st; }
+  function setVoice(on){ card.dataset.voice=(on===true||on===1||on==='1')?'1':'0'; }
+  function renderPartial(text){
+    text=String(text==null?'':text);
+    if(text===S.text && S.spans.length) return;
+    var toks=tokenize(text), old=S.spans, reusePrefix=0;
+    while(reusePrefix<old.length && reusePrefix<toks.length && old[reusePrefix].s===toks[reusePrefix].s) reusePrefix++;
+    for(var i=reusePrefix;i<old.length;i++){ if(old[i].el && old[i].el.parentNode) old[i].el.remove(); }
+    var frag=document.createDocumentFragment();
+    var spans=[];
+    for(var j=0;j<toks.length;j++){
+      var tok=toks[j], el;
+      if(j<reusePrefix){ el=old[j].el; }
+      else{
+        el=document.createElement('span'); el.className='sw'; el.textContent=tok.s;
+        frag.append(el);
+        (function(e){ requestAnimationFrame(function(){ e.classList.add('set','pop'); }); })(el);
+      }
+      spans.push({s:tok.s,el:el,start:tok.start,end:tok.end});
+    }
+    if(frag.childNodes.length) txt.insertBefore(frag, S.caret||null);
+    S.spans=spans; S.text=text;
+    ensureCaret(); S.caret.style.display='';
+    txt.scrollTop=txt.scrollHeight;
+    reportHeight();
+  }
+  function inRange(arr, a, b){
+    if(!arr||!arr.length) return false;
+    for(var i=0;i<arr.length;i++){ var r=arr[i]; if(r[0]<b && r[1]>a) return true; }
+    return false;
+  }
+  function renderFinal(text, hot, weak){
+    text=String(text==null?'':text); S.final=text;
+    clearText();
+    var toks=tokenize(text), i=0;
+    toks.forEach(function(tok){
+      var el=document.createElement('span'); el.className='sw set'; el.textContent=tok.s;
+      if(inRange(hot,tok.start,tok.end)) el.classList.add('hw');
+      else if(inRange(weak,tok.start,tok.end)) el.classList.add('df');
+      el.style.setProperty('--i', i++);
+      txt.append(el);
+    });
+    S.spans=Array.prototype.slice.call(txt.children);
+    S.text=text; S.caret=null;
+    txt.scrollTop=txt.scrollHeight;
+    reportHeight();
+  }
+  function clearSendClass(){
+    ['send-collapse','send-float','send-delayed','sending','pvout'].forEach(function(c){card.classList.remove(c);});
+    card.removeAttribute('data-send');
+  }
+  window.__pvArm=function(cfg){
+    cfg=cfg||{}; clearSendClass(); setState('armed'); setVoice('0'); setMeta(cfg.msg||'正在听…');
+    clearText(); S.sent=false; S.text=''; S.final='';
+    var ck=card.querySelector('.check');
+    if(ck) ck.style.display='';
+    if(cfg.theme){S.theme=cfg.theme; document.documentElement.dataset.theme=cfg.theme;}
+    if(cfg.anim){S.anim=cfg.anim;}
+    card.classList.remove('pvout'); reportHeight();
+  };
+  window.__pvState=function(st,msg){
+    clearSendClass(); setState(st||'listening');
+    if(msg) setMeta(msg);
+    if(st==='armed'||st==='listening'){ if(!S.spans.length) setMeta(msg||'正在听…'); }
+    reportHeight();
+  };
+  window.__pvLevel=function(v){
+    v=Math.max(0,Math.min(1,+v||0));
+    card.style.setProperty('--lv',v.toFixed(3));
+    var on=v>0.035;
+    setVoice(on);
+    if(on && S.state==='armed'){ setState('listening'); setMeta('正在听…'); }
+  };
+  window.__pvPartial=function(text){
+    if(S.state==='armed'){ setState('listening'); setMeta('正在听…'); }
+    if(S.state==='listening'||S.state==='armed') renderPartial(text);
+  };
+  window.__pvFinalizing=function(msg){ clearSendClass(); setState('finalizing'); setMeta(msg||'识别中…'); reportHeight(); };
+  window.__pvHold=function(p){
+    p=p||{}; clearSendClass(); setState('correcting');
+    renderFinal(p.text||'',[],[]);
+    setMeta(p.reason||'待确认 · 未上屏');
+    reportHeight();
+  };
+  window.__pvFinal=function(p){
+    p=p||{}; clearSendClass(); setState('correcting');
+    renderFinal(p.text||'',p.hot||[],p.weak||[]);
+    var n=(p.hot||[]).length;
+    setMeta(n?('已校正 '+n+' 处 · 正在发送…'):'已定稿 · 正在发送…');
+    reportHeight();
+  };
+  window.__pvSend=function(anim){
+    anim=anim||S.anim||'float';
+    setState('sending'); card.classList.add('sending','send-'+anim); card.setAttribute('data-send',anim);
+    setMeta(anim==='delayed'?'延迟发送…':'发送中…');
+    setVoice('0');
+    var dur= anim==='float'?420: anim==='delayed'?420:320;
+    if(reduce.matches) dur=60;
+    setTimeout(function(){
+      clearSendClass();
+      txt.textContent='';
+      setState('done');
+      setMeta('已发送');
+      card.querySelector('.check').style.display='block';
+      reportHeight();
+      ipc({cmd:'pvSendDone',anim:anim});
+    },dur);
+  };
+  window.__pvDone=function(ok,msg){
+    clearSendClass(); setState(ok?'done':'error'); setMeta(msg||(ok?'已发送':'发送失败'));
+    if(!ok) setVoice('0');
+    reportHeight();
+  };
+  window.__pvError=function(msg){
+    clearSendClass(); setState('error'); setMeta(msg||'出错了'); clearText(); setVoice('0');
+    var ck=card.querySelector('.check');
+    if(ck) ck.style.display='';
+    reportHeight();
+  };
+  window.__pvHide=function(){ card.classList.add('pvout'); setTimeout(function(){ setState('hidden'); },180); };
+  window.__pvTheme=function(t){ S.theme=t==='dark'?'dark':'light'; document.documentElement.dataset.theme=S.theme; };
+  window.__pvAnim=function(a){ S.anim=a||'float'; };
+  document.documentElement.dataset.theme='light';
+  reportHeight();
+  ipc({cmd:'pvReady'});
+})();
+</script></body></html>

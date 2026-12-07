@@ -1,0 +1,30 @@
+name: 功能建议
+description: 说清楚使用场景，不用先写方案
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        先说场景：你平时怎么用语音输入，哪一步卡住，现有做法为什么不行。场景对上了再讨论实现。
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景
+      description: 你正在做什么，遇到什么不方便
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: 现在怎么绕
+      description: 目前有没有替代做法，哪里不够好
+    validations:
+      required: false
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 你希望它怎么工作
+      description: 一句话也行，不用写技术方案
+    validations:
+      required: false
