@@ -21,9 +21,6 @@ fn d_label() -> String {
 fn d_true() -> bool {
     true
 }
-fn d_short_min() -> u32 {
-    2
-}
 impl Default for HotkeyCfg {
     fn default() -> Self {
         Self {
@@ -58,12 +55,6 @@ pub struct Settings {
     /// 汉语数字转阿拉伯（默认开启）
     #[serde(default = "d_true")]
     pub arabic_num: bool,
-    /// 纯数字/纯符号不自动上屏（默认开启）
-    #[serde(default = "d_true")]
-    pub hold_numeric: bool,
-    /// 语义字符少于该数时不自动上屏（0=关闭，默认 2）
-    #[serde(default = "d_short_min")]
-    pub hold_short_min: u32,
     pub fuzzy: bool,
     pub learn: bool,
     pub llm: bool,
@@ -99,8 +90,6 @@ impl Default for Settings {
             en_cap: true,
             auto_punc: true,
             arabic_num: true,
-            hold_numeric: true,
-            hold_short_min: 2,
             fuzzy: true,
             learn: true,
             llm: false,
@@ -176,11 +165,6 @@ pub struct HistEntry {
     pub text: String,
     #[serde(default)]
     pub fix: u32,
-    /// 被门禁拦下、等待用户确认上屏
-    #[serde(default)]
-    pub held: bool,
-    #[serde(default)]
-    pub reason: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -728,8 +712,6 @@ mod tests {
             ms: 900,
             text: "测试".into(),
             fix: 0,
-            held: false,
-            reason: String::new(),
         });
         c.save(&root).unwrap();
         assert!(!root.join("config.json.tmp").exists());

@@ -53,8 +53,6 @@ enum Cmd {
     Exit,
     ReregisterHotkey,
     Output(String),
-    ConfirmHeld(String),
-    DiscardHeld(String),
     Copy(String),
     StreamStart(String),
     StreamProgress {
@@ -120,11 +118,6 @@ enum Cmd {
     PreviewError {
         seq: u64,
         msg: String,
-    },
-    PreviewHold {
-        seq: u64,
-        text: String,
-        reason: String,
     },
     PreviewFinal {
         seq: u64,
@@ -1259,17 +1252,6 @@ impl ApplicationHandler<Cmd> for App {
                     self.show_preview_error(&msg);
                 }
             }
-            Cmd::PreviewHold { seq, text, reason } => {
-                if seq == self.preview_seq {
-                    let _ = append_log(
-                        &self.shared.root,
-                        &format!("[{}] [preview] hold seq={} {reason}", now_cn().0, seq),
-                    );
-                    if let Some(s) = &mut self.stream {
-                        s.hold(&text, &reason);
-                    }
-                }
-            }
             Cmd::PreviewFinal {
                 seq,
                 text,
@@ -1500,46 +1482,7 @@ impl ApplicationHandler<Cmd> for App {
                 self.push_preview_model();
                 self.eval("__realToast('已恢复初始数据')");
             }
-            Cmd::ConfirmHeld(text) => {
-                let root = self.shared.root.clone();
-                {
-                    let mut g = self.shared.cfg.lock().unwrap();
-                    if let Some(h) = g.history.iter_mut().find(|h| h.held && h.text == text) {
-                        h.held = false;
-                        h.reason.clear();
-                    }
-                    if let Err(e) = g.save(&root) {
-                        log_cfg_error(&root, "确认待上屏文本", &e);
-                    }
-                }
-                self.push_cfg();
-                let _ = self.tx.send(Cmd::Output(text));
-            }
-            Cmd::DiscardHeld(text) => {
-                let root = self.shared.root.clone();
-                {
-                    let mut g = self.shared.cfg.lock().unwrap();
-                    if let Some(pos) = g.history.iter().position(|h| h.held && h.text == text) {
-                        g.history.remove(pos);
-                    }
-                    if let Err(e) = g.save(&root) {
-                        log_cfg_error(&root, "丢弃待上屏文本", &e);
-                    }
-                }
-                self.push_cfg();
-            }
             Cmd::Output(text) => {
-                let root_confirm = self.shared.root.clone();
-                {
-                    let mut g = self.shared.cfg.lock().unwrap();
-                    if let Some(h) = g.history.iter_mut().find(|h| h.held && h.text == text) {
-                        h.held = false;
-                        h.reason.clear();
-                    }
-                    if let Err(e) = g.save(&root_confirm) {
-                        log_cfg_error(&root_confirm, "重新上屏清除待确认", &e);
-                    }
-                }
                 let cfg = self.shared.cfg.lock().unwrap().clone();
                 let tx = self.tx.clone();
                 let tx_typing = self.shared.tx_typing.clone();
@@ -2233,8 +2176,6 @@ impl App {
                     "showWindow" => Cmd::ShowWindow,
                     "hideWindow" => Cmd::HideWindow,
                     "output" => Cmd::Output(g("text")),
-                    "confirmHeld" => Cmd::ConfirmHeld(g("text")),
-                    "discardHeld" => Cmd::DiscardHeld(g("text")),
                     "copy" => Cmd::Copy(g("text")),
                     "exportHistory" => Cmd::ExportHistory,
                     "download" => Cmd::Download(
@@ -4168,14 +4109,6 @@ fn process_utterance(
     let (text, changes) =
         textnorm::normalize(&raw, &rec.tokens, &rec.ts, &opts, &cfg_snapshot.hotwords);
     check_cancel()?;
-    let held_reason = match voicelet_shared::gate::classify(
-        &text,
-        cfg_snapshot.settings.hold_numeric,
-        cfg_snapshot.settings.hold_short_min,
-    ) {
-        voicelet_shared::gate::GateVerdict::Hold(reason) => Some(reason),
-        voicelet_shared::gate::GateVerdict::Allow => None,
-    };
     let preview_mode = cfg_snapshot.settings.desktop_preview && cfg_snapshot.settings.out == "clip";
     let _ = append_log(
         &root,
@@ -4190,34 +4123,8 @@ fn process_utterance(
             text.chars().count()
         ),
     );
-    if let Some(reason) = held_reason {
-        let msg = format!("识别为{reason}，未自动上屏；请在历史里确认");
-        let _ = append_log(
-            &root,
-            &format!("[{}] [gate] held reason={reason} text={text}", now_cn().0),
-        );
-        let _ = sh.tx_cmd.send(Cmd::Eval(format!(
-            "__realToast({},'err')",
-            serde_json::to_string(&msg).unwrap()
-        )));
-        if preview_mode {
-            let _ = sh.tx_cmd.send(Cmd::PreviewHold {
-                seq: preview_seq,
-                text: text.clone(),
-                reason: format!("{reason} · 待确认 · 未上屏"),
-            });
-        }
-    }
-    let mut delivery_mode: &'static str = if held_reason.is_some() {
-        "held"
-    } else if preview_mode {
-        "preview"
-    } else {
-        ""
-    };
-    if held_reason.is_some() {
-        // 门禁只拦自动上屏；文本已写历史，用户在主窗确认后再走 Cmd::Output。
-    } else if preview_mode {
+    let mut delivery_mode: &'static str = if preview_mode { "preview" } else { "" };
+    if preview_mode {
         check_cancel()?;
         let spans = preview_diff::build(preview_text, &text, &changes);
         let _ = sh.tx_cmd.send(Cmd::PreviewFinal {
@@ -4320,8 +4227,6 @@ fn process_utterance(
         ms,
         text: text.clone(),
         fix: changes.len() as u32,
-        held: held_reason.is_some(),
-        reason: held_reason.unwrap_or("").into(),
     };
     {
         let mut g = sh.cfg.lock().unwrap();
@@ -4349,17 +4254,9 @@ fn process_utterance(
             }
         ),
     );
-    let chars = if held_reason.is_some() {
-        0
-    } else {
-        text.chars().count()
-    };
+    let chars = text.chars().count();
     let delivery_payload = format!("{{\"mode\":\"{}\",\"chars\":{}}}", delivery_mode, chars);
-    let state_msg = if held_reason.is_some() {
-        "待确认 · 未上屏".to_string()
-    } else {
-        format!("完成 · 耗时{ms}ms")
-    };
+    let state_msg = format!("完成 · 耗时{ms}ms");
     Ok((
         format!(
             "__realResult({}, {});__realState('idle',{})",

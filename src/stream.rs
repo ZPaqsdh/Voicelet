@@ -84,20 +84,6 @@ impl StreamOverlay {
                             let _ = ipc_tx.send(crate::Cmd::PreviewHeight(h as u32));
                         }
                     }
-                    "pvConfirm" | "pvCopy" | "pvDiscard" => {
-                        let text = v
-                            .get("text")
-                            .and_then(|x| x.as_str())
-                            .unwrap_or("")
-                            .to_string();
-                        let cmd = match v.get("cmd").and_then(|x| x.as_str()).unwrap_or("") {
-                            "pvConfirm" => crate::Cmd::ConfirmHeld(text),
-                            "pvCopy" => crate::Cmd::Copy(text),
-                            "pvDiscard" => crate::Cmd::DiscardHeld(text),
-                            _ => return,
-                        };
-                        let _ = ipc_tx.send(cmd);
-                    }
                     "pvSendDone" => {
                         let anim = v
                             .get("anim")
@@ -218,13 +204,6 @@ impl StreamOverlay {
         self.hide_seq.fetch_add(1, Ordering::SeqCst);
         let payload = serde_json::json!({"text": text, "hot": hot, "weak": weak});
         self.eval(&format!("window.__pvFinal&&__pvFinal({});", payload));
-        self.set_visible(true);
-    }
-
-    pub fn hold(&mut self, text: &str, reason: &str) {
-        self.hide_seq.fetch_add(1, Ordering::SeqCst);
-        let payload = serde_json::json!({"text": text, "reason": reason});
-        self.eval(&format!("window.__pvHold&&__pvHold({});", payload));
         self.set_visible(true);
     }
 

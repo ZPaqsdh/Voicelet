@@ -2,6 +2,20 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/)。
 
+## [0.2.0-beta.3] - 2026-12-08
+
+按用户反馈简化：去掉纯数字/符号/过短内容的“待确认”整套流程。
+
+### Changed
+
+- 识别结果直接按正常流程上屏；纯数字、纯符号、过短内容不再单独拦确认。
+- 移除设置页的“纯数字/符号”开关和“过短内容”下拉。
+
+### Removed
+
+- 移除预览框的“确认上屏 / 复制 / 丢弃”按钮、主窗待确认横幅和历史“待确认”标记。
+- 移除后端 `ConfirmHeld` / `DiscardHeld` / `PreviewHold` 命令与 `voicelet-shared` 的 gate 模块。
+
 ## [0.2.0-beta.2] - 2026-12-08
 
 第二个测试版，修 beta 1 里暴露的三个小问题。

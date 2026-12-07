@@ -1,7 +1,6 @@
 //! Voicelet 主程序、安装器、卸载器共用的薄层。
-//! 只放版本、路径、install.json、环境探测、门禁等轻量内容，不放 asr/audio。
+//! 只放版本、路径、install.json、环境探测等轻量内容，不放 asr/audio。
 
-pub mod gate;
 pub mod paths;
 
 /// 与 workspace/Cargo 版本保持同源。
