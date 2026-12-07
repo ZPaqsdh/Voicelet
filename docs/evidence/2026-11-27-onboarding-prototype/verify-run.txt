@@ -1,0 +1,284 @@
+{
+  "generatedAt": "2026-11-26T17:43:39.462Z",
+  "page": "file:///F:/MiniVoco/prototype-html/onboarding-v1.html",
+  "checks": [
+    {
+      "name": "welcome initial gate",
+      "ok": true,
+      "value": {
+        "step": "1欢迎",
+        "nextDisabled": false,
+        "nextText": "开始配置",
+        "done": false,
+        "wizardHidden": false,
+        "theme": "light"
+      }
+    },
+    {
+      "name": "environment blocker gate",
+      "ok": true,
+      "value": {
+        "blocked": {
+          "step": "1欢迎",
+          "nextDisabled": true,
+          "nextText": "开始配置",
+          "done": false,
+          "wizardHidden": false,
+          "theme": "light"
+        },
+        "restored": {
+          "step": "1欢迎",
+          "nextDisabled": false,
+          "nextText": "开始配置",
+          "done": false,
+          "wizardHidden": false,
+          "theme": "light"
+        }
+      }
+    },
+    {
+      "name": "theme toggle",
+      "ok": true,
+      "value": {
+        "step": "1欢迎",
+        "nextDisabled": false,
+        "nextText": "开始配置",
+        "done": false,
+        "wizardHidden": false,
+        "theme": "dark"
+      }
+    },
+    {
+      "name": "mic initial gate",
+      "ok": true,
+      "value": {
+        "step": "2麦克风",
+        "nextDisabled": true,
+        "nextText": "继续",
+        "done": false,
+        "wizardHidden": false,
+        "theme": "light"
+      }
+    },
+    {
+      "name": "sayall failure gate",
+      "ok": true,
+      "value": {
+        "blocked": {
+          "step": "2麦克风",
+          "nextDisabled": true,
+          "nextText": "继续",
+          "done": false,
+          "wizardHidden": false,
+          "theme": "light"
+        },
+        "err": true
+      }
+    },
+    {
+      "name": "sayall detect gate",
+      "ok": true,
+      "value": {
+        "state": {
+          "step": "2麦克风",
+          "nextDisabled": false,
+          "nextText": "继续",
+          "done": false,
+          "wizardHidden": false,
+          "theme": "light"
+        },
+        "result": "已就绪",
+        "wave": "rgb(185, 28, 28)"
+      }
+    },
+    {
+      "name": "system mic path",
+      "ok": true,
+      "value": {
+        "before": {
+          "step": "2麦克风",
+          "nextDisabled": true,
+          "nextText": "继续",
+          "done": false,
+          "wizardHidden": false,
+          "theme": "light"
+        },
+        "after": {
+          "step": "2麦克风",
+          "nextDisabled": false,
+          "nextText": "继续",
+          "done": false,
+          "wizardHidden": false,
+          "theme": "light"
+        }
+      }
+    },
+    {
+      "name": "model initial gate",
+      "ok": true,
+      "value": {
+        "state": {
+          "step": "3模型",
+          "nextDisabled": true,
+          "nextText": "继续",
+          "done": false,
+          "wizardHidden": false,
+          "theme": "light"
+        },
+        "layout": {
+          "supportTable": false,
+          "blockHidden": false,
+          "blockVisible": true,
+          "btnVisible": true,
+          "vh": 878,
+          "blockBottom": 758,
+          "btnBottom": 758
+        }
+      }
+    },
+    {
+      "name": "local model selection gate",
+      "ok": true,
+      "value": {
+        "selected": {
+          "step": "3模型",
+          "nextDisabled": false,
+          "nextText": "继续",
+          "done": false,
+          "wizardHidden": false,
+          "theme": "light"
+        },
+        "cleared": {
+          "step": "3模型",
+          "nextDisabled": true,
+          "nextText": "继续",
+          "done": false,
+          "wizardHidden": false,
+          "theme": "light"
+        },
+        "detected": "SenseVoice-Small\nonboarding-model-fixture/sherpa-onnx-sense-voice-test\n已使用"
+      }
+    },
+    {
+      "name": "model download gate",
+      "ok": true,
+      "value": {
+        "state": {
+          "step": "3模型",
+          "nextDisabled": false,
+          "nextText": "继续",
+          "done": false,
+          "wizardHidden": false,
+          "theme": "light"
+        },
+        "badge": "已就绪"
+      }
+    },
+    {
+      "name": "model failure and retry",
+      "ok": true,
+      "value": {
+        "failed": {
+          "step": "3模型",
+          "nextDisabled": true,
+          "nextText": "继续",
+          "done": false,
+          "wizardHidden": false,
+          "theme": "light"
+        },
+        "retried": {
+          "step": "3模型",
+          "nextDisabled": false,
+          "nextText": "继续",
+          "done": false,
+          "wizardHidden": false,
+          "theme": "light"
+        },
+        "badge": "已就绪"
+      }
+    },
+    {
+      "name": "hotkey demo change",
+      "ok": true,
+      "value": "右 Ctrl"
+    },
+    {
+      "name": "test failure gate",
+      "ok": true,
+      "value": {
+        "before": {
+          "step": "4测试",
+          "nextDisabled": true,
+          "nextText": "完成并进入",
+          "done": false,
+          "wizardHidden": false,
+          "theme": "light"
+        },
+        "after": {
+          "step": "4测试",
+          "nextDisabled": true,
+          "nextText": "完成并进入",
+          "done": false,
+          "wizardHidden": false,
+          "theme": "light"
+        },
+        "textarea": ""
+      }
+    },
+    {
+      "name": "test success gate",
+      "ok": true,
+      "value": {
+        "after": {
+          "step": "4测试",
+          "nextDisabled": false,
+          "nextText": "完成并进入",
+          "done": false,
+          "wizardHidden": false,
+          "theme": "light"
+        },
+        "textarea": "你好，Voicelet，今天天气不错。",
+        "check": "已通过"
+      }
+    },
+    {
+      "name": "done view",
+      "ok": true,
+      "value": {
+        "step": "4测试",
+        "nextDisabled": false,
+        "nextText": "完成并进入",
+        "done": true,
+        "wizardHidden": true,
+        "theme": "light"
+      }
+    },
+    {
+      "name": "760 no overflow",
+      "ok": true,
+      "value": {
+        "vw": 760,
+        "doc": 760,
+        "body": 760,
+        "bad": []
+      }
+    },
+    {
+      "name": "520 no overflow",
+      "ok": true,
+      "value": {
+        "vw": 520,
+        "doc": 520,
+        "body": 520,
+        "bad": []
+      }
+    },
+    {
+      "name": "no page console errors",
+      "ok": true,
+      "value": 0
+    }
+  ],
+  "consoleErrors": 0,
+  "failed": 0
+}

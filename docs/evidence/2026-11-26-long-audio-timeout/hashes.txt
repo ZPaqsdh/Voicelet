@@ -1,0 +1,5 @@
+4fd9cb8736f1a40b6a1a020db31387fab8e765da3eb4df105e4ca0f76d5565a1 *app/minivoco.exe
+3acdab935f348ad7a32371f3b3016b3a0a4b93a426fb6ee98aa86650ede8e7dd *app/ui/index.html
+fff75283b5956ef5b71f56997736811c9e9c7cfc187d49ec9b8fd23f5924e77e *app/config.json
+4fd9cb8736f1a40b6a1a020db31387fab8e765da3eb4df105e4ca0f76d5565a1 *target/release/minivoco.exe
+0b4152c7b7da8af6ab8012629e49a995b0605b997d4abb6b023814ce07ede890 *app/backup/2026-11-26-long-audio-timeout/minivoco-before.exe

@@ -1,0 +1,12 @@
+VocoType 1.6.1 录音浮条 · 实测（2026-11-21 18:38，按住右Alt时抓取）
+窗口类：Tauri Window    标题：Recording
+矩形：(1225,1364)  尺寸 170×36
+屏幕 2560×1440；任务栏 y=1400..1440
+=> 浮条底边 1364+36=1400，正好贴在任务栏上沿；水平中心 1310（屏幕中心 1280，右偏 30）
+扩展样式：0x8040118 = WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_WINDOWEDGE | WS_EX_APPWINDOW
+内容：纯黑胶囊；左侧 4 个红色圆点（录音指示）、一条竖分隔线、右侧白色 "00:00" 计时；无文字、无播放键、无波形柱。
+交互：只在按住热键期间出现；松开后消失（随后走 VAD→转写→剪贴板粘贴）。
+其它窗口（exe 内嵌标签）：main / onboarding / settings / floating_ball
+热键实现：日志 "[InputMonitor] 已安装 WH_KEYBOARD_LL"，Hold 模式，左右 Alt 分别路由。
+采集：日志 "音频采集已启动（常驻模式）"，设备 CABLE Output，VAD 分段后再转写。
+输出：日志 "已开启'使用复制粘贴输入'，跳过 direct input" → 走剪贴板回退。

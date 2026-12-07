@@ -1,0 +1,8 @@
+bpe.model 244836
+decoder-epoch-99-avg-1.int8.onnx 3486740
+decoder-epoch-99-avg-1.onnx 13877276
+encoder-epoch-99-avg-1.int8.onnx 42980793
+encoder-epoch-99-avg-1.onnx 88476270
+joiner-epoch-99-avg-1.int8.onnx 3228485
+joiner-epoch-99-avg-1.onnx 12833675
+tokens.txt 56317

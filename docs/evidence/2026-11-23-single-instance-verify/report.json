@@ -1,0 +1,45 @@
+﻿{
+    "timestamp":  "2026-11-23 04:04:56",
+    "exe":  "F:\\MiniVoco\\app\\minivoco.exe",
+    "rapid":  false,
+    "allPass":  true,
+    "failed":  0,
+    "pids":  11124,
+    "tests":  [
+                  {
+                      "name":  "baseline-one-instance",
+                      "pass":  true,
+                      "detail":  "pids=11124"
+                  },
+                  {
+                      "name":  "same-path-second-blocked",
+                      "pass":  true,
+                      "detail":  "exit=0 pids=11124"
+                  },
+                  {
+                      "name":  "same-path-log",
+                      "pass":  true,
+                      "detail":  "logHasSingle=1"
+                  },
+                  {
+                      "name":  "different-root-test-copy-complete",
+                      "pass":  true,
+                      "detail":  "WebView2Loader.dll + ui + config present"
+                  },
+                  {
+                      "name":  "different-root-env-blocked",
+                      "pass":  true,
+                      "detail":  "exit=0 pids=11124"
+                  },
+                  {
+                      "name":  "different-root-log",
+                      "pass":  true,
+                      "detail":  "logHasSingle=1"
+                  },
+                  {
+                      "name":  "hidden-window-restored",
+                      "pass":  true,
+                      "detail":  "hidden=True visibleAfter=True exit=0 pids=11124"
+                  }
+              ]
+}

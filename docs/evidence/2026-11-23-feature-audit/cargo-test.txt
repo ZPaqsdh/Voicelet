@@ -1,0 +1,55 @@
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 35 tests
+test config::tests::combo_hotkey_vk_keeps_modifiers ... ok
+test config::tests::default_orb_is_off ... ok
+test config::tests::hotkey_cfg_accepts_camel_and_writes_snake ... ok
+test config::tests::normalize_drops_empty_and_duplicate_hotwords ... ok
+test config::tests::pure_modifier_vk_has_no_mods ... ok
+test correct::tests::english_hotword_not_fuzzy_matched ... ok
+test correct::tests::correct_word_is_untouched ... ok
+test correct::tests::exact_wrong_is_replaced ... ok
+test correct::tests::fuzzy_off_keeps_homophone ... ok
+test correct::tests::heteronym_is_replaced ... ok
+test correct::tests::homophone_is_replaced_when_fuzzy_on ... ok
+test correct::tests::learned_candidate_chain_is_applied ... ok
+test correct::tests::two_char_near_sound_is_conservative ... ok
+test correct::tests::near_sound_final_is_replaced ... ok
+test correct::tests::unrelated_word_not_fuzzy_matched ... ok
+test correct::tests::wrong_mapping_layer_wins_before_fuzzy ... ok
+test download::tests::official_source_has_mirror_fallbacks ... ok
+test download::tests::ordered_sources_starts_at_selected_then_falls_back ... ok
+test output::tests::clip_mode_uses_clipboard ... ok
+test output::tests::fallback_off_reports_error ... ok
+test output::tests::fallback_pastes_only_unsent_suffix ... ok
+test output::tests::only_trailing_punctuation_is_removed ... ok
+test output::tests::paste_failure_is_not_swallowed ... ok
+test output::tests::type_success_does_not_paste ... ok
+test asr::tests::check_reports_missing ... ok
+test asr::tests::check_finds_nested_model_dir ... ok
+test config::tests::bad_history_does_not_block_hotword_save ... ok
+test asr::tests::check_accepts_model_dir_itself ... ok
+test config::tests::save_roundtrip_keeps_hotwords_and_cleans_tmp ... ok
+test asr::tests::firered_command_args_use_ctc_flags ... ok
+test asr::tests::firered_does_not_use_sensevoice_dir ... ok
+test asr::tests::check_qwen_requires_tokenizer_files ... ok
+test config::tests::corrupt_primary_recovers_from_backup ... ok
+test asr::tests::qwen_command_args_use_official_flags ... ok
+test autostart::tests::registry_value_roundtrip_uses_temp_name ... ok
+
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

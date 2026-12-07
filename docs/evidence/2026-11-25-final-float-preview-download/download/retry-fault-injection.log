@@ -1,0 +1,14 @@
+[18:33:51] download start -> F:/MiniVoco-test/preview-retry-2026-11-25/models
+[18:33:51] start 流式预览模型（中英） source=本地夹具 url=http://127.0.0.1:9271/model.tar.bz2 total=458187351
+[18:33:51] 连接下载源…（本地夹具） 0% 0/458187351
+[18:33:51] curl pid=16492 resume=0 source=本地夹具 job=true proxy=direct
+[18:33:51] curl exit Some(18) part=4194304 source=本地夹具 err=curl: (18) end of response with 453993047 bytes missing
+[18:33:51] 下载源 本地夹具 中断，本次新增 4096 KB，继续从断点重试（第 2 次）
+[18:33:52] resume 流式预览模型（中英） from 4194304 bytes source=本地夹具
+[18:33:52] curl pid=10668 resume=4194304 source=本地夹具 job=true proxy=direct
+[18:33:52] 下载 流式预览模型（中英）…（本地夹具） 47% 215363584/458187351
+[18:33:53] 下载 流式预览模型（中英）…（本地夹具） 100% 458187351/458187351
+[18:33:53] download complete 458187351 bytes
+[18:33:53] extract F:/MiniVoco-test/preview-retry-2026-11-25/models\.download-preview\sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2
+[18:34:21] installed 流式预览模型（中英） -> F:/MiniVoco-test/preview-retry-2026-11-25/models\sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16
+[18:34:21] download result: Ok("F:/MiniVoco-test/preview-retry-2026-11-25/models\\sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16")

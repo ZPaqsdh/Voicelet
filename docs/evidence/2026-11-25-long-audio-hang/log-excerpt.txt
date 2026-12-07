@@ -1,0 +1,32 @@
+945-[00:25:31] trigger StartRec
+946-[00:25:38] trigger StopRec
+947-[00:25:38] [gate] peak=0.1811 floor=0.0049 active=4570ms voiced=4150ms accepted=true
+948-[00:25:39] 上屏 29字 mode=clip speed=normal 用时11ms
+949-[00:25:39] 识别完成 1563ms 纠错1处 输出29字 | [拼音]印形=>异能
+950-[00:25:48] trigger StartRec
+951:[00:26:03] trigger StopRec
+952-[00:26:03] [gate] peak=0.2326 floor=0.0015 active=11150ms voiced=9610ms accepted=true
+953-[00:27:34] trigger StartRec
+954-[00:27:34] trigger StartRec rejected (busy)
+955-[00:27:36] trigger StopRec
+956-[00:27:36] trigger StartRec
+957-[00:27:36] trigger StartRec rejected (busy)
+958-[00:27:36] trigger StopRec
+959-[00:27:37] trigger StartRec
+960-[00:27:37] trigger StartRec rejected (busy)
+961-[00:27:37] trigger StopRec
+962-[00:27:37] trigger StartRec
+963-[00:27:37] trigger StartRec rejected (busy)
+964-[00:27:37] trigger StopRec
+965-[00:27:37] trigger StartRec
+966-[00:27:37] trigger StartRec rejected (busy)
+967-[00:27:37] trigger StopRec
+968-[00:27:37] trigger StartRec
+969-[00:27:37] trigger StartRec rejected (busy)
+970-[00:27:37] trigger StopRec
+971-[00:27:37] trigger StartRec
+972-[00:27:37] trigger StartRec rejected (busy)
+973-[00:27:37] trigger StopRec
+974-[00:27:38] trigger StartRec
+975-[00:27:38] trigger StartRec rejected (busy)
+976-[00:27:38] trigger StopRec

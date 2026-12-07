@@ -1,0 +1,128 @@
+const { spawn } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = 'D:/AAA/APP/Voicelet';
+const STAGE = path.join(ROOT, '_tmp/verify-stage');
+const EXE = path.join(STAGE, 'voicelet.exe');
+const OUT = process.env.PREVIEW_MULTILINE_OUT || path.join(ROOT, '_tmp/preview-multiline');
+const PORT = 9354;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function connect(url) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(url);
+    let id = 0;
+    const pending = new Map();
+    const send = (method, params = {}) => new Promise((res, rej) => {
+      const mid = ++id;
+      pending.set(mid, { res, rej });
+      ws.send(JSON.stringify({ id: mid, method, params }));
+    });
+    ws.onopen = () => resolve({ ws, send });
+    ws.onerror = () => reject(new Error('WebSocket error'));
+    ws.onmessage = (ev) => {
+      const m = JSON.parse(ev.data);
+      if (m.id && pending.has(m.id)) {
+        const { res, rej } = pending.get(m.id);
+        pending.delete(m.id);
+        if (m.error) rej(new Error(JSON.stringify(m.error)));
+        else res(m.result);
+      }
+    };
+  });
+}
+
+(async () => {
+  fs.mkdirSync(OUT, { recursive: true });
+  const cfgPath = path.join(STAGE, 'config.json');
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  cfg.settings.desktop_preview = true;
+  cfg.settings.desktop_bar = false;
+  cfg.settings.out = 'clip';
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
+
+  const child = spawn(EXE, ['--overlay-test=preview'], {
+    cwd: STAGE,
+    windowsHide: true,
+    env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` },
+  });
+  let ws;
+  try {
+    let page;
+    for (let i = 0; i < 160; i++) {
+      try {
+        const targets = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
+        page = targets.find((t) => t.type === 'page' && t.title === 'Voicelet Preview');
+        if (page) break;
+      } catch (_) {}
+      await sleep(120);
+    }
+    if (!page) throw new Error('Voicelet Preview target not found');
+    const cdp = await connect(page.webSocketDebuggerUrl);
+    ws = cdp.ws;
+    await cdp.send('Runtime.enable');
+    await cdp.send('Page.enable');
+    const ev = async (expr) => {
+      const r = await cdp.send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true });
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.text || JSON.stringify(r.exceptionDetails));
+      return r.result ? r.result.value : null;
+    };
+    for (let i = 0; i < 60; i++) {
+      if (await ev(`typeof window.__pvArm === 'function'`)) break;
+      await sleep(100);
+    }
+    const measure = async () => JSON.parse(await ev(`(() => {
+      const txt = document.querySelector('#txt');
+      const meta = document.querySelector('#meta');
+      const card = document.querySelector('.card');
+      const tr = txt.getBoundingClientRect();
+      const mr = meta.getBoundingClientRect();
+      const cr = card.getBoundingClientRect();
+      const lh = parseFloat(getComputedStyle(txt).lineHeight) || 1;
+      return JSON.stringify({
+        state: card.dataset.state,
+        lines: Math.round(tr.height / lh),
+        txtBottom: +tr.bottom.toFixed(2),
+        metaTop: +mr.top.toFixed(2),
+        cardH: +cr.height.toFixed(2),
+        scrollH: txt.scrollHeight,
+        clientH: txt.clientHeight,
+        overlap: tr.bottom > mr.top + 0.5
+      });
+    })()`));
+
+    await ev(`window.__pvArm({}); window.__pvLevel(0.6); true`);
+    await sleep(250);
+    const one = '你好，世界';
+    await ev(`window.__pvPartial(${JSON.stringify(one)})`);
+    await sleep(650);
+    const oneLine = await measure();
+
+    const two = '12345671234567123456712345671234567123456712345678912345789112345678911234567891123456789';
+    await ev(`window.__pvPartial(${JSON.stringify(two)})`);
+    await sleep(650);
+    const twoLines = await measure();
+    const shot2 = await cdp.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(OUT, 'two-lines.png'), Buffer.from(shot2.data, 'base64'));
+
+    await ev(`window.__pvPartial(${JSON.stringify(two.repeat(4))})`);
+    await sleep(650);
+    const manyLines = await measure();
+    const shotMany = await cdp.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(OUT, 'many-lines.png'), Buffer.from(shotMany.data, 'base64'));
+
+    const ok = oneLine.lines === 1 && !oneLine.overlap &&
+      twoLines.lines >= 2 && !twoLines.overlap &&
+      manyLines.lines >= 2 && manyLines.lines <= 6 && !manyLines.overlap &&
+      manyLines.scrollH > manyLines.clientH;
+    const result = { ok, oneLine, twoLines, manyLines, two, viewport: 'real Wry preview' };
+    fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify(result, null, 2));
+    console.log(JSON.stringify(result, null, 2));
+    if (!ok) process.exitCode = 1;
+  } finally {
+    try { if (ws) ws.close(); } catch (_) {}
+    try { child.kill(); } catch (_) {}
+    await sleep(800);
+  }
+})().catch((e) => { console.error('PREVIEW_MULTILINE_ERR', e && e.stack || String(e)); process.exit(1); });

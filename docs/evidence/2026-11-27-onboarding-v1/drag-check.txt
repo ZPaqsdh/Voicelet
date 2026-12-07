@@ -1,0 +1,7 @@
+2026-11-27 首启窗口拖动实测
+- 实例：target/release/voicelet.exe --no-tray，VOICELET_ROOT=F:\MiniVoco\_tmp\onboard-drag
+- 方法：SetForegroundWindow + SetCursorPos/mouse_event，从首启顶部 #obTop 相对 (380,128) 拖动 100×100
+- before: 320,208
+- after:  420,308
+- delta:  +100,+100
+- 结论：PASS（窗口可拖动）

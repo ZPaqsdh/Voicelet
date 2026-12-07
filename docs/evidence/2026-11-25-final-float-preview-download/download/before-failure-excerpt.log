@@ -1,0 +1,15 @@
+871:[00:30:42] [预览下载] ok=false __STALL__:下载源 镜像 ghproxy.net 速度过低（低于 1 KB/s 持续 30 秒），已停止；断点已保留 F:\MiniVoco\app\models\.download-preview\model.tar.bz2.part
+874:[00:38:53] [预览下载] curl exit Some(7) part=22670720 source=GitHub 官方 err=curl: (7) Failed to connect to 127.0.0.1 port 59371 after 2036 ms: Could not connect to server
+875:[00:38:53] [预览下载] GitHub 官方 失败：网络错误（curl 7），请检查网络/代理：curl: (7) Failed to connect to 127.0.0.1 port 59371 after 2036 ms: Could not connect to server；保留断点 F:\MiniVoco\app\models\.download-preview\model.tar.bz2.part
+878:[00:38:55] [预览下载] curl exit Some(7) part=22670720 source=镜像 gh-proxy.com err=curl: (7) Failed to connect to 127.0.0.1 port 59371 after 2043 ms: Could not connect to server
+879:[00:38:55] [预览下载] 镜像 gh-proxy.com 失败：网络错误（curl 7），请检查网络/代理：curl: (7) Failed to connect to 127.0.0.1 port 59371 after 2043 ms: Could not connect to server；保留断点 F:\MiniVoco\app\models\.download-preview\model.tar.bz2.part
+882:[00:38:58] [预览下载] curl exit Some(7) part=22670720 source=镜像 ghproxy.net err=curl: (7) Failed to connect to 127.0.0.1 port 59371 after 2039 ms: Could not connect to server
+883:[00:38:58] [预览下载] 镜像 ghproxy.net 失败：网络错误（curl 7），请检查网络/代理：curl: (7) Failed to connect to 127.0.0.1 port 59371 after 2039 ms: Could not connect to server；保留断点 F:\MiniVoco\app\models\.download-preview\model.tar.bz2.part
+884:[00:38:58] [预览下载] ok=false 网络错误（curl 7），请检查网络/代理：curl: (7) Failed to connect to 127.0.0.1 port 59371 after 2039 ms: Could not connect to server；保留断点 F:\MiniVoco\app\models\.download-preview\model.tar.bz2.part
+887:[00:39:03] [预览下载] curl exit Some(7) part=22670720 source=GitHub 官方 err=curl: (7) Failed to connect to 127.0.0.1 port 59371 after 2034 ms: Could not connect to server
+888:[00:39:03] [预览下载] GitHub 官方 失败：网络错误（curl 7），请检查网络/代理：curl: (7) Failed to connect to 127.0.0.1 port 59371 after 2034 ms: Could not connect to server；保留断点 F:\MiniVoco\app\models\.download-preview\model.tar.bz2.part
+891:[00:39:05] [预览下载] curl exit Some(7) part=22670720 source=镜像 gh-proxy.com err=curl: (7) Failed to connect to 127.0.0.1 port 59371 after 2038 ms: Could not connect to server
+892:[00:39:05] [预览下载] 镜像 gh-proxy.com 失败：网络错误（curl 7），请检查网络/代理：curl: (7) Failed to connect to 127.0.0.1 port 59371 after 2038 ms: Could not connect to server；保留断点 F:\MiniVoco\app\models\.download-preview\model.tar.bz2.part
+895:[00:39:08] [预览下载] curl exit Some(7) part=22670720 source=镜像 ghproxy.net err=curl: (7) Failed to connect to 127.0.0.1 port 59371 after 2048 ms: Could not connect to server
+896:[00:39:08] [预览下载] 镜像 ghproxy.net 失败：网络错误（curl 7），请检查网络/代理：curl: (7) Failed to connect to 127.0.0.1 port 59371 after 2048 ms: Could not connect to server；保留断点 F:\MiniVoco\app\models\.download-preview\model.tar.bz2.part
+897:[00:39:08] [预览下载] ok=false 网络错误（curl 7），请检查网络/代理：curl: (7) Failed to connect to 127.0.0.1 port 59371 after 2048 ms: Could not connect to server；保留断点 F:\MiniVoco\app\models\.download-preview\model.tar.bz2.part

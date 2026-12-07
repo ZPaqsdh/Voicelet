@@ -1,0 +1,28 @@
+[package]
+name = "voicelet-uninstaller"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Voicelet native uninstaller"
+
+[[bin]]
+name = "voicelet-uninstall"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+voicelet-shared = { path = "../voicelet-shared" }
+voicelet-install-core = { path = "../voicelet-install-core" }
+
+[dependencies.windows]
+version = "0.62"
+features = [
+  "Foundation",
+  "Win32_Foundation",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Shell",
+  "Win32_System_Registry",
+]
+
+[build-dependencies]
+embed-resource = "3"

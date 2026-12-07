@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MiniVoco 样板E · 设计系统重制版（深色）</title>
+<style>
+/* ============ 设计令牌（S3：尺寸层 · 深色外观） ============
+   色板基线：引擎 调色板#97 的暗色重调（非机械反色）：
+   主色提亮保色相（靛蓝 H≈270），chroma 收敛；正文对背景对比 ≥ 12:1
+   字号阶梯 / 间距档 / 圆角与浅色版同一套令牌
+   深色表面：单层白环阴影代边框（depth 阴影在暗底不可见）
+================================================= */
+:root{
+  --bg:#111318; --surface:#1A1D24; --surface-2:#22262F;
+  --ink:#ECEEF4; --ink-2:#B4B9C6; --ink-3:#8A90A0;
+  --line:#2C313C; --line-strong:#3D4350;
+  --primary:#8B8AF0; --primary-ink:#14133A; --primary-soft:#26264A; --primary-line:#5A59B8;
+  --ok:#5FC98F; --ok-soft:#173226;
+  --warn:#D9B36A; --warn-soft:#332A17;
+  --rec:#F08A84; --rec-soft:#3A201E;
+  --shadow-border:0 0 0 1px oklch(1 0 0 / .08);
+  --shadow-border-hover:0 0 0 1px oklch(1 0 0 / .14);
+  --shadow-pop:0 0 0 1px oklch(1 0 0 / .1),0 12px 32px -8px oklch(0 0 0 / .6);
+  --r-s:6px; --r-m:8px; --r-l:12px;
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px;
+  --t-caption:12px; --t-body-sm:13px; --t-body:14px; --t-lead:16px; --t-title:20px;
+  --mono:ui-monospace,'Cascadia Mono',Consolas,monospace;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',Roboto,sans-serif;
+  background:var(--bg);color:var(--ink);line-height:1.6;
+  -webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;
+  padding:var(--s5);font-size:var(--t-body);
+}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:var(--r-s)}
+.skip{position:absolute;inset-inline-start:-9999px;top:var(--s2);background:var(--primary);color:var(--primary-ink);padding:var(--s2) var(--s4);border-radius:var(--r-m);z-index:100}
+.skip:focus{inset-inline-start:var(--s2)}
+.page-head{max-width:1080px;margin:0 auto var(--s4)}
+.page-head h1{font-size:var(--t-title);line-height:1.3;text-wrap:balance}
+.page-head p{font-size:var(--t-body-sm);color:var(--ink-2);margin-top:var(--s1);max-width:70ch}
+.window{max-width:1080px;margin:0 auto;background:var(--surface);border-radius:var(--r-l);box-shadow:var(--shadow-pop);overflow:hidden}
+.titlebar{display:flex;align-items:center;gap:var(--s3);padding:var(--s3) var(--s4);border-bottom:1px solid var(--line)}
+.logo{width:24px;height:24px;border-radius:var(--r-s);background:var(--primary);color:var(--primary-ink);display:flex;align-items:center;justify-content:center;font-size:var(--t-caption);font-weight:700;flex-shrink:0}
+.appname{font-weight:600;font-size:var(--t-body)}
+.status-chips{display:flex;gap:var(--s2);margin-inline-start:auto;flex-wrap:wrap}
+.chip{font-size:var(--t-caption);padding:2px 10px;border-radius:999px;background:var(--surface-2);box-shadow:var(--shadow-border);color:var(--ink-2);white-space:nowrap;font-variant-numeric:tabular-nums}
+.chip-ok{background:var(--ok-soft);color:var(--ok);box-shadow:none}
+.chip-rec{background:var(--rec-soft);color:var(--rec);box-shadow:none}
+.chip-accent{background:var(--primary-soft);color:var(--primary);box-shadow:none}
+.shell{display:grid;grid-template-columns:176px 1fr;min-height:640px}
+.nav{padding:var(--s3) var(--s2);border-inline-end:1px solid var(--line);background:var(--surface-2)}
+.nav [role=tab]{display:flex;align-items:center;gap:var(--s2);width:100%;text-align:start;padding:var(--s2) var(--s3);margin-bottom:var(--s1);border:none;border-radius:var(--r-m);background:transparent;color:var(--ink-2);font-size:var(--t-body);font-family:inherit;cursor:pointer;min-height:40px}
+.nav [role=tab]:hover{background:var(--primary-soft)}
+.nav [role=tab][aria-selected=true]{background:var(--primary-soft);color:var(--primary);font-weight:600}
+.nav .dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex-shrink:0}
+.nav-foot{margin-top:var(--s5);padding:var(--s3);font-size:var(--t-caption);color:var(--ink-3);border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+.main{padding:var(--s5) var(--s6);min-width:0}
+[role=tabpanel][hidden]{display:none}
+h2{font-size:var(--t-lead);line-height:1.4;margin-bottom:var(--s1)}
+.sec-sub{font-size:var(--t-body-sm);color:var(--ink-3);margin-bottom:var(--s5)}
+.group{margin-bottom:var(--s6)}
+.group:last-child{margin-bottom:0}
+.group>h3{font-size:var(--t-body);font-weight:600;margin-bottom:var(--s2)}
+.group>.g-sub{font-size:var(--t-caption);color:var(--ink-3);margin-bottom:var(--s3)}
+.rows{display:flex;flex-direction:column;gap:var(--s3)}
+.row{display:flex;align-items:center;gap:var(--s3);flex-wrap:wrap}
+.row>label:not(.switch),.row>.lbl{flex:0 0 96px;font-size:var(--t-body-sm);color:var(--ink-2)}
+.hint{font-size:var(--t-caption);color:var(--ink-3)}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:10px 16px;border:none;border-radius:var(--r-m);font-size:var(--t-body-sm);font-family:inherit;cursor:pointer;min-height:44px;background:var(--surface-2);color:var(--ink);box-shadow:var(--shadow-border)}
+.btn:hover{box-shadow:var(--shadow-border-hover)}
+.btn-primary{background:var(--primary);color:var(--primary-ink);box-shadow:none;font-weight:600}
+.btn-primary:hover{background:#9E9DF5}
+.btn-danger{background:var(--rec);color:#2A1210;box-shadow:none;font-weight:600}
+.btn-danger:hover{background:#F5A09B}
+.btn-sm{padding:10px 12px;min-height:44px;font-size:var(--t-caption)}
+.keycap{display:inline-block;padding:6px 14px;border:1px solid var(--line-strong);border-bottom-width:3px;border-radius:var(--r-m);background:var(--surface-2);font-family:var(--mono);font-size:var(--t-body-sm);font-weight:600}
+select,input[type=text]{padding:8px 12px;border:1px solid var(--line-strong);border-radius:var(--r-m);font-size:var(--t-body);font-family:inherit;background:var(--surface-2);color:var(--ink);min-width:200px;min-height:36px}
+select:hover,input[type=text]:hover{border-color:var(--primary-line)}
+.seg{display:inline-flex;background:var(--surface-2);border-radius:var(--r-m);padding:var(--s1);gap:var(--s1);box-shadow:var(--shadow-border)}
+.seg label{position:relative}
+.seg input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+.seg span{display:inline-block;padding:6px 14px;border-radius:var(--r-s);font-size:var(--t-body-sm);color:var(--ink-2);cursor:pointer;white-space:nowrap}
+.seg input:checked+span{background:var(--primary);color:var(--primary-ink);font-weight:600}
+.seg input:focus-visible+span{outline:2px solid var(--primary);outline-offset:2px}
+.switch{display:inline-grid;grid-template-columns:40px minmax(0,1fr);align-items:center;gap:var(--s2);cursor:pointer;position:relative;flex:1;min-width:200px;max-width:560px}
+.switch input{position:absolute;opacity:0;width:1px;height:1px;overflow:hidden}
+.switch .track{grid-column:1;width:40px;height:22px;border-radius:999px;background:var(--line-strong);position:relative}
+.switch .track::after{content:'';position:absolute;width:18px;height:18px;border-radius:50%;background:#ECEEF4;top:2px;inset-inline-start:2px;box-shadow:0 1px 2px oklch(0 0 0 / .5)}
+.switch input:checked+.track{background:var(--ok)}
+.switch input:checked+.track::after{inset-inline-start:20px;background:#10241A}
+.switch input:focus-visible+.track{outline:2px solid var(--primary);outline-offset:2px}
+.switch .sw-label{grid-column:2;font-size:var(--t-body-sm);color:var(--ink-2);min-width:0}
+.engines{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:var(--s3)}
+.engine{position:relative;display:block;border-radius:var(--r-l);padding:var(--s1);cursor:pointer}
+.engine input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+.engine .inner{display:block;border-radius:var(--r-m);padding:var(--s3) var(--s4);background:var(--surface-2);box-shadow:var(--shadow-border);min-height:96px}
+.engine input:checked+.inner{box-shadow:0 0 0 2px var(--primary);background:var(--primary-soft)}
+.engine input:focus-visible+.inner{outline:2px solid var(--primary);outline-offset:2px}
+.engine .nm{font-size:var(--t-body);font-weight:600;display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap}
+.engine .mark{font-size:var(--t-caption);font-weight:400;color:var(--primary);background:var(--surface);padding:1px 8px;border-radius:999px;box-shadow:var(--shadow-border);display:none}
+.engine input:checked+.inner .mark{display:inline-block}
+.engine .ds{display:block;font-size:var(--t-caption);color:var(--ink-2);margin-top:var(--s1)}
+.engine .meta{display:block;font-size:var(--t-caption);color:var(--ink-3);margin-top:var(--s2);font-variant-numeric:tabular-nums}
+.banner{display:flex;align-items:center;gap:var(--s3);flex-wrap:wrap;background:var(--warn-soft);border-radius:var(--r-l);padding:var(--s3) var(--s4);margin-bottom:var(--s4);font-size:var(--t-body-sm)}
+.banner b{color:var(--warn)}
+.banner .tag{font-size:var(--t-caption);color:var(--warn);font-weight:600;white-space:nowrap}
+.banner .acts{margin-inline-start:auto;display:flex;gap:var(--s2)}
+.hist{display:flex;flex-direction:column;gap:var(--s3)}
+.hist-item{background:var(--surface);border-radius:var(--r-l);padding:var(--s1);box-shadow:var(--shadow-border)}
+.hist-item .inner{padding:var(--s3) var(--s4)}
+.hist-item .tm{font-size:var(--t-caption);color:var(--ink-3);font-variant-numeric:tabular-nums}
+.hist-item .tx{font-size:var(--t-body);margin-top:var(--s1);overflow-wrap:break-word}
+.hist-item .ops{margin-top:var(--s2);display:flex;gap:var(--s2);flex-wrap:wrap}
+.hist-item textarea{width:100%;min-height:64px;padding:var(--s2) var(--s3);border:1px solid var(--line-strong);border-radius:var(--r-m);font:inherit;font-size:var(--t-body);resize:vertical;background:var(--surface-2);color:var(--ink)}
+table{width:100%;border-collapse:collapse;font-size:var(--t-body-sm)}
+th{text-align:start;font-size:var(--t-caption);font-weight:600;color:var(--ink-3);padding:var(--s2) var(--s3);border-bottom:1px solid var(--line-strong)}
+td{padding:var(--s2) var(--s3);border-bottom:1px solid var(--line);vertical-align:middle}
+.src{font-size:var(--t-caption);padding:1px 8px;border-radius:999px;white-space:nowrap}
+.src-learned{background:var(--ok-soft);color:var(--ok)}
+.src-manual{background:var(--surface-2);color:var(--ink-2);box-shadow:var(--shadow-border)}
+.float-demo{max-width:1080px;margin:var(--s5) auto 0;display:flex;align-items:center;gap:var(--s4);flex-wrap:wrap}
+.float-demo .cap{font-size:var(--t-body-sm);color:var(--ink-2)}
+.floatpill{display:inline-flex;align-items:center;gap:var(--s3);background:#ECEEF4;color:#16181D;padding:10px 18px;border-radius:999px;box-shadow:var(--shadow-pop)}
+.floatpill .st{font-size:var(--t-body-sm);font-weight:500}
+.wave{display:flex;gap:3px;align-items:center;height:20px}
+.wave i{width:3px;height:6px;background:#B3261E;border-radius:2px}
+.wave.idle i{background:#8A90A0;height:4px}
+.legend{max-width:1080px;margin:var(--s4) auto 0;font-size:var(--t-caption);color:var(--ink-3);background:var(--surface);border-radius:var(--r-l);padding:var(--s3) var(--s4);box-shadow:var(--shadow-border)}
+.legend b{color:var(--ink-2)}
+.toast{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);padding:var(--s3) var(--s5);background:#ECEEF4;color:#16181D;border-radius:var(--r-m);font-size:var(--t-body);z-index:99;opacity:0;pointer-events:none;max-width:min(90vw,480px)}
+.toast.show{opacity:1}
+@media (prefers-reduced-motion: no-preference){
+  .btn,.engine .inner,.hist-item{transition:box-shadow 150ms ease-out,background-color 150ms ease-out}
+  .switch .track{transition:background-color 150ms ease-out}
+  .switch .track::after{transition:inset-inline-start 150ms ease-out}
+  .toast{transition:opacity 200ms ease-out}
+  .wave:not(.idle) i{animation:wv .9s ease-in-out infinite}
+  .wave i:nth-child(2){animation-delay:.12s}.wave i:nth-child(3){animation-delay:.24s}.wave i:nth-child(4){animation-delay:.36s}.wave i:nth-child(5){animation-delay:.48s}
+  @keyframes wv{0%,100%{height:6px}50%{height:18px}}
+}
+@media (max-width:720px){
+  body{padding:var(--s3)}
+  .shell{grid-template-columns:1fr}
+  .nav{display:flex;gap:var(--s1);border-inline-end:none;border-bottom:1px solid var(--line);overflow-x:auto;padding:var(--s2)}
+  .nav [role=tab]{width:auto;white-space:nowrap;margin-bottom:0}
+  .nav-foot{display:none}
+  .main{padding:var(--s4)}
+  .row>label,.row>.lbl{flex-basis:100%}
+  .status-chips{display:none}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">跳到主要内容</a>
+<header class="page-head">
+  <h1>样板E · 设计系统重制版（深色）</h1>
+  <p>与样板D同一套设计令牌与布局骨架，深色外观按暗色规则重调（主色提亮保色相、单层白环阴影、逐对复核对比度），不是机械反色。适合夜间长时间使用；Rust 端将做成明暗双主题跟随系统。</p>
+</header>
+
+<div class="window">
+  <div class="titlebar">
+    <div class="logo" aria-hidden="true">M</div>
+    <span class="appname">MiniVoco</span>
+    <div class="status-chips" aria-label="运行状态">
+      <span class="chip chip-ok" id="chip-state">● 就绪</span>
+      <span class="chip" id="chip-engine">SenseVoice-Small</span>
+      <span class="chip chip-accent" id="chip-device">CPU</span>
+      <span class="chip">CABLE Output</span>
+      <span class="chip" id="chip-hotkey">右Alt · 按住</span>
+    </div>
+  </div>
+  <div class="shell">
+    <nav class="nav" aria-label="主导航">
+      <div role="tablist" aria-orientation="vertical" id="tablist">
+        <button role="tab" id="tab-set" aria-selected="true" aria-controls="panel-set" tabindex="0"><span class="dot" aria-hidden="true"></span>通用设置</button>
+        <button role="tab" id="tab-hist" aria-selected="false" aria-controls="panel-hist" tabindex="-1"><span class="dot" aria-hidden="true"></span>识别历史</button>
+        <button role="tab" id="tab-hot" aria-selected="false" aria-controls="panel-hot" tabindex="-1"><span class="dot" aria-hidden="true"></span>热词与纠错</button>
+        <button role="tab" id="tab-about" aria-selected="false" aria-controls="panel-about" tabindex="-1"><span class="dot" aria-hidden="true"></span>关于</button>
+      </div>
+      <div class="nav-foot">v0.1.0 · 便携版<br>F:\MiniVoco</div>
+    </nav>
+    <main class="main" id="main">
+
+      <section role="tabpanel" id="panel-set" aria-labelledby="tab-set">
+        <h2>通用设置</h2>
+        <p class="sec-sub">改动即时生效，自动保存到 config.toml</p>
+
+        <div class="group">
+          <h3>触发热键</h3>
+          <p class="g-sub">全局生效，支持任意单键与组合键</p>
+          <div class="rows">
+            <div class="row">
+              <span class="lbl" id="lbl-key">当前热键</span>
+              <span class="keycap" id="keycap" aria-labelledby="lbl-key">右Alt</span>
+              <button class="btn" id="recbtn" aria-describedby="rechint">录制新热键</button>
+              <span class="hint" id="rechint">点击后按下任意键或组合键，Esc 取消</span>
+            </div>
+            <div class="row">
+              <span class="lbl" id="lbl-mode">触发模式</span>
+              <div class="seg" role="radiogroup" aria-labelledby="lbl-mode">
+                <label><input type="radio" name="mode" checked aria-label="按住说话"><span>按住说话</span></label>
+                <label><input type="radio" name="mode" aria-label="按一次开再按关"><span>按一次开 / 再按关</span></label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="group">
+          <h3>音频输入</h3>
+          <div class="rows">
+            <div class="row">
+              <label for="dev">输入设备</label>
+              <select id="dev" style="flex:1;min-width:240px">
+                <option>CABLE Output (VB-Audio Virtual Cable) — SayAll 链路</option>
+                <option>USB Audio Device（物理麦克风）</option>
+                <option>Realtek High Definition Audio</option>
+              </select>
+              <button class="btn btn-sm" id="levelbtn">测试电平</button>
+            </div>
+            <div class="row">
+              <span class="lbl" id="lbl-level">输入电平</span>
+              <div role="meter" aria-labelledby="lbl-level" aria-valuenow="42" aria-valuemin="0" aria-valuemax="100" style="flex:1;max-width:320px;height:8px;background:var(--surface-2);border-radius:4px;box-shadow:var(--shadow-border);overflow:hidden">
+                <div id="levelbar" style="width:42%;height:100%;background:var(--ok)"></div>
+              </div>
+              <span class="hint" id="levelnum" style="font-variant-numeric:tabular-nums">42%</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="group">
+          <h3>识别引擎</h3>
+          <p class="g-sub">模型默认存放于软件目录 models\，可自定义路径</p>
+          <div class="engines" role="radiogroup" aria-label="识别引擎">
+            <label class="engine"><input type="radio" name="engine" value="SenseVoice-Small" checked aria-label="SenseVoice-Small 引擎">
+              <span class="inner"><span class="nm">SenseVoice-Small <span class="mark">使用中</span></span>
+              <span class="ds">中英混说 · 自带标点 · 极速</span>
+              <span class="meta">约240MB · CPU 约0.1秒/句</span></span>
+            </label>
+            <label class="engine"><input type="radio" name="engine" value="Qwen3-ASR-1.7B" aria-label="Qwen3-ASR-1.7B 引擎">
+              <span class="inner"><span class="nm">Qwen3-ASR-1.7B <span class="mark">使用中</span></span>
+              <span class="ds">千问语音 · 上下文热词</span>
+              <span class="meta">约1.2GB · 建议GPU · 未下载</span></span>
+            </label>
+            <label class="engine"><input type="radio" name="engine" value="FireRedASR-AED-L" aria-label="FireRedASR-AED-L 引擎">
+              <span class="inner"><span class="nm">FireRedASR-AED-L <span class="mark">使用中</span></span>
+              <span class="ds">中文准确率天花板 · 中英</span>
+              <span class="meta">约1.1GB · 建议GPU · 未下载</span></span>
+            </label>
+          </div>
+          <div class="rows" style="margin-top:var(--s4)">
+            <div class="row">
+              <label for="mdir">模型目录</label>
+              <input type="text" id="mdir" value="models\（相对软件目录）" style="flex:1">
+              <button class="btn btn-sm" id="browsebtn">浏览</button>
+            </div>
+            <div class="row">
+              <span class="lbl" id="lbl-cpu">计算设备</span>
+              <div class="seg" role="radiogroup" aria-labelledby="lbl-cpu">
+                <label><input type="radio" name="cpu" checked aria-label="CPU 计算"><span>CPU</span></label>
+                <label><input type="radio" name="cpu" aria-label="GPU CUDA 计算"><span>GPU (CUDA)</span></label>
+                <label><input type="radio" name="cpu" aria-label="自动选择计算设备"><span>自动</span></label>
+              </div>
+              <span class="hint">GPU 异常自动降级 CPU</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="group">
+          <h3>文字输出</h3>
+          <div class="rows">
+            <div class="row">
+              <span class="lbl" id="lbl-out">输出方式</span>
+              <div class="seg" role="radiogroup" aria-labelledby="lbl-out">
+                <label><input type="radio" name="out" checked aria-label="模拟打字直输"><span>模拟打字（直输）</span></label>
+                <label><input type="radio" name="out" aria-label="剪贴板粘贴"><span>剪贴板粘贴</span></label>
+              </div>
+            </div>
+            <div class="row">
+              <span class="lbl">失败回退</span>
+              <label class="switch"><input type="checkbox" checked aria-label="直输失败时自动改用剪贴板粘贴"><span class="track" aria-hidden="true"></span><span class="sw-label">直输失败时自动改用剪贴板粘贴</span></label>
+            </div>
+            <div class="row">
+              <span class="lbl">句尾处理</span>
+              <label class="switch"><input type="checkbox" checked aria-label="保留自动标点"><span class="track" aria-hidden="true"></span><span class="sw-label">保留自动标点</span></label>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section role="tabpanel" id="panel-hist" aria-labelledby="tab-hist" hidden>
+        <h2>识别历史</h2>
+        <p class="sec-sub">手动修正会提取为纠错候选，确认后进入热词库</p>
+        <div class="banner" id="learnbanner">
+          <span class="tag">学习候选</span>
+          <span>“前文” → <b>“千问”</b>（拼音一致，已出现2次）</span>
+          <span class="acts">
+            <button class="btn btn-primary btn-sm" id="adoptbtn">采纳进词库</button>
+            <button class="btn btn-sm" id="ignorebtn">忽略</button>
+          </span>
+        </div>
+        <div class="row" style="margin-bottom:var(--s4)">
+          <label for="hsearch" class="lbl" style="flex-basis:auto">搜索</label>
+          <input type="text" id="hsearch" placeholder="输入关键词过滤历史" style="flex:1">
+          <button class="btn btn-sm" id="exportbtn">导出 JSONL</button>
+        </div>
+        <div class="hist" id="histlist">
+          <article class="hist-item"><div class="inner">
+            <div class="tm">今天 16:31 · 2.4秒 · SenseVoice · CPU · 耗时110ms</div>
+            <p class="tx">帮我把这段代码重构一下，注意保留原来的接口。</p>
+            <div class="ops"><button class="btn btn-sm editbtn">修正</button><button class="btn btn-sm copybtn">复制</button><button class="btn btn-sm rebtn">重新上屏</button></div>
+          </div></article>
+          <article class="hist-item"><div class="inner">
+            <div class="tm">今天 16:30 · 1.8秒 · SenseVoice · CPU · 耗时96ms</div>
+            <p class="tx">打开前文工作助理，查一下最近的崩溃日志。</p>
+            <div class="ops"><button class="btn btn-sm editbtn">修正</button><button class="btn btn-sm copybtn">复制</button><button class="btn btn-sm rebtn">重新上屏</button></div>
+          </div></article>
+          <article class="hist-item"><div class="inner">
+            <div class="tm">今天 11:52 · 3.1秒 · SenseVoice · CPU · 耗时137ms</div>
+            <p class="tx">明天上午十点提醒我开项目评审会。</p>
+            <div class="ops"><button class="btn btn-sm editbtn">修正</button><button class="btn btn-sm copybtn">复制</button><button class="btn btn-sm rebtn">重新上屏</button></div>
+          </div></article>
+        </div>
+      </section>
+
+      <section role="tabpanel" id="panel-hot" aria-labelledby="tab-hot" hidden>
+        <h2>热词与纠错</h2>
+        <p class="sec-sub">三层机制：解码期偏置 → 拼音模糊纠错 → 历史学习闭环</p>
+        <div class="group">
+          <h3>词库</h3>
+          <p class="g-sub">共15条 · 13条导入自 VocoType · 2条自动学习</p>
+          <div class="row" style="margin-bottom:var(--s3)">
+            <label for="hw-new" class="lbl" style="flex-basis:auto">正确词</label>
+            <input type="text" id="hw-new" placeholder="如：千问工作助理" style="flex:1;min-width:160px">
+            <label for="hw-err" class="lbl" style="flex-basis:auto">易错写法</label>
+            <input type="text" id="hw-err" placeholder="可选，如：前文工作助理" style="flex:1;min-width:160px">
+            <button class="btn btn-primary" id="hw-add">添加</button>
+          </div>
+          <table>
+            <thead><tr><th scope="col">正确词</th><th scope="col">易错写法 / 拼音</th><th scope="col">来源</th><th scope="col">操作</th></tr></thead>
+            <tbody id="hw-body">
+              <tr><td>千问工作助理</td><td>前文工作助理 · qian wen</td><td><span class="src src-learned">自动学习</span></td><td><button class="btn btn-sm delbtn">删除</button></td></tr>
+              <tr><td>SayAll</td><td>say all · 塞奥</td><td><span class="src src-manual">手动</span></td><td><button class="btn btn-sm delbtn">删除</button></td></tr>
+              <tr><td>Klipper</td><td>clipper · 克里珀</td><td><span class="src src-manual">导入</span></td><td><button class="btn btn-sm delbtn">删除</button></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="group">
+          <h3>纠错策略</h3>
+          <div class="rows">
+            <div class="row"><span class="lbl">拼音模糊匹配</span><label class="switch"><input type="checkbox" checked aria-label="拼音模糊匹配：同音近音自动纠正"><span class="track" aria-hidden="true"></span><span class="sw-label">同音 / 近音自动纠正（声调容差可调）</span></label></div>
+            <div class="row"><span class="lbl">学习闭环</span><label class="switch"><input type="checkbox" checked aria-label="学习闭环：从历史修正自动提取纠错候选"><span class="track" aria-hidden="true"></span><span class="sw-label">从历史修正中自动提取纠错候选</span></label></div>
+            <div class="row"><span class="lbl">LLM 润色</span><label class="switch"><input type="checkbox" aria-label="LLM 润色：接本地 ollama 或 API 二次润色"><span class="track" aria-hidden="true"></span><span class="sw-label">可选：接本地 ollama 或 API 二次润色（默认关）</span></label></div>
+          </div>
+        </div>
+      </section>
+
+      <section role="tabpanel" id="panel-about" aria-labelledby="tab-about" hidden>
+        <h2>关于</h2>
+        <p class="sec-sub">MiniVoco · 本地离线语音输入</p>
+        <div class="group">
+          <div class="rows">
+            <div class="row"><span class="lbl">版本</span><span>v0.1.0（Rust 原生 · 便携版）</span></div>
+            <div class="row"><span class="lbl">程序目录</span><span style="font-family:var(--mono);font-size:var(--t-body-sm)">F:\MiniVoco</span></div>
+            <div class="row"><span class="lbl">运行状态</span><span class="chip chip-ok">引擎已加载</span><span class="chip">内存占用 310MB</span></div>
+            <div class="row"><span class="lbl">维护</span><button class="btn btn-sm" id="logbtn">打开日志目录</button><button class="btn btn-sm" id="updbtn">检查更新</button></div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<div class="float-demo">
+  <span class="cap">录音悬浮指示（深色环境下反转为浅色胶囊，保证任何壁纸上可读）：</span>
+  <div class="floatpill" role="status" aria-live="polite" id="fp">
+    <span class="wave" id="fpwave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+    <span class="st" id="fpst">正在聆听… 松开右Alt结束</span>
+  </div>
+  <button class="btn btn-sm" id="fpbtn">切换 录音 / 待机</button>
+</div>
+<p class="legend"><b>深色版差异：</b>① 主色由 #4544A7 提亮为 #8B8AF0（保持靛蓝色相，暗底上对比达标），按钮文字用深墨色而非白色；② 表面阴影简化为单层白环（暗底上多层深度阴影不可见）；③ 语义色全部按暗底重调（ok/warn/rec 各自独立令牌，非反色）；④ 悬浮胶囊反转为浅色，任何桌面壁纸上都可读；⑤ 其余令牌（字号/间距/圆角/动效）与浅色版完全一致，Rust 端一套结构两套令牌即可切换。</p>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+'use strict';
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+let toastTimer=null;
+function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2200)}
+const tabs=$$('#tablist [role=tab]');
+function selectTab(tab){tabs.forEach(t=>{const on=t===tab;t.setAttribute('aria-selected',on);t.tabIndex=on?0:-1;document.getElementById(t.getAttribute('aria-controls')).hidden=!on});tab.focus()}
+tabs.forEach(t=>t.addEventListener('click',()=>selectTab(t)));
+$('#tablist').addEventListener('keydown',e=>{
+  const i=tabs.indexOf(document.activeElement);if(i<0)return;
+  let n=null;
+  if(e.key==='ArrowDown'||e.key==='ArrowRight')n=(i+1)%tabs.length;
+  if(e.key==='ArrowUp'||e.key==='ArrowLeft')n=(i-1+tabs.length)%tabs.length;
+  if(e.key==='Home')n=0;if(e.key==='End')n=tabs.length-1;
+  if(n!==null){e.preventDefault();selectTab(tabs[n])}
+});
+let recording=false;
+$('#recbtn').addEventListener('click',()=>{
+  if(recording)return;recording=true;
+  const b=$('#recbtn');b.textContent='按下任意键…';b.classList.add('btn-danger');$('#rechint').textContent='正在录制，Esc 取消';
+  const h=e=>{e.preventDefault();e.stopPropagation();
+    if(e.key==='Escape'){done();toast('已取消录制');return}
+    const parts=[];if(e.ctrlKey)parts.push('Ctrl');if(e.altKey)parts.push(e.location===2?'右Alt':'Alt');if(e.shiftKey)parts.push('Shift');if(e.metaKey)parts.push('Win');
+    const k=e.key;if(!['Control','Alt','Shift','Meta'].includes(k))parts.push(k===' '?'空格':k.length===1?k.toUpperCase():k);
+    const name=parts.join(' + ')||'未识别';
+    $('#keycap').textContent=name;$('#chip-hotkey').textContent=name+' · 按住';
+    done();toast('热键已设为：'+name)};
+  function done(){recording=false;b.textContent='录制新热键';b.classList.remove('btn-danger');$('#rechint').textContent='点击后按下任意键或组合键，Esc 取消';document.removeEventListener('keydown',h,true)}
+  document.addEventListener('keydown',h,true);
+});
+$$('input[name=engine]').forEach(r=>r.addEventListener('change',()=>{
+  $('#chip-engine').textContent=r.value;toast('引擎切换：'+r.value);
+}));
+$$('input[name=cpu]').forEach((r,i)=>r.addEventListener('change',()=>{
+  $('#chip-device').textContent=['CPU','GPU (CUDA)','自动'][i];
+}));
+$('#levelbtn').addEventListener('click',()=>{
+  const v=Math.floor(20+Math.random()*60);
+  $('#levelbar').style.width=v+'%';$('#levelnum').textContent=v+'%';
+  $('[role=meter]').setAttribute('aria-valuenow',v);toast('输入电平 '+v+'%（模拟）');
+});
+$('#browsebtn').addEventListener('click',()=>toast('打开目录选择器（原型示意）'));
+$('#adoptbtn').addEventListener('click',()=>{
+  $('#learnbanner').remove();
+  const tr=document.createElement('tr');
+  tr.innerHTML='<td>千问</td><td>前文 · qian wen</td><td><span class="src src-learned">自动学习</span></td><td><button class="btn btn-sm delbtn">删除</button></td>';
+  $('#hw-body').prepend(tr);bindDelete(tr.querySelector('.delbtn'));
+  toast('已加入纠错词库：前文 → 千问');
+});
+$('#ignorebtn').addEventListener('click',()=>{$('#learnbanner').remove();toast('已忽略该候选')});
+$$('.editbtn').forEach(b=>b.addEventListener('click',()=>{
+  const item=b.closest('.inner'),tx=item.querySelector('.tx');
+  if(item.querySelector('textarea'))return;
+  const ta=document.createElement('textarea');ta.value=tx.textContent;ta.setAttribute('aria-label','修正识别文本');
+  const save=document.createElement('button');save.className='btn btn-primary btn-sm';save.textContent='保存修正';
+  const cancel=document.createElement('button');cancel.className='btn btn-sm';cancel.textContent='取消';
+  tx.replaceWith(ta);b.replaceWith(save);
+  const ops=item.querySelector('.ops');ops.prepend(cancel);ta.focus();
+  save.addEventListener('click',()=>{
+    const p=document.createElement('p');p.className='tx';p.textContent=ta.value;
+    ta.replaceWith(p);save.replaceWith(b);cancel.remove();
+    toast('已保存，修正差异将进入学习候选');
+  });
+  cancel.addEventListener('click',()=>{
+    const p=document.createElement('p');p.className='tx';p.textContent=tx.textContent;
+    ta.replaceWith(p);save.replaceWith(b);cancel.remove();
+  });
+}));
+$$('.copybtn').forEach(b=>b.addEventListener('click',()=>{
+  const text=b.closest('.inner').querySelector('.tx').textContent;
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(()=>toast('已复制到剪贴板'),()=>toast('复制失败，请手动选择文本'))}
+  else toast('当前环境不支持自动复制');
+}));
+$$('.rebtn').forEach(b=>b.addEventListener('click',()=>toast('已重新输出到当前光标处（模拟）')));
+$('#exportbtn').addEventListener('click',()=>toast('已导出 data\\history.jsonl（模拟）'));
+$('#hsearch').addEventListener('input',e=>{
+  const q=e.target.value.trim();
+  $$('#histlist .hist-item').forEach(it=>{it.style.display=it.textContent.includes(q)?'':'none'});
+});
+function bindDelete(btn){
+  btn.addEventListener('click',()=>{
+    /* 破坏性操作两步确认：首次点击进入确认态，再次点击才删除 */
+    if(btn.dataset.arm==='1'){btn.closest('tr').remove();toast('已删除该词条');return}
+    btn.dataset.arm='1';btn.textContent='确认删除？';btn.classList.add('btn-danger');
+    setTimeout(()=>{if(btn.isConnected){btn.dataset.arm='';btn.textContent='删除';btn.classList.remove('btn-danger')}},3000);
+  });
+}
+$$('.delbtn').forEach(bindDelete);
+$('#hw-add').addEventListener('click',()=>{
+  const w=$('#hw-new').value.trim(),err=$('#hw-err').value.trim();
+  if(!w){toast('请先填写正确词');$('#hw-new').focus();return}
+  const tr=document.createElement('tr');
+  const td1=document.createElement('td');td1.textContent=w;
+  const td2=document.createElement('td');td2.textContent=err||'—';
+  tr.append(td1,td2);
+  tr.insertAdjacentHTML('beforeend','<td><span class="src src-manual">手动</span></td><td><button class="btn btn-sm delbtn">删除</button></td>');
+  $('#hw-body').prepend(tr);bindDelete(tr.querySelector('.delbtn'));
+  $('#hw-new').value='';$('#hw-err').value='';toast('已添加，拼音校验通过（模拟）');
+});
+$('#logbtn').addEventListener('click',()=>toast('打开 data\\logs（模拟）'));
+$('#updbtn').addEventListener('click',()=>toast('当前已是最新版本（模拟）'));
+let recOn=true;
+$('#fpbtn').addEventListener('click',()=>{
+  recOn=!recOn;
+  $('#fpwave').classList.toggle('idle',!recOn);
+  $('#fpst').textContent=recOn?'正在聆听… 松开右Alt结束':'待机 · 按右Alt开始';
+  const c=$('#chip-state');c.textContent=recOn?'● 录音中':'● 就绪';c.className=recOn?'chip chip-rec':'chip chip-ok';
+});
+</script>
+</body>
+</html>

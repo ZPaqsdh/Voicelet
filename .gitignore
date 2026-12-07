@@ -1,0 +1,76 @@
+# 可再生件（删了能一条命令重建）
+node_modules/
+dist/
+build/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+target/
+
+# 运行时数据（跑起来才产生，属于这台机器）
+.env
+.env.*
+*.log
+*.tmp
+*.bak
+.scaffold.lock
+config.json
+data/
+*.WebView2/
+
+# 大体积二进制/第三方研读（不入库；模型与运行时随交付包另行拷贝）
+packaging/vendor/
+models/
+app/models/
+reference/
+*.crate
+*.tar.bz2
+
+# 草稿纸（可整目录删）
+_tmp/
+
+# 测试配置/浏览器 profile/一次性输出（体积大，不入库）
+selftest-out/
+verify/profile*/
+verify/cdp-profile*/
+verify/shot-profile/
+app/backup/
+
+# 运行/构建产物（源码与发布清单不入此列）
+app/*.exe
+app/*.dll
+
+# 打包产物与系统垃圾
+*.tgz
+*.zip
+.DS_Store
+Thumbs.db
+
+# 测试运行产物（2026-12-08 清理后新增）
+verify/*.png
+verify/*.html
+verify/*-results.json
+verify/ru-results.json
+verify/final-results.json
+verify/native-ui/
+verify/preview-lab-*
+verify/cdp-*.js
+verify/build-*.js
+
+# 浏览器/模型缓存
+*.ort
+*.crx
+
+# 本地归档与测试报告（只在项目外留档）
+_archive/
+对抗测试/
+runtime/
+app/prototype-html/
+
+# 运行时二进制白名单：干净 clone 运行/打包必需
+!app/WebView2Loader.dll
+!app/runtime/
+!app/runtime/*.dll
+!app/runtime/*.exe
+

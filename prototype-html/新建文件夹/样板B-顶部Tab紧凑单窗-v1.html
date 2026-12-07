@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MiniVoco 界面样板B · 顶部Tab紧凑单窗</title>
+<link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+<style>
+:root{
+  --theme:#1677FF; --theme-light:#f0f5ff;
+  --bg:#eef1f5; --card:#fff; --t1:#1a1a1a; --t2:#666; --t3:#999;
+  --line:#e8e8e8; --ok:#22a06b; --warn:#e6a23c; --rec:#e5484d;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Microsoft YaHei',sans-serif;background:var(--bg);color:var(--t1);line-height:1.5;padding:24px}
+.page-head{max-width:860px;margin:0 auto 16px}
+.page-head h1{font-size:20px}
+.page-head p{font-size:13px;color:var(--t2);margin-top:4px}
+.window{max-width:860px;margin:0 auto;background:var(--card);border-radius:12px;box-shadow:0 8px 32px rgba(0,0,0,.12);overflow:hidden}
+.titlebar{display:flex;align-items:center;gap:10px;padding:10px 16px;background:#fafbfc;border-bottom:1px solid var(--line)}
+.logo{width:22px;height:22px;border-radius:6px;background:var(--theme);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
+.name{font-weight:600;font-size:14px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block}
+.sttext{font-size:12px;color:var(--t2)}
+.winbtns{display:flex;gap:8px;margin-left:auto}
+.winbtns span{width:12px;height:12px;border-radius:50%;background:#ddd}
+.tabs{display:flex;border-bottom:1px solid var(--line);background:#fff;padding:0 12px}
+.tab{padding:12px 18px;font-size:14px;color:var(--t2);cursor:pointer;border-bottom:2px solid transparent;display:flex;gap:6px;align-items:center}
+.tab .material-icons{font-size:17px}
+.tab.active{color:var(--theme);border-bottom-color:var(--theme);font-weight:600}
+.tab:hover:not(.active){color:var(--t1)}
+.content{padding:20px 24px;min-height:520px}
+.page{display:none}.page.active{display:block}
+.statusline{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.pill{font-size:12px;padding:3px 10px;border-radius:20px;background:#f0f2f5;color:var(--t2)}
+.pill.ok{background:#e7f6ef;color:var(--ok)}
+.pill.gpu{background:var(--theme-light);color:var(--theme)}
+.frow{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #f5f5f5;flex-wrap:wrap}
+.frow:last-child{border-bottom:none}
+.frow label{width:100px;font-size:13px;color:var(--t2);flex-shrink:0}
+.frow .hint{font-size:12px;color:var(--t3)}
+select,input[type=text]{padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:13px;outline:none;background:#fff;min-width:200px}
+select:focus,input:focus{border-color:var(--theme)}
+.keycap{display:inline-block;padding:6px 14px;border:1px solid #d0d4da;border-bottom-width:3px;border-radius:8px;background:#f7f8fa;font-size:13px;font-weight:600;font-family:Consolas,monospace}
+.btn{padding:8px 16px;border:none;border-radius:8px;background:var(--theme);color:#fff;font-size:13px;cursor:pointer}
+.btn:hover{opacity:.85}
+.btn.ghost{background:#fff;color:var(--theme);border:1px solid var(--theme)}
+.btn.recording{background:var(--rec);animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.6}}
+.mini{font-size:12px;padding:4px 10px;border-radius:6px;border:1px solid var(--line);background:#fff;color:var(--t2);cursor:pointer}
+.mini:hover{border-color:var(--theme);color:var(--theme)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg div{padding:7px 14px;font-size:13px;cursor:pointer;color:var(--t2);background:#fff}
+.seg div.on{background:var(--theme);color:#fff}
+.switch{width:40px;height:22px;border-radius:20px;background:#ccc;position:relative;cursor:pointer;flex-shrink:0}
+.switch.on{background:var(--ok)}
+.switch::after{content:'';position:absolute;width:18px;height:18px;border-radius:50%;background:#fff;top:2px;left:2px;transition:left .2s}
+.switch.on::after{left:20px}
+.engrow{display:flex;gap:10px;flex-wrap:wrap}
+.eng{border:2px solid var(--line);border-radius:10px;padding:10px 14px;cursor:pointer;font-size:13px;min-width:170px}
+.eng.on{border-color:var(--theme);background:var(--theme-light)}
+.eng .nm{font-weight:600}
+.eng .ds{font-size:11px;color:var(--t3);margin-top:2px}
+.hist-item{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px}
+.hist-item .tm{font-size:11px;color:var(--t3)}
+.hist-item .tx{font-size:14px;margin-top:6px}
+.hist-item .ops{margin-top:8px;display:flex;gap:8px}
+.learn-banner{background:#fff8e6;border:1px solid #f5deb3;border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:12px;display:flex;align-items:center;gap:10px}
+.learn-banner b{color:#b8860b}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;color:var(--t3);font-weight:500;padding:8px 10px;border-bottom:1px solid var(--line);font-size:12px}
+td{padding:10px;border-bottom:1px solid #f5f5f5}
+.src{font-size:11px;padding:2px 8px;border-radius:10px}
+.src.manual{background:#f0f2f5;color:var(--t2)}
+.src.learned{background:#e7f6ef;color:var(--ok)}
+.footbar{display:flex;align-items:center;gap:10px;padding:10px 16px;background:#fafbfc;border-top:1px solid var(--line);font-size:12px;color:var(--t3)}
+.floatdemo{max-width:860px;margin:20px auto 0;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.floatdemo .cap{font-size:13px;color:var(--t2)}
+.floatpill{display:inline-flex;align-items:center;gap:10px;background:rgba(26,26,26,.88);color:#fff;padding:10px 18px;border-radius:30px;box-shadow:0 4px 16px rgba(0,0,0,.25)}
+.wave{display:flex;gap:3px;align-items:center;height:20px}
+.wave i{width:3px;background:#ff6b6b;border-radius:2px;animation:wv .8s infinite ease-in-out}
+.wave i:nth-child(1){height:8px}.wave i:nth-child(2){height:16px;animation-delay:.1s}.wave i:nth-child(3){height:10px;animation-delay:.2s}.wave i:nth-child(4){height:18px;animation-delay:.3s}.wave i:nth-child(5){height:8px;animation-delay:.4s}
+@keyframes wv{50%{transform:scaleY(.4)}}
+.floatpill .st{font-size:13px}
+.floatpill.idle .wave i{background:#888;animation:none;height:4px}
+.legend{max-width:860px;margin:16px auto 0;font-size:12px;color:var(--t3);background:#fff;border-radius:10px;padding:12px 16px}
+.legend b{color:var(--t2)}
+.toast{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);padding:12px 24px;background:rgba(0,0,0,.75);color:#fff;border-radius:8px;font-size:14px;z-index:9999;opacity:0;transition:opacity .3s;pointer-events:none}
+.toast.show{opacity:1}
+.material-icons{font-size:17px;vertical-align:middle}
+</style>
+</head>
+<body>
+<div class="page-head">
+  <h1>样板B · 顶部Tab紧凑单窗</h1>
+  <p>无侧栏，顶部四个Tab（设置 / 历史 / 热词 / 关于），底部常驻状态条。窗口更小（约860×640），信息密度高，适合"设置完就丢一边"的工具型软件。</p>
+</div>
+
+<div class="window">
+  <div class="titlebar">
+    <div class="logo">M</div><span class="name">MiniVoco</span>
+    <span class="dot"></span><span class="sttext">就绪 · 按住右Alt说话</span>
+    <div class="winbtns"><span></span><span></span><span></span></div>
+  </div>
+  <div class="tabs">
+    <div class="tab active" onclick="tab(this,'t-set')"><span class="material-icons">tune</span>设置</div>
+    <div class="tab" onclick="tab(this,'t-hist')"><span class="material-icons">history</span>历史</div>
+    <div class="tab" onclick="tab(this,'t-hot')"><span class="material-icons">spellcheck</span>热词</div>
+    <div class="tab" onclick="tab(this,'t-about')"><span class="material-icons">info</span>关于</div>
+  </div>
+  <div class="content">
+
+    <div class="page active" id="t-set">
+      <div class="frow"><label>触发热键</label><span class="keycap" id="keycap">右Alt</span><button class="btn ghost" id="recbtn" onclick="startRec()">录制新热键</button><span class="hint">任意单键 / 组合键，全局生效</span></div>
+      <div class="frow"><label>触发模式</label><div class="seg"><div class="on" onclick="seg(this)">按住说话</div><div onclick="seg(this)">按一次开/再按关</div></div></div>
+      <div class="frow"><label>输入设备</label><select style="flex:1"><option>CABLE Output (VB-Audio Virtual Cable) — SayAll 链路</option><option>USB Audio Device（物理麦克风）</option><option>Realtek High Definition Audio</option></select><button class="mini" onclick="showToast('正在监听输入电平…')">测试</button></div>
+      <div class="frow"><label>识别引擎</label>
+        <div class="engrow">
+          <div class="eng on" onclick="eng(this)"><div class="nm">SenseVoice-Small ✓</div><div class="ds">240MB · CPU极速 · 自带标点</div></div>
+          <div class="eng" onclick="eng(this)"><div class="nm">Qwen3-ASR-1.7B</div><div class="ds">1.2GB · 上下文热词 · 建议GPU</div></div>
+          <div class="eng" onclick="eng(this)"><div class="nm">FireRedASR-AED-L</div><div class="ds">1.1GB · 中文最强 · 建议GPU</div></div>
+        </div></div>
+      <div class="frow"><label>计算设备</label><div class="seg"><div class="on" onclick="seg(this)">CPU</div><div onclick="seg(this)">GPU (CUDA)</div><div onclick="seg(this)">自动</div></div><span class="hint">GPU异常自动降级CPU</span></div>
+      <div class="frow"><label>模型目录</label><input type="text" value="models\（相对软件目录）" style="flex:1"><button class="mini" onclick="showToast('打开目录选择器')">浏览</button></div>
+      <div class="frow"><label>输出方式</label><div class="seg"><div class="on" onclick="seg(this)">模拟打字</div><div onclick="seg(this)">剪贴板粘贴</div></div><span class="hint">直输失败自动回退粘贴</span><div class="switch on" onclick="this.classList.toggle('on')"></div></div>
+      <div class="frow"><label>自动标点</label><div class="switch on" onclick="this.classList.toggle('on')"></div><span class="hint">保留识别结果中的标点</span></div>
+    </div>
+
+    <div class="page" id="t-hist">
+      <div class="learn-banner"><span class="material-icons" style="color:#b8860b">school</span><span>学习候选：<b>“前文” → “千问”</b>（拼音一致，出现2次）</span><button class="btn" style="margin-left:auto" onclick="showToast('已加入纠错词库')">采纳</button><button class="mini" onclick="showToast('已忽略')">忽略</button></div>
+      <div class="frow" style="border:none;padding-top:0"><input type="text" placeholder="搜索历史…" style="flex:1"><button class="mini" onclick="showToast('已导出')">导出</button></div>
+      <div class="hist-item"><div class="tm">今天 16:31 · 2.4秒 · 耗时110ms</div><div class="tx">帮我把这段代码重构一下，注意保留原来的接口。</div><div class="ops"><button class="mini" onclick="showToast('编辑后保存即产生学习候选')">修正</button><button class="mini" onclick="showToast('已复制')">复制</button><button class="mini" onclick="showToast('已重新上屏')">重新上屏</button></div></div>
+      <div class="hist-item"><div class="tm">今天 16:30 · 1.8秒 · 耗时96ms</div><div class="tx">打开前文工作助理，查一下最近的崩溃日志。</div><div class="ops"><button class="mini" onclick="showToast('进入修正模式')">修正</button><button class="mini" onclick="showToast('已复制')">复制</button><button class="mini" onclick="showToast('已重新上屏')">重新上屏</button></div></div>
+      <div class="hist-item"><div class="tm">今天 11:52 · 3.1秒 · 耗时137ms</div><div class="tx">明天上午十点提醒我开项目评审会。</div><div class="ops"><button class="mini" onclick="showToast('进入修正模式')">修正</button><button class="mini" onclick="showToast('已复制')">复制</button><button class="mini" onclick="showToast('已重新上屏')">重新上屏</button></div></div>
+    </div>
+
+    <div class="page" id="t-hot">
+      <div class="frow" style="border:none;padding-top:0"><input type="text" placeholder="正确词，如：千问工作助理" style="flex:1"><input type="text" placeholder="易错写法（可选）" style="flex:1"><button class="btn" onclick="showToast('已添加，拼音校验通过')">添加</button></div>
+      <table>
+        <tr><th>正确词</th><th>易错写法 / 拼音</th><th>来源</th><th>操作</th></tr>
+        <tr><td>千问工作助理</td><td>前文工作助理</td><td><span class="src learned">自动学习</span></td><td><button class="mini" onclick="showToast('已删除')">删除</button></td></tr>
+        <tr><td>SayAll</td><td>塞奥</td><td><span class="src manual">手动</span></td><td><button class="mini" onclick="showToast('已删除')">删除</button></td></tr>
+        <tr><td>Klipper</td><td>clipper</td><td><span class="src manual">导入</span></td><td><button class="mini" onclick="showToast('已删除')">删除</button></td></tr>
+      </table>
+      <div class="frow"><label>拼音纠错</label><div class="switch on" onclick="this.classList.toggle('on')"></div><span class="hint">同音/近音自动纠正</span></div>
+      <div class="frow"><label>学习闭环</label><div class="switch on" onclick="this.classList.toggle('on')"></div><span class="hint">从历史修正自动提取候选</span></div>
+      <div class="frow"><label>LLM 润色</label><div class="switch" onclick="this.classList.toggle('on')"></div><span class="hint">可选，默认关</span></div>
+    </div>
+
+    <div class="page" id="t-about">
+      <div class="frow"><label>版本</label><span>v0.1.0 · Rust 原生 · 便携版</span></div>
+      <div class="frow"><label>程序目录</label><span>F:\MiniVoco</span></div>
+      <div class="frow"><label>内存占用</label><span>310MB（引擎已加载）</span></div>
+      <div class="frow"><label>日志</label><button class="mini" onclick="showToast('打开 data\\logs')">打开日志目录</button><button class="mini" onclick="showToast('检查更新…')">检查更新</button></div>
+    </div>
+
+  </div>
+  <div class="footbar">
+    <span class="pill ok">● 就绪</span><span class="pill">SenseVoice-Small</span><span class="pill gpu">CPU</span><span class="pill">CABLE Output</span>
+    <span style="margin-left:auto">今日识别 23 句 · 平均 108ms</span>
+  </div>
+</div>
+
+<div class="floatdemo">
+  <span class="cap">录音悬浮指示（独立小窗）：</span>
+  <div class="floatpill" id="fp"><div class="wave"><i></i><i></i><i></i><i></i><i></i></div><span class="st" id="fpst">正在聆听… 松开右Alt结束</span></div>
+  <button class="mini" onclick="toggleFloat()">切换状态</button>
+</div>
+<div class="legend"><b>布局要点：</b>① 顶部Tab替代侧栏，窗口更窄更省屏幕；② 设置页是"标签-控件"平铺行，一屏看全，无卡片嵌套；③ 底部状态条常驻（引擎/算力/设备+今日统计）；④ 历史/热词/关于与样板A功能一致，仅布局密度不同。</div>
+
+<div class="toast" id="toast"></div>
+<script>
+function showToast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),1800)}
+function tab(el,id){document.querySelectorAll('.tab').forEach(n=>n.classList.remove('active'));el.classList.add('active');document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));document.getElementById(id).classList.add('active')}
+function seg(el){[...el.parentNode.children].forEach(c=>c.classList.remove('on'));el.classList.add('on')}
+function eng(el){document.querySelectorAll('.eng').forEach(e=>{e.classList.remove('on');e.querySelector('.nm').textContent=e.querySelector('.nm').textContent.replace(' ✓','')});el.classList.add('on');el.querySelector('.nm').textContent+=' ✓';showToast('引擎切换：'+el.querySelector('.nm').textContent)}
+let recording=false;
+function startRec(){const b=document.getElementById('recbtn');if(recording)return;recording=true;b.classList.add('recording');b.textContent='按下任意键…';
+  const h=e=>{e.preventDefault();if(e.key==='Escape'){cleanup();showToast('已取消');return}
+    const parts=[];if(e.ctrlKey)parts.push('Ctrl');if(e.altKey)parts.push(e.location===2?'右Alt':'Alt');if(e.shiftKey)parts.push('Shift');if(e.metaKey)parts.push('Win');
+    const k=e.key;if(!['Control','Alt','Shift','Meta'].includes(k))parts.push(k===' '?'空格':k.length===1?k.toUpperCase():k);
+    document.getElementById('keycap').textContent=parts.join(' + ')||'…';cleanup();showToast('热键已设为：'+parts.join(' + '));document.removeEventListener('keydown',h,true)};
+  function cleanup(){recording=false;b.classList.remove('recording');b.textContent='录制新热键'}
+  document.addEventListener('keydown',h,true)}
+function toggleFloat(){const f=document.getElementById('fp');f.classList.toggle('idle');document.getElementById('fpst').textContent=f.classList.contains('idle')?'待机 · 按右Alt开始':'正在聆听… 松开右Alt结束'}
+</script>
+</body>
+</html>

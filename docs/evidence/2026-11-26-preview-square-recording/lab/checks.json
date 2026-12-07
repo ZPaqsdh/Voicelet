@@ -1,0 +1,272 @@
+{
+  "generatedAt": "2026-11-26T08:21:21.053Z",
+  "url": "file:///F:/MiniVoco/prototype-html/preview-stream-lab.html",
+  "previewSha": "ca319554d815270f1e4f0359deb02833a689a984dfa75bd9264aeb010aabec69",
+  "viewport": "1440x900",
+  "pass": 52,
+  "fail": 0,
+  "checks": [
+    {
+      "name": "页面加载",
+      "pass": true,
+      "detail": "MiniVoco · 流式预览框原型 Lab"
+    },
+    {
+      "name": "原型 API 可用",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "内嵌卡片 SHA 已显示",
+      "pass": true,
+      "detail": "ca319554d815270f1e4f0359deb02833a689a984dfa75bd9264aeb010aabec69"
+    },
+    {
+      "name": "卡片宽度 520 / 内容 504",
+      "pass": true,
+      "detail": "520/504"
+    },
+    {
+      "name": "页面无横向溢出（1440）",
+      "pass": true,
+      "detail": "1440/1440"
+    },
+    {
+      "name": "任务栏上方定位",
+      "pass": true,
+      "detail": "{\"left\":220,\"top\":454,\"width\":520,\"height\":90}"
+    },
+    {
+      "name": "Armed 呼吸点",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "实时出字 · spans > 0",
+      "pass": true,
+      "detail": "16 字 / 6 spans"
+    },
+    {
+      "name": "录制标为红色方块、无波形",
+      "pass": true,
+      "detail": "{\"w\":11,\"h\":11,\"r\":\"3px\",\"anim\":\"recpulse\",\"bars\":0}"
+    },
+    {
+      "name": "2px 光标存在",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "最终文本一致",
+      "pass": true,
+      "detail": "你好，世界，今天天气不错，我们出去玩吧。"
+    },
+    {
+      "name": "模型差异淡提示",
+      "pass": true,
+      "detail": "4 淡"
+    },
+    {
+      "name": "定稿元信息",
+      "pass": true,
+      "detail": "已定稿 · 正在发送…"
+    },
+    {
+      "name": "实装 collapse：动画开始即落字",
+      "pass": true,
+      "detail": "55ms 时文档已包含定稿"
+    },
+    {
+      "name": "sending 类已挂上",
+      "pass": true,
+      "detail": "card sending send-collapse"
+    },
+    {
+      "name": "done 文案为粘贴结果",
+      "pass": true,
+      "detail": "已粘贴 20 字"
+    },
+    {
+      "name": "collapse 动画类",
+      "pass": true,
+      "detail": "card sending send-collapse"
+    },
+    {
+      "name": "collapse 45ms 已落字（实装时机）",
+      "pass": true,
+      "detail": "发送中…"
+    },
+    {
+      "name": "float 动画类",
+      "pass": true,
+      "detail": "card sending send-float"
+    },
+    {
+      "name": "float 45ms 已落字（实装时机）",
+      "pass": true,
+      "detail": "发送中…"
+    },
+    {
+      "name": "delayed 动画类",
+      "pass": true,
+      "detail": "card sending send-delayed"
+    },
+    {
+      "name": "delayed 45ms 尚未落字",
+      "pass": true,
+      "detail": "延迟发送…"
+    },
+    {
+      "name": "delayed 结束后落字",
+      "pass": true,
+      "detail": "已粘贴 20 字"
+    },
+    {
+      "name": "caret 中部有锚点",
+      "pass": true,
+      "detail": "{\"left\":169,\"top\":134.375,\"right\":169,\"bottom\":150.375,\"width\":1,\"height\":16}"
+    },
+    {
+      "name": "caret 中部走上方分支",
+      "pass": true,
+      "detail": "caret-up"
+    },
+    {
+      "name": "caret 卡片贴边 clamp",
+      "pass": true,
+      "detail": "4px"
+    },
+    {
+      "name": "caret 顶部翻到下方",
+      "pass": true,
+      "detail": "caret-down · y=101"
+    },
+    {
+      "name": "无 caret 回退底部",
+      "pass": true,
+      "detail": "fallback-bottom"
+    },
+    {
+      "name": "长文本固定高度不增长",
+      "pass": true,
+      "detail": "{\"width\":504,\"height\":74} / 90"
+    },
+    {
+      "name": "长文本固定高度被裁切",
+      "pass": true,
+      "detail": "223 > 46"
+    },
+    {
+      "name": "内容自适应高度增长",
+      "pass": true,
+      "detail": "{\"width\":504,\"height\":171} / 187"
+    },
+    {
+      "name": "自适应仍贴任务栏上方",
+      "pass": true,
+      "detail": "357+187"
+    },
+    {
+      "name": "中途纠错高亮出现",
+      "pass": true,
+      "detail": "1 个高亮块"
+    },
+    {
+      "name": "中途已改为病娇",
+      "pass": true,
+      "detail": "这个病娇角色的太放时间很固定"
+    },
+    {
+      "name": "热词强高亮",
+      "pass": true,
+      "detail": "2 强"
+    },
+    {
+      "name": "已校正计数",
+      "pass": true,
+      "detail": "已校正 1 处 · 正在发送…"
+    },
+    {
+      "name": "精确高亮只覆盖“病娇”",
+      "pass": true,
+      "detail": "病娇"
+    },
+    {
+      "name": "delayed 210ms 不落字",
+      "pass": true,
+      "detail": "延迟发送…"
+    },
+    {
+      "name": "delayed 530ms 已落字",
+      "pass": true,
+      "detail": "已粘贴 20 字"
+    },
+    {
+      "name": "结束落字 110ms 尚未落字",
+      "pass": true,
+      "detail": "发送中…"
+    },
+    {
+      "name": "结束落字 400ms 已落字",
+      "pass": true,
+      "detail": "已粘贴 20 字"
+    },
+    {
+      "name": "前台切换 → 仅复制",
+      "pass": true,
+      "detail": "已复制 · 前台已切换"
+    },
+    {
+      "name": "前台切换 → 文档不变",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "深色卡片生效",
+      "pass": true,
+      "detail": "rgb(24, 24, 27)|rgb(244, 244, 245)"
+    },
+    {
+      "name": "reduced-motion 关闭卡片动画",
+      "pass": true,
+      "detail": "none"
+    },
+    {
+      "name": "reduced-motion 仍完成粘贴",
+      "pass": true,
+      "detail": "已粘贴 20 字"
+    },
+    {
+      "name": "页内 reduced-motion 模拟",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "错误卡文案",
+      "pass": true,
+      "detail": "流式识别引擎不可用 · 请检查预览模型"
+    },
+    {
+      "name": "隐藏后卡片不可见",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "1280 无页面横向溢出",
+      "pass": true,
+      "detail": "1280/1280"
+    },
+    {
+      "name": "1280 inspector 控件可见",
+      "pass": true,
+      "detail": ""
+    },
+    {
+      "name": "控制台零错误",
+      "pass": true,
+      "detail": "no errors"
+    }
+  ],
+  "errors": [],
+  "screenshots": 47
+}

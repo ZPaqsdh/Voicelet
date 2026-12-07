@@ -1,0 +1,20 @@
+[package]
+name = "voicelet-installer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Voicelet native installer (online/full)"
+
+[[bin]]
+name = "voicelet-setup"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+serde_json = "1"
+voicelet-shared = { path = "../voicelet-shared" }
+voicelet-install-core = { path = "../voicelet-install-core" }
+voicelet-ui = { path = "../voicelet-ui" }
+
+[build-dependencies]
+embed-resource = "3"

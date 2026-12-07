@@ -1,0 +1,27 @@
+1 ICON "assets/icon/voicelet.ico"
+
+1 VERSIONINFO
+FILEVERSION 0,2,0,0
+PRODUCTVERSION 0,2,0,0
+FILEOS 0x40004L
+FILETYPE 0x1L
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Voicelet"
+      VALUE "FileDescription", "Voicelet - local offline voice typing for Windows"
+      VALUE "FileVersion", "0.2.0"
+      VALUE "InternalName", "voicelet"
+      VALUE "LegalCopyright", "(c) 2026 Voicelet contributors"
+      VALUE "OriginalFilename", "voicelet.exe"
+      VALUE "ProductName", "Voicelet"
+      VALUE "ProductVersion", "0.2.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0409, 1200
+  END
+END

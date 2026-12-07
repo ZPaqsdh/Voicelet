@@ -1,0 +1,517 @@
+{
+  "generatedAt": "2026-11-26T17:44:27.706Z",
+  "page": "file:///F:/MiniVoco/prototype-html/onboarding-v1.html",
+  "toleranceInk": 0.75,
+  "toleranceBlock": 2,
+  "pageResults": [
+    {
+      "label": "welcome",
+      "pairs": [
+        {
+          "name": "header logo / Voicelet",
+          "kind": "ink",
+          "iconY": 79.5,
+          "textInkY": 79.875,
+          "delta": -0.375,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "privacy 1",
+          "kind": "ink",
+          "iconY": 281.625,
+          "textInkY": 281.125,
+          "delta": 0.5,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "privacy 2",
+          "kind": "ink",
+          "iconY": 281.625,
+          "textInkY": 281.125,
+          "delta": 0.5,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "privacy 3",
+          "kind": "ink",
+          "iconY": 281.625,
+          "textInkY": 281.625,
+          "delta": 0,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "env 1",
+          "kind": "ink",
+          "iconY": 407.328125,
+          "textInkY": 407.203125,
+          "delta": 0.125,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "env 2",
+          "kind": "ink",
+          "iconY": 439.578125,
+          "textInkY": 439.453125,
+          "delta": 0.125,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "env 3",
+          "kind": "ink",
+          "iconY": 471.828125,
+          "textInkY": 471.703125,
+          "delta": 0.125,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "env 4",
+          "kind": "ink",
+          "iconY": 504.078125,
+          "textInkY": 503.953125,
+          "delta": 0.125,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "callout alert / first line",
+          "kind": "ink",
+          "iconY": 607.703125,
+          "textInkY": 607.703125,
+          "delta": 0,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "flow 1",
+          "kind": "ink",
+          "iconY": 233.25,
+          "textInkY": 233.65625,
+          "delta": -0.40625,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "flow 2",
+          "kind": "ink",
+          "iconY": 291.25,
+          "textInkY": 291.15625,
+          "delta": 0.09375,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "flow 3",
+          "kind": "ink",
+          "iconY": 349.25,
+          "textInkY": 348.65625,
+          "delta": 0.59375,
+          "tol": 0.75,
+          "ok": true
+        }
+      ],
+      "extra": {
+        "step": "welcome"
+      }
+    },
+    {
+      "label": "mic-ready",
+      "pairs": [
+        {
+          "name": "header logo / Voicelet",
+          "kind": "ink",
+          "iconY": 79.5,
+          "textInkY": 79.875,
+          "delta": -0.375,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "checkline ctxCheck1",
+          "kind": "ink",
+          "iconY": 392.84375,
+          "textInkY": 392.25,
+          "delta": 0.59375,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "checkline ctxCheck2",
+          "kind": "ink",
+          "iconY": 419.03125,
+          "textInkY": 418.9375,
+          "delta": 0.09375,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "done step check / label",
+          "kind": "ink",
+          "iconY": 137.5,
+          "textInkY": 137.5,
+          "delta": 0,
+          "tol": 0.75,
+          "ok": true
+        }
+      ],
+      "extra": {
+        "step": "mic"
+      }
+    },
+    {
+      "label": "model-idle",
+      "pairs": [
+        {
+          "name": "header logo / Voicelet",
+          "kind": "ink",
+          "iconY": 79.5,
+          "textInkY": 79.875,
+          "delta": -0.375,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "checkline ctxModelCheck",
+          "kind": "ink",
+          "iconY": 386.78125,
+          "textInkY": 386.6875,
+          "delta": 0.09375,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "model tile / text block",
+          "kind": "block",
+          "iconY": 607.125,
+          "blockY": 607.84375,
+          "delta": -0.71875,
+          "tol": 2,
+          "ok": true
+        },
+        {
+          "name": "folder button",
+          "kind": "ink",
+          "iconY": 440.125,
+          "textInkY": 440.125,
+          "delta": 0,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "download button",
+          "kind": "ink",
+          "iconY": 736.3125,
+          "textInkY": 736.8125,
+          "delta": -0.5,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "done step check / label",
+          "kind": "ink",
+          "iconY": 137.5,
+          "textInkY": 137.5,
+          "delta": 0,
+          "tol": 0.75,
+          "ok": true
+        }
+      ],
+      "extra": {
+        "step": "model"
+      }
+    },
+    {
+      "label": "model-local",
+      "pairs": [
+        {
+          "name": "header logo / Voicelet",
+          "kind": "ink",
+          "iconY": 79.5,
+          "textInkY": 79.875,
+          "delta": -0.375,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "checkline ctxModelCheck",
+          "kind": "ink",
+          "iconY": 386.78125,
+          "textInkY": 386.6875,
+          "delta": 0.09375,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "local tile / text block",
+          "kind": "block",
+          "iconY": 394.03125,
+          "blockY": 394.0390625,
+          "delta": -0.0078125,
+          "tol": 2,
+          "ok": true
+        },
+        {
+          "name": "folder button",
+          "kind": "ink",
+          "iconY": 450.140625,
+          "textInkY": 450.140625,
+          "delta": 0,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "done step check / label",
+          "kind": "ink",
+          "iconY": 137.5,
+          "textInkY": 137.5,
+          "delta": 0,
+          "tol": 0.75,
+          "ok": true
+        }
+      ],
+      "extra": {
+        "step": "model-local"
+      }
+    },
+    {
+      "label": "model-download",
+      "pairs": [
+        {
+          "name": "header logo / Voicelet",
+          "kind": "ink",
+          "iconY": 79.5,
+          "textInkY": 79.875,
+          "delta": -0.375,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "checkline ctxModelCheck",
+          "kind": "ink",
+          "iconY": 386.78125,
+          "textInkY": 386.6875,
+          "delta": 0.09375,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "model tile / text block",
+          "kind": "block",
+          "iconY": 607.125,
+          "blockY": 607.84375,
+          "delta": -0.71875,
+          "tol": 2,
+          "ok": true
+        },
+        {
+          "name": "folder button",
+          "kind": "ink",
+          "iconY": 440.125,
+          "textInkY": 440.125,
+          "delta": 0,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "download button",
+          "kind": "ink",
+          "iconY": 736.3125,
+          "textInkY": 736.8125,
+          "delta": -0.5,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "done step check / label",
+          "kind": "ink",
+          "iconY": 137.5,
+          "textInkY": 137.5,
+          "delta": 0,
+          "tol": 0.75,
+          "ok": true
+        }
+      ],
+      "extra": {
+        "step": "model-download"
+      }
+    },
+    {
+      "label": "test-idle",
+      "pairs": [
+        {
+          "name": "header logo / Voicelet",
+          "kind": "ink",
+          "iconY": 79.5,
+          "textInkY": 79.875,
+          "delta": -0.375,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "checkline ctxTest1",
+          "kind": "ink",
+          "iconY": 226.34375,
+          "textInkY": 225.75,
+          "delta": 0.59375,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "checkline ctxTest2",
+          "kind": "ink",
+          "iconY": 252.53125,
+          "textInkY": 251.9375,
+          "delta": 0.59375,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "checkline ctxTest3",
+          "kind": "ink",
+          "iconY": 278.71875,
+          "textInkY": 278.625,
+          "delta": 0.09375,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "test button",
+          "kind": "ink",
+          "iconY": 498.15625,
+          "textInkY": 498.15625,
+          "delta": 0,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "test status dot / text",
+          "kind": "ink",
+          "iconY": 541.15625,
+          "textInkY": 540.5625,
+          "delta": 0.59375,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "done step check / label",
+          "kind": "ink",
+          "iconY": 137.5,
+          "textInkY": 137.5,
+          "delta": 0,
+          "tol": 0.75,
+          "ok": true
+        }
+      ],
+      "extra": {
+        "step": "test"
+      }
+    },
+    {
+      "label": "test-success",
+      "pairs": [
+        {
+          "name": "header logo / Voicelet",
+          "kind": "ink",
+          "iconY": 79.5,
+          "textInkY": 79.875,
+          "delta": -0.375,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "checkline ctxTest1",
+          "kind": "ink",
+          "iconY": 226.34375,
+          "textInkY": 225.75,
+          "delta": 0.59375,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "checkline ctxTest2",
+          "kind": "ink",
+          "iconY": 252.53125,
+          "textInkY": 251.9375,
+          "delta": 0.59375,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "checkline ctxTest3",
+          "kind": "ink",
+          "iconY": 278.71875,
+          "textInkY": 278.625,
+          "delta": 0.09375,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "test button",
+          "kind": "ink",
+          "iconY": 498.15625,
+          "textInkY": 498.15625,
+          "delta": 0,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "test status dot / text",
+          "kind": "ink",
+          "iconY": 541.15625,
+          "textInkY": 540.5625,
+          "delta": 0.59375,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "done step check / label",
+          "kind": "ink",
+          "iconY": 137.5,
+          "textInkY": 137.5,
+          "delta": 0,
+          "tol": 0.75,
+          "ok": true
+        }
+      ],
+      "extra": {
+        "step": "test-success"
+      }
+    },
+    {
+      "label": "done",
+      "pairs": [
+        {
+          "name": "header logo / Voicelet",
+          "kind": "ink",
+          "iconY": 79.5,
+          "textInkY": 79.875,
+          "delta": -0.375,
+          "tol": 0.75,
+          "ok": true
+        },
+        {
+          "name": "done tip marker / text block",
+          "kind": "block",
+          "iconY": 384.734375,
+          "blockY": 383.828125,
+          "delta": 0.90625,
+          "tol": 2,
+          "ok": true
+        }
+      ],
+      "extra": {
+        "step": "done"
+      }
+    }
+  ],
+  "total": 49,
+  "failed": 0,
+  "failures": [],
+  "consoleErrors": 0
+}

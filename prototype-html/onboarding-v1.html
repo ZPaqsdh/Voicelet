@@ -1,0 +1,1332 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Voicelet · 首启引导样板</title>
+<style>
+:root{
+  --bg:#f6f6f7; --canvas:#ececef; --card:#ffffff; --side:#f8f8fa; --panel-2:#fbfbfc;
+  --fg:#09090b; --muted:#5b5b66; --faint:#8a8a94;
+  --border:#e4e4e7; --border-strong:#d4d4d8; --primary:#18181b; --primary-fg:#fafafa;
+  --ok:#15803d; --ok-bg:#f0fdf4; --ok-border:#bbf7d0;
+  --warn:#b45309; --warn-bg:#fffbeb; --warn-border:#fde68a;
+  --rec:#b91c1c; --rec-bg:#fef2f2; --rec-border:#fecaca;
+  --blue:#1d4ed8; --blue-bg:#eff6ff; --blue-border:#bfdbfe;
+  --shadow-sm:0 1px 2px rgb(0 0 0 / .04);
+  --shadow:0 12px 30px -20px rgb(0 0 0 / .28),0 1px 2px rgb(0 0 0 / .04);
+  --shadow-pop:0 24px 70px -28px rgb(0 0 0 / .32),0 1px 2px rgb(0 0 0 / .05);
+  --radius:14px; --radius-sm:10px;
+  --icon-16:16px; --icon-14:14px; --icon-13:13px; --icon-20:20px; --icon-nudge:1px;
+  --ease:cubic-bezier(.22,.8,.32,1);
+  --mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,"Microsoft YaHei",sans-serif;
+}
+html[data-theme="dark"]{
+  --bg:#0b0b0d; --canvas:#070708; --card:#141417; --side:#0f0f12; --panel-2:#101013;
+  --fg:#fafafa; --muted:#b4b4bd; --faint:#8f8f9a;
+  --border:#26262b; --border-strong:#3f3f46; --primary:#fafafa; --primary-fg:#18181b;
+  --ok:#4ade80; --ok-bg:#0f2417; --ok-border:#14532d;
+  --warn:#fbbf24; --warn-bg:#2a1c05; --warn-border:#78350f;
+  --rec:#f87171; --rec-bg:#2a0f10; --rec-border:#7f1d1d;
+  --blue:#93c5fd; --blue-bg:#0b1b33; --blue-border:#1e3a5f;
+  --shadow-sm:0 1px 2px rgb(0 0 0 / .3);
+  --shadow:0 12px 32px -20px rgb(0 0 0 / .7),0 1px 2px rgb(0 0 0 / .3);
+  --shadow-pop:0 28px 80px -30px rgb(0 0 0 / .85),0 1px 2px rgb(0 0 0 / .35);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+html,body{min-height:100%}
+body{
+  font-family:var(--sans);background:radial-gradient(1200px 600px at 50% -10%,rgb(255 255 255 / .65),transparent 60%),var(--canvas);
+  color:var(--fg);font-size:14px;line-height:1.5;padding:20px;display:flex;justify-content:center;align-items:flex-start;
+  -webkit-font-smoothing:antialiased;
+}
+html[data-theme="dark"] body{background:radial-gradient(1200px 600px at 50% -10%,rgb(255 255 255 / .035),transparent 60%),var(--canvas)}
+button,select,textarea{font-family:inherit}
+button{cursor:pointer}
+button:disabled{cursor:not-allowed}
+a{color:inherit}
+::selection{background:var(--primary);color:var(--primary-fg)}
+.ic{width:var(--icon-16);height:var(--icon-16);fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.icon-text{display:inline-flex;align-items:center;gap:var(--gap-2,6px)}
+
+.frame{
+  width:min(1180px,100%);height:min(820px,calc(100vh - 40px));min-height:700px;
+  background:var(--bg);border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow-pop);
+  display:flex;flex-direction:column;overflow:hidden;position:relative;
+}
+.demo-strip{
+  min-height:30px;display:flex;align-items:center;gap:10px;padding:5px 16px;
+  background:var(--warn-bg);border-bottom:1px solid var(--warn-border);color:var(--warn);font-size:11px;line-height:1.4;
+}
+.demo-strip b{font-weight:650}
+.demo-strip .spacer{flex:1}
+.demo-strip .linkbtn{color:var(--warn);font-size:11px}
+.titlebar{
+  height:50px;display:flex;align-items:center;gap:10px;padding:0 16px;background:var(--card);
+  border-bottom:1px solid var(--border);flex-shrink:0;
+}
+.brand{display:flex;align-items:center;gap:9px;min-width:0}
+.logo{width:28px;height:28px;border-radius:8px;background:var(--primary);color:var(--primary-fg);display:grid;place-items:center;flex:0 0 28px;position:relative;top:2px}
+.logo svg{width:18px;height:18px;display:block}
+.brand .nm{font-weight:650;font-size:13.5px;letter-spacing:-.01em}
+.brand .sep{width:1px;height:16px;background:var(--border);margin:0 2px}
+.brand .sub{font-size:12px;color:var(--muted)}
+.titlebar .right{margin-left:auto;display:flex;align-items:center;gap:7px}
+.chip{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;padding:4px 8px;border-radius:999px;border:1px solid var(--border);color:var(--muted);background:var(--panel-2);white-space:nowrap}
+.chip.warn{color:var(--warn);background:var(--warn-bg);border-color:var(--warn-border)}
+.theme-toggle{width:44px;height:44px;border:0;background:transparent;border-radius:10px;color:var(--muted);display:grid;place-items:center;position:relative;transition:color .15s}
+.theme-toggle::before{content:'';position:absolute;width:30px;height:30px;border:1px solid var(--border);background:var(--card);border-radius:8px;transition:background .15s,border-color .15s}
+.theme-toggle:hover{color:var(--fg)}
+.theme-toggle:hover::before{background:var(--panel-2);border-color:var(--border-strong)}
+.theme-toggle:active svg{transform:scale(.94)}
+.theme-toggle svg{width:15px;height:15px;position:relative;z-index:1;transition:transform .15s}
+.theme-toggle:focus-visible,.btn:focus-visible,.mini:focus-visible,.step:focus-visible,.seg button:focus-visible,.linkbtn:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+
+.wizard{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 360px}
+.main{min-width:0;overflow:auto;padding:24px 34px 16px}
+.context{min-width:0;overflow:auto;background:var(--side);border-left:1px solid var(--border);padding:24px 22px}
+.footer{
+  height:66px;flex:0 0 66px;border-top:1px solid var(--border);background:var(--card);
+  display:flex;align-items:center;gap:10px;padding:0 20px;
+}
+.footer .left{display:flex;align-items:center;gap:8px;min-width:0}
+.footer .right{margin-left:auto;display:flex;align-items:center;gap:8px}
+
+/* progress */
+.progress{display:flex;align-items:center;gap:0;margin-bottom:22px;user-select:none}
+.step{
+  display:flex;align-items:center;gap:7px;border:0;background:transparent;color:var(--faint);
+  font-size:11.5px;font-weight:600;padding:0;white-space:nowrap;
+}
+.step .num{width:21px;height:21px;border-radius:50%;border:1px solid var(--border-strong);display:grid;place-items:center;font-family:var(--mono);font-size:9.5px;background:var(--card);color:var(--muted);flex:0 0 21px}
+.step .num svg{width:10px;height:10px;display:block;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.step.done .num{background:var(--primary);border-color:var(--primary);color:var(--primary-fg)}
+.step.active{color:var(--fg)}
+.step.active .num{border-color:var(--primary);color:var(--fg);box-shadow:0 0 0 3px rgb(24 24 27 / .08)}
+html[data-theme="dark"] .step.active .num{box-shadow:0 0 0 3px rgb(250 250 250 / .12)}
+.step:not(.done):not(.active){opacity:.72}
+.step:disabled{cursor:default}
+.step-line{height:1px;background:var(--border);flex:1;margin:0 9px;min-width:8px}
+.step-line.done{background:var(--primary)}
+
+/* common text */
+.eyebrow{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint);font-weight:700}
+.page-head{padding-top:2px;margin-bottom:16px}
+.page-head h1{font-size:25px;line-height:1.2;letter-spacing:-.03em;margin-top:4px;font-weight:700}
+.page-head p{font-size:12.5px;color:var(--muted);line-height:1.65;margin-top:6px;max-width:620px}
+.section-label{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--faint);font-weight:700;margin:16px 0 8px}
+.card{border:1px solid var(--border);background:var(--card);border-radius:var(--radius-sm);box-shadow:var(--shadow-sm);padding:14px}
+.card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:10px}
+.card-head h3{font-size:12.5px;font-weight:650;letter-spacing:-.005em}
+.card-head p{font-size:10.5px;color:var(--muted);line-height:1.5;margin-top:2px}
+.hint{font-size:11px;color:var(--faint);line-height:1.55}
+.mono{font-family:var(--mono);font-size:10.5px;overflow-wrap:anywhere}
+.row{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--border);min-height:36px}
+.row:last-child{border-bottom:0;padding-bottom:0}
+.row:first-child{padding-top:0}
+.row .lbl{font-size:11.5px;color:var(--muted);flex:0 0 112px;display:inline-flex;align-items:center;gap:6px}
+.row .val{font-size:11.5px;color:var(--fg);min-width:0;overflow-wrap:anywhere}
+.row .end{margin-left:auto;display:flex;align-items:center;gap:6px}
+.divider{height:1px;background:var(--border);margin:10px 0}
+
+/* pills/buttons */
+.pill{display:inline-flex;align-items:center;gap:5px;font-size:10px;font-weight:600;padding:3px 8px;border-radius:999px;border:1px solid var(--border);background:var(--panel-2);color:var(--muted);white-space:nowrap}
+.pill::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor;flex:0 0 5px}
+.pill.ok{color:var(--ok);background:var(--ok-bg);border-color:var(--ok-border)}
+.pill.warn{color:var(--warn);background:var(--warn-bg);border-color:var(--warn-border)}
+.pill.err{color:var(--rec);background:var(--rec-bg);border-color:var(--rec-border)}
+.pill.blue{color:var(--blue);background:var(--blue-bg);border-color:var(--blue-border)}
+.pill.plain::before{display:none}
+.badge{display:inline-flex;align-items:center;gap:4px;font-size:9.5px;font-weight:600;padding:3px 7px;border-radius:999px;border:1px solid var(--border);background:var(--panel-2);color:var(--muted);white-space:nowrap}
+.badge.ok{color:var(--ok);background:var(--ok-bg);border-color:var(--ok-border)}
+.badge.warn{color:var(--warn);background:var(--warn-bg);border-color:var(--warn-border)}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:10px 16px;
+  border:1px solid transparent;border-radius:8px;background:var(--primary);color:var(--primary-fg);
+  font-size:12.5px;font-weight:600;box-shadow:var(--shadow-sm);transition:transform .15s,background .15s,opacity .15s;
+}
+.btn:hover{transform:translateY(-1px)}
+.btn:active{transform:translateY(0)}
+.btn:disabled{opacity:.45;transform:none;box-shadow:none}
+.btn.gray{background:var(--panel-2);color:var(--fg);border-color:var(--border)}
+.btn.gray:hover{background:var(--card)}
+.btn.ghost{background:transparent;color:var(--fg);border-color:var(--border-strong)}
+.btn.ghost:hover{background:var(--panel-2)}
+.btn.danger{background:var(--rec);color:#fff}
+.mini{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:5px 10px;border:1px solid var(--border);border-radius:7px;background:var(--card);color:var(--fg);font-size:11.5px;transition:background .15s,border-color .15s}
+.mini:hover{background:var(--panel-2);border-color:var(--border-strong)}
+.mini:disabled{opacity:.45;cursor:not-allowed}
+.linkbtn{border:0;background:transparent;color:var(--muted);font-size:11.5px;padding:3px 0;display:inline-flex;align-items:center;gap:4px}
+.linkbtn:hover{color:var(--fg);text-decoration:underline}
+.linkbtn.danger{color:var(--rec)}
+.linkbtn.danger:hover{color:var(--rec)}
+
+/* welcome */
+.privacy{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.privacy .p{border:1px solid var(--border);background:var(--card);border-radius:9px;padding:9px 10px;display:flex;gap:7px;align-items:flex-start;font-size:10.8px;color:var(--muted);line-height:1.45}
+.privacy .p .ic{width:14px;height:14px;color:var(--ok);margin-top:1px;stroke-width:1.9}
+.privacy .p b{display:block;color:var(--fg);font-size:11px;font-weight:650;margin-bottom:1px}
+.env-card .env-row{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--border);font-size:11.5px}
+.env-card .env-row:last-child{border-bottom:0;padding-bottom:0}
+.env-card .env-row .dot-ok{width:15px;height:15px;border-radius:50%;background:var(--ok-bg);border:1px solid var(--ok-border);color:var(--ok);display:grid;place-items:center;flex:0 0 15px}
+.env-card .env-row .dot-ok svg{width:9px;height:9px;stroke-width:3}
+.env-card .env-row .name{min-width:0}
+.env-card .env-row .end{margin-left:auto;white-space:nowrap}
+.callout{display:flex;gap:9px;align-items:flex-start;border:1px solid var(--warn-border);background:var(--warn-bg);border-radius:9px;padding:9px 11px;font-size:10.8px;color:var(--muted);line-height:1.5;margin-top:12px}
+.callout .ic{width:14px;height:14px;color:var(--warn);margin-top:1px;stroke-width:2}
+.callout b{color:var(--fg);font-weight:650}
+
+/* context */
+.ctx h2{font-size:12.5px;font-weight:650;letter-spacing:-.005em}
+.ctx .sub{font-size:10.5px;color:var(--muted);line-height:1.5;margin-top:3px}
+.ctx-card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px;margin-top:12px;box-shadow:var(--shadow-sm)}
+.ctx-card h3{font-size:10.5px;font-weight:700;letter-spacing:.02em;margin-bottom:8px;display:flex;align-items:center;gap:6px}
+.ctx-status{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:10.8px;color:var(--muted)}
+.ctx-status:last-child{border-bottom:0}
+.ctx-status b{font-weight:500;color:var(--fg);min-width:0}
+.ctx-status .pill{font-size:9.5px}
+.flow{
+  display:flex;flex-direction:column;gap:0;margin-top:4px;
+}
+.flow .fn{border:1px solid var(--border);background:var(--card);border-radius:8px;padding:8px 9px;display:flex;align-items:center;gap:7px;font-size:10.8px;color:var(--fg)}
+.flow .fn .fi{width:22px;height:22px;border-radius:6px;background:var(--panel-2);border:1px solid var(--border);display:grid;place-items:center;color:var(--muted);flex:0 0 22px}
+.flow .fn .fi svg{width:12px;height:12px}
+.flow .fa{height:18px;display:flex;align-items:center;justify-content:center;color:var(--faint)}
+.flow .fa svg{width:11px;height:11px}
+.ctx-note{font-size:9.8px;color:var(--faint);line-height:1.5;margin-top:10px;padding-top:9px;border-top:1px solid var(--border)}
+
+/* mic */
+.seg{display:inline-flex;background:var(--panel-2);border:1px solid var(--border);border-radius:9px;padding:3px;gap:2px}
+.seg button{border:0;background:transparent;color:var(--muted);padding:6px 12px;border-radius:6px;font-size:11.5px;font-weight:550;white-space:nowrap}
+.seg button[aria-selected="true"]{background:var(--card);color:var(--fg);font-weight:650;box-shadow:var(--shadow-sm)}
+.chain{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin:12px 0}
+.chain .cn{border:1px solid var(--border);background:var(--panel-2);border-radius:8px;padding:7px 9px;font-size:10.5px;color:var(--muted);display:flex;align-items:center;gap:5px}
+.chain .cn b{color:var(--fg);font-weight:600}
+.chain .ar{color:var(--faint);font-size:12px;padding:0 1px}
+.mic-panel{margin-top:12px}
+.mic-panel .card{margin-bottom:0}
+.mic-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}
+.mic-result{font-size:11px;color:var(--muted);min-width:120px}
+.mic-result.ok{color:var(--ok)}
+.mic-result.err{color:var(--rec)}
+.level{display:flex;align-items:center;gap:2px;height:24px;margin-top:9px;padding:0 2px;opacity:.35;transition:opacity .2s}
+.level.on{opacity:1}
+.level i{display:block;width:4px;border-radius:2px;background:var(--border-strong);height:10%;transition:height .16s ease}
+.level.on i{background:var(--rec)}
+.level i:nth-child(1){height:18%}.level i:nth-child(2){height:32%}.level i:nth-child(3){height:58%}.level i:nth-child(4){height:42%}.level i:nth-child(5){height:76%}.level i:nth-child(6){height:48%}.level i:nth-child(7){height:22%}.level i:nth-child(8){height:66%}.level i:nth-child(9){height:88%}.level i:nth-child(10){height:52%}.level i:nth-child(11){height:34%}.level i:nth-child(12){height:72%}.level i:nth-child(13){height:46%}.level i:nth-child(14){height:26%}.level i:nth-child(15){height:60%}.level i:nth-child(16){height:82%}.level i:nth-child(17){height:44%}.level i:nth-child(18){height:30%}.level i:nth-child(19){height:68%}.level i:nth-child(20){height:54%}.level i:nth-child(21){height:36%}.level i:nth-child(22){height:74%}.level i:nth-child(23){height:48%}.level i:nth-child(24){height:20%}
+.level.on i{animation:lv 1.05s ease-in-out infinite alternate}
+.level.on i:nth-child(2n){animation-delay:.12s}.level.on i:nth-child(3n){animation-delay:.24s}.level.on i:nth-child(4n){animation-delay:.36s}
+@keyframes lv{from{transform:scaleY(.55)}to{transform:scaleY(1.05)}}
+.error-box{display:flex;gap:8px;align-items:flex-start;border:1px solid var(--rec-border);background:var(--rec-bg);color:var(--rec);border-radius:8px;padding:8px 10px;font-size:10.8px;line-height:1.5;margin-top:10px}
+.error-box .ic{width:14px;height:14px;margin-top:1px}
+.demo-controls{margin-top:12px;border-top:1px solid var(--border);padding-top:8px;font-size:10.5px;color:var(--faint)}
+.demo-controls summary{cursor:pointer;color:var(--faint);font-size:10.5px;user-select:none}
+.demo-controls label{display:flex;gap:6px;align-items:center;margin-top:6px;color:var(--muted);font-size:10.5px}
+.demo-controls input{accent-color:var(--primary)}
+
+/* model */
+.model-card{display:flex;align-items:flex-start;gap:11px;border:1px solid var(--border);background:var(--card);border-radius:var(--radius-sm);padding:13px;box-shadow:var(--shadow-sm)}
+.model-ic{width:40px;height:40px;border-radius:10px;background:var(--primary);color:var(--primary-fg);display:grid;place-items:center;flex:0 0 40px}
+.model-ic svg{width:20px;height:20px}
+.model-card h3{font-size:13px;font-weight:650;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.model-card p{font-size:10.8px;color:var(--muted);margin-top:3px;line-height:1.5}
+.model-card .badge{margin-left:auto}
+.model-meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.model-meta .mm{border:1px solid var(--border);background:var(--panel-2);border-radius:8px;padding:8px 9px;font-size:10.5px;color:var(--muted);min-width:0}
+.model-meta .mm b{display:block;font-size:10px;color:var(--faint);font-weight:600;margin-bottom:2px}
+.model-meta .mm .mono{font-size:10.5px;color:var(--fg)}
+.model-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:11px}
+.page-head p.support-line{font-size:10.8px;color:var(--faint);margin-top:4px}
+.local-empty{border:1px dashed var(--border-strong);background:var(--panel-2);border-radius:8px;padding:10px;font-size:10.8px;color:var(--muted);line-height:1.5}
+.local-list{display:flex;flex-direction:column;gap:6px}
+.local-item{display:flex;align-items:center;gap:8px;border:1px solid var(--border);background:var(--panel-2);border-radius:8px;padding:8px 9px;cursor:pointer;min-width:0;transition:border-color .15s,background .15s,box-shadow .15s}
+.local-item:hover{border-color:var(--border-strong);background:var(--card)}
+.local-item.selected{border-color:var(--primary);box-shadow:0 0 0 1px var(--primary);background:var(--card)}
+.local-item .model-ic.small{width:28px;height:28px;border-radius:7px;flex:0 0 28px}
+.local-item .model-ic.small svg{width:14px;height:14px}
+.local-item .li-main{min-width:0;flex:1}
+.local-item b{display:block;font-size:11px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.local-item span{display:block;font-size:9.8px;color:var(--muted);line-height:1.4;overflow-wrap:anywhere}
+.local-item .badge{flex:0 0 auto}
+.download-block{margin-top:16px;padding-top:14px;border-top:1px solid var(--border)}
+.download-block .section-label{margin-top:0}
+.download-inner{padding-top:10px}
+.model-progress{margin-top:11px;border:1px solid var(--border);background:var(--card);border-radius:9px;padding:10px 11px}
+.mp-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:10.5px;color:var(--muted)}
+.mp-head b{color:var(--fg);font-size:10.5px}
+.bar{height:7px;border-radius:999px;background:var(--panel-2);border:1px solid var(--border);overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;width:0;background:var(--primary);transition:width .1s linear}
+.mp-stats{display:flex;justify-content:space-between;gap:8px;font-size:9.8px;color:var(--faint);margin-top:5px;font-variant-numeric:tabular-nums}
+.model-status{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--muted);margin-top:10px;min-height:22px}
+.model-status.ok{color:var(--ok)}
+.model-status.err{color:var(--rec)}
+.model-error{border:1px solid var(--rec-border);background:var(--rec-bg);border-radius:9px;padding:10px;margin-top:10px}
+.model-error p{font-size:10.8px;color:var(--rec);line-height:1.5}
+.model-error .mini{background:var(--card);color:var(--fg);border-color:var(--rec-border);margin-top:7px}
+
+/* test */
+.keyrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.keycap{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border:1px solid var(--border-strong);border-bottom-width:2px;border-radius:8px;background:var(--panel-2);font-size:11.5px;font-weight:650;font-family:var(--mono);color:var(--fg)}
+.test-grid{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);gap:12px;margin-top:12px}
+.test-card{min-width:0}
+.test-dialog{border:1px solid var(--border-strong);background:var(--card);border-radius:12px;box-shadow:var(--shadow);overflow:hidden;min-width:0;display:flex;flex-direction:column}
+.test-dialog .dh{display:flex;align-items:center;gap:7px;padding:9px 11px;border-bottom:1px solid var(--border);background:var(--panel-2)}
+.test-dialog .dh h3{font-size:11px;font-weight:650;flex:1}
+.test-dialog textarea{width:100%;min-height:132px;resize:none;border:0;outline:none;background:var(--card);color:var(--fg);padding:11px 12px;font-size:12px;line-height:1.65;font-family:var(--sans)}
+.test-dialog textarea::placeholder{color:var(--faint)}
+.test-dialog .df{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 11px;border-top:1px solid var(--border);background:var(--panel-2);font-size:9.8px;color:var(--faint)}
+.test-check{font-size:10px;font-weight:650;color:var(--faint)}
+.test-check.ok{color:var(--ok)}
+.test-check.err{color:var(--rec)}
+.test-status{display:flex;align-items:center;gap:7px;font-size:10.8px;color:var(--muted);margin-top:10px;min-height:22px}
+.test-status.rec{color:var(--rec)}
+.test-status.ok{color:var(--ok)}
+.test-status.err{color:var(--rec)}
+.rec-dot{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block;flex:0 0 7px}
+.test-status.rec .rec-dot{animation:pulse 1s infinite}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.8)}}
+.spinner{width:11px;height:11px;border:1.5px solid var(--border);border-top-color:var(--fg);border-radius:50%;animation:spin .8s linear infinite;flex:0 0 11px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.recognized{border:1px dashed var(--border-strong);border-radius:7px;padding:7px 8px;font-size:10.5px;color:var(--muted);background:var(--panel-2);margin-top:8px;line-height:1.5;overflow-wrap:anywhere}
+.recognized b{color:var(--fg);font-weight:600}
+.checkline{display:flex;align-items:center;gap:7px;font-size:10.8px;color:var(--muted);padding:5px 0}
+.checkline .ic{width:13px;height:13px;color:var(--faint)}
+.checkline.ok .ic{color:var(--ok)}
+.checkline.ok{color:var(--ok)}
+
+/* done */
+.done-view{position:absolute;inset:0;z-index:40;background:linear-gradient(180deg,var(--bg),var(--panel-2));display:flex;align-items:center;justify-content:center;padding:24px;overflow:auto}
+.done-card{width:min(620px,100%);background:var(--card);border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow-pop);padding:28px 30px;text-align:left}
+.done-card .done-ic{width:44px;height:44px;border-radius:50%;background:var(--ok-bg);color:var(--ok);display:grid;place-items:center;border:1px solid var(--ok-border);margin-bottom:14px}
+.done-card .done-ic svg{width:22px;height:22px;stroke-width:2.5}
+.done-card h2{font-size:24px;letter-spacing:-.03em;line-height:1.2}
+.done-card p{font-size:12px;color:var(--muted);line-height:1.6;margin-top:5px}
+.done-tips{display:flex;flex-direction:column;gap:7px;margin-top:16px}
+.done-tip{display:flex;gap:8px;align-items:flex-start;border:1px solid var(--border);background:var(--panel-2);border-radius:8px;padding:8px 10px;font-size:10.8px;color:var(--muted);line-height:1.5}
+.done-tip b{color:var(--fg);font-weight:650}
+.done-tip .n{width:18px;height:18px;border-radius:50%;background:var(--primary);color:var(--primary-fg);display:grid;place-items:center;font-size:9px;font-family:var(--mono);flex:0 0 18px}
+.done-result{border:1px solid var(--border);border-radius:9px;padding:10px 11px;margin-top:14px;background:var(--panel-2)}
+.done-result .dl{font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--faint);font-weight:700;margin-bottom:4px}
+.done-result .dt{font-size:11.5px;color:var(--fg);line-height:1.5;overflow-wrap:anywhere}
+.done-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+
+/* modal + toast */
+.modal{position:absolute;inset:0;z-index:60;background:rgb(9 9 11 / .4);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:20px}
+.modal-card{width:min(360px,100%);background:var(--card);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow-pop);padding:17px}
+.modal-card h3{font-size:13px;font-weight:650}
+.modal-card p{font-size:10.8px;color:var(--muted);line-height:1.55;margin-top:3px}
+.keyopts{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:12px}
+.keyopts button{text-align:left;padding:9px 10px;border:1px solid var(--border);background:var(--panel-2);border-radius:8px;font-size:11px;color:var(--fg)}
+.keyopts button:hover{border-color:var(--border-strong);background:var(--card)}
+.keyopts button[aria-pressed="true"]{border-color:var(--primary);box-shadow:0 0 0 1px var(--primary)}
+.modal-actions{display:flex;justify-content:flex-end;gap:7px;margin-top:13px}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:100;background:var(--fg);color:var(--bg);padding:8px 13px;border-radius:999px;font-size:11px;box-shadow:var(--shadow-pop);opacity:0;translate:0 6px;transition:opacity .2s,translate .2s;pointer-events:none;max-width:calc(100vw - 32px);text-align:center}
+.toast.show{opacity:1;translate:0 0}
+.toast.err{background:var(--rec);color:#fff}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
+}
+@media (max-width:1000px){
+  body{padding:14px;align-items:flex-start;overflow:auto}
+  .frame{height:auto;min-height:0;max-height:none}
+  .wizard{display:block}
+  .main{overflow:visible}
+  .context{border-left:0;border-top:1px solid var(--border);padding:20px 24px}
+  .context .ctx[data-ctx="0"]{display:block}
+  .footer{height:auto;min-height:66px;flex:0 0 auto;flex-wrap:wrap;padding:10px 16px}
+  .footer .right{margin-left:auto}
+}
+@media (max-width:680px){
+  body{padding:0;background:var(--bg)}
+  .frame{border-radius:0;border-left:0;border-right:0;min-height:0}
+  .demo-strip{padding:6px 12px;font-size:10px}
+  .titlebar{padding:0 12px;height:48px}
+  .titlebar .brand .sub,.titlebar .chip{display:none}
+  .main{padding:18px 16px 14px}
+  .context{padding:16px 16px 20px}
+  .page-head h1{font-size:22px}
+  .privacy{grid-template-columns:1fr}
+  .progress{gap:0;margin-bottom:18px;overflow-x:auto;padding-bottom:4px}
+  .step{font-size:10.5px}
+  .step-line{margin:0 5px}
+  .test-grid{grid-template-columns:1fr}
+  .model-meta{grid-template-columns:1fr}
+  .footer{padding:10px 12px;gap:7px}
+  .footer .left{order:2;width:100%}
+  .footer .right{order:1;width:100%;justify-content:flex-end;margin-left:0}
+  .footer .btn{flex:1}
+  .footer .mini{flex:0 0 auto}
+  .done-card{padding:22px 20px}
+}
+</style>
+</head>
+<body>
+<svg aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden">
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1Z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v2M15 2v2M9 20v2M15 20v2M2 9h2M2 15h2M20 9h2M20 15h2"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
+  <symbol id="i-input" viewBox="0 0 24 24"><path d="M5 4h1a3 3 0 0 1 3 3 3 3 0 0 1 3-3h1"/><path d="M13 20h-1a3 3 0 0 1-3-3 3 3 0 0 1-3 3H5"/><path d="M5 16H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h1"/><path d="M13 8h7a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-7"/><path d="M9 7v10"/></symbol>
+  <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8Z"/></symbol>
+  <symbol id="i-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></symbol>
+  <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-5"/></symbol>
+</svg>
+<div class="frame" id="frame">
+  <div class="demo-strip">
+    <span><b>交互样板 · 非生产版本</b>　下载、识别、设备状态都是演示数据，不会真的联网/录音。</span>
+    <span class="spacer"></span>
+    <button class="linkbtn" id="resetBtn" type="button">重置样板</button>
+  </div>
+
+  <header class="titlebar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 32 32" fill="none">
+          <path d="M6.5 5.5h19a4.5 4.5 0 0 1 4.5 4.5v9.5a4.5 4.5 0 0 1-4.5 4.5H15.2l-6.1 5v-5H6.5A4.5 4.5 0 0 1 2 19.5V10a4.5 4.5 0 0 1 4.5-4.5Z" fill="currentColor"/>
+          <circle cx="12" cy="14.5" r="2.1" fill="var(--bg)"/>
+          <circle cx="20" cy="14.5" r="2.1" fill="var(--bg)"/>
+        </svg>
+      </span>
+      <span class="nm">Voicelet</span>
+      <span class="sep" aria-hidden="true"></span>
+      <span class="sub">设置向导</span>
+    </div>
+    <div class="right">
+      <span class="chip warn">首启样板</span>
+      <button class="theme-toggle" id="themeBtn" type="button" aria-label="切换明暗主题">
+        <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><use href="#i-moon"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="wizard" id="wizard">
+    <main class="main">
+      <ol class="progress" id="progress" aria-label="设置进度">
+        <button class="step active" data-step="0" type="button" aria-current="step"><span class="num">1</span><span>欢迎</span></button>
+        <span class="step-line" aria-hidden="true"></span>
+        <button class="step" data-step="1" type="button" disabled><span class="num">2</span><span>麦克风</span></button>
+        <span class="step-line" aria-hidden="true"></span>
+        <button class="step" data-step="2" type="button" disabled><span class="num">3</span><span>模型</span></button>
+        <span class="step-line" aria-hidden="true"></span>
+        <button class="step" data-step="3" type="button" disabled><span class="num">4</span><span>测试</span></button>
+      </ol>
+
+      <!-- 1. welcome -->
+      <section class="page" data-step="0">
+        <div class="page-head">
+          <div class="eyebrow">第 1 步 / 准备</div>
+          <h1>欢迎使用 Voicelet</h1>
+          <p>按住说话键说话，松开后文字直接进入当前输入框。先把这台电脑和识别链路准备好，再做一次真实测试。</p>
+        </div>
+
+        <div class="privacy">
+          <div class="p"><svg class="ic" viewBox="0 0 24 24"><use href="#i-shield"/></svg><div><b>本地离线</b>音频不上传，识别只在本机。</div></div>
+          <div class="p"><svg class="ic" viewBox="0 0 24 24"><use href="#i-download"/></svg><div><b>只有下载联网</b>模型下载是唯一网络访问。</div></div>
+          <div class="p"><svg class="ic" viewBox="0 0 24 24"><use href="#i-history"/></svg><div><b>历史留在本机</b>不训练、不上传、不同步。</div></div>
+        </div>
+
+        <div class="card env-card">
+          <div class="card-head">
+            <div><h3>这台电脑准备好了吗</h3><p>演示检查结果；真实产品会读取实际状态，不通过不会放行。</p></div>
+            <span class="badge ok" id="envBadge">4/4 通过</span>
+          </div>
+          <div class="env-row" id="envWebview">
+            <span class="dot-ok" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><use href="#i-check"/></svg></span>
+            <span class="name">WebView2 运行时</span><span class="end"><span class="val">已安装 · 演示</span></span>
+          </div>
+          <div class="env-row">
+            <span class="dot-ok" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><use href="#i-check"/></svg></span>
+            <span class="name">Windows 10/11 · 64 位</span><span class="end"><span class="val">通过 · 演示</span></span>
+          </div>
+          <div class="env-row">
+            <span class="dot-ok" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><use href="#i-check"/></svg></span>
+            <span class="name">软件目录可写</span><span class="end"><span class="val">可写 · 演示</span></span>
+          </div>
+          <div class="env-row">
+            <span class="dot-ok" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><use href="#i-check"/></svg></span>
+            <span class="name">磁盘空间</span><span class="end"><span class="val">42.6GB 可用 · 演示</span></span>
+          </div>
+          <div class="row" style="margin-top:6px;padding-top:9px">
+            <span class="hint">这只是样板；真实首启会把 WebView2/目录写入放在原生预检。</span>
+            <span class="end"><button class="linkbtn danger" id="envToggle" type="button">演示：模拟 WebView2 缺失</button></span>
+          </div>
+        </div>
+
+        <div class="callout">
+          <svg class="ic" viewBox="0 0 24 24"><use href="#i-alert"/></svg>
+          <div><b>必须通过测试才进入。</b> 这里没有跳过；测试对话框里真的出现文字，才会放行。</div>
+        </div>
+      </section>
+
+      <!-- 2. mic -->
+      <section class="page" data-step="1" hidden>
+        <div class="page-head">
+          <div class="eyebrow">第 2 步 / 输入</div>
+          <h1>连接麦克风</h1>
+          <p>有 SayAll 无线麦就用它；没有就直接用系统麦克风。两条路任选一条，检测通过才继续。</p>
+        </div>
+
+        <div class="seg" role="tablist" aria-label="麦克风路径">
+          <button type="button" role="tab" data-micpath="sayall" aria-selected="true">SayAll 无线麦</button>
+          <button type="button" role="tab" data-micpath="system" aria-selected="false">系统麦克风</button>
+        </div>
+
+        <div class="mic-panel" data-panel="sayall">
+          <div class="chain" aria-label="SayAll 音频链路">
+            <span class="cn"><b>遥控器</b> 麦克风</span><span class="ar">→</span>
+            <span class="cn"><b>SayAll</b> 第三方</span><span class="ar">→</span>
+            <span class="cn"><b>VB-Cable</b> 虚拟声卡</span><span class="ar">→</span>
+            <span class="cn"><b>Voicelet</b> CABLE Output</span>
+          </div>
+          <div class="card">
+            <div class="row"><span class="lbl">SayAll 状态</span><span class="pill ok" id="sayallState">运行中 · 演示</span></div>
+            <div class="row"><span class="lbl">CABLE Output</span><span class="pill ok" id="cableState">已找到 · 演示</span></div>
+            <div class="row">
+              <span class="lbl">设备检测</span>
+              <button class="mini" id="sayallDetect" type="button">检测设备</button>
+              <span class="mic-result" id="sayallResult">未检测</span>
+            </div>
+            <div class="level" id="sayallLevel" aria-label="麦克风输入波形演示"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="hint" style="margin-top:7px">Voicelet 不复制 SayAll 的遥控器配对，只从它写入的 CABLE Output 取声。蓝牙遥控器模块以后单独做。</div>
+          </div>
+          <div class="error-box" id="sayallError" hidden><svg class="ic" viewBox="0 0 24 24"><use href="#i-alert"/></svg><span>没有找到 SayAll 或 CABLE Output。请先打开 SayAll、连接遥控器；或改用系统麦克风。</span></div>
+          <div class="demo-controls">
+            <details>
+              <summary>演示异常状态</summary>
+              <label><input type="checkbox" id="sayallFail" aria-label="演示：模拟 SayAll 未运行或找不到 CABLE Output"> 模拟 SayAll 未运行 / 找不到 CABLE Output</label>
+            </details>
+          </div>
+        </div>
+
+        <div class="mic-panel" data-panel="system" hidden>
+          <div class="card">
+            <div class="row">
+              <span class="lbl">输入设备</span>
+              <select id="sysDevice" style="max-width:290px;flex:1">
+                <option>麦克风 (USB Condenser Microphone) · 演示</option>
+                <option>CABLE Output (VB-Audio Virtual Cable) · 演示</option>
+              </select>
+              <button class="mini" id="sysRefresh" type="button">刷新</button>
+            </div>
+            <div class="row">
+              <span class="lbl">设备检测</span>
+              <button class="mini" id="sysDetect" type="button">检测设备</button>
+              <span class="mic-result" id="sysResult">未检测</span>
+            </div>
+            <div class="level" id="sysLevel" aria-label="麦克风输入波形演示"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="hint" style="margin-top:7px">对着麦克风说话，波形会动；检测通过后才可继续。</div>
+          </div>
+          <div class="error-box" id="sysError" hidden><svg class="ic" viewBox="0 0 24 24"><use href="#i-alert"/></svg><span>没有可用麦克风，或设备打开失败。请检查 Windows 麦克风权限后重试。</span></div>
+          <div class="demo-controls">
+            <details>
+              <summary>演示异常状态</summary>
+              <label><input type="checkbox" id="sysEmpty" aria-label="演示：模拟没有可用麦克风或权限被拒"> 模拟没有可用麦克风 / 权限被拒</label>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. model -->
+      <section class="page" data-step="2" hidden>
+        <div class="page-head">
+          <div class="eyebrow">第 3 步 / 识别</div>
+          <h1>选择识别模型</h1>
+          <p>优先使用你本机已有的模型；没有就下载默认模型。</p>
+          <p class="support-line">支持 SenseVoice / Qwen3 / FireRed；默认只安装 SenseVoice-Small。</p>
+        </div>
+
+        <div class="section-label">本机已有模型</div>
+        <div class="card">
+          <div class="card-head">
+            <div><h3>使用本机模型</h3><p>打开模型文件夹，会自动识别类型。</p></div>
+            <span class="badge">优先</span>
+          </div>
+          <div class="local-empty" id="localEmpty">尚未选择模型文件夹。</div>
+          <div class="local-list" id="localList" hidden></div>
+          <div class="mic-actions">
+            <button class="btn" id="pickModelFolder" type="button"><svg class="ic" viewBox="0 0 24 24"><use href="#i-folder"/></svg>打开模型文件夹</button>
+            <button class="mini" id="clearLocal" type="button" hidden>清除</button>
+            <span class="hint">选中包含模型文件的文件夹即可；识别不了会提示缺少什么。</span>
+          </div>
+          <input type="file" id="modelFolderInput" webkitdirectory multiple hidden aria-label="选择本机模型文件夹">
+        </div>
+
+        <div class="model-status" id="modelStatus">等待选择或下载模型</div>
+
+        <div id="downloadBlock" class="download-block">
+          <div class="section-label">下载默认模型</div>
+          <div class="download-inner">
+          <div class="model-card">
+            <span class="model-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><use href="#i-box"/></svg></span>
+            <div><h3>SenseVoice-Small <span class="badge">推荐</span></h3><p>中英文 · int8 · CPU 快速 · 适合第一次使用</p></div>
+            <span class="badge" id="modelBadge">未下载</span>
+          </div>
+
+          <div class="model-meta">
+            <div class="mm"><b>下载到</b><span class="mono">D:\Voicelet\models\sensevoice</span></div>
+            <div class="mm"><b>需要空间</b><span class="mono">约 400MB · 可用 42.6GB</span></div>
+          </div>
+
+          <div class="model-actions">
+            <button class="btn gray" id="modelDownload" type="button"><svg class="ic" viewBox="0 0 24 24"><use href="#i-download"/></svg><span id="modelDownloadLabel">下载模型（演示）</span></button>
+            <button class="linkbtn danger" id="modelFail" type="button">演示：下载失败</button>
+          </div>
+
+          <div class="model-progress" id="modelProgress" hidden>
+            <div class="mp-head"><b>SenseVoice-Small</b><span>模拟下载 · 不联网</span><span id="modelPct">0%</span></div>
+            <div class="bar"><i id="modelBar"></i></div>
+            <div class="mp-stats"><span id="modelBytes">0 / 233 MB</span><span id="modelSpeed">等待开始</span></div>
+          </div>
+
+          <div class="model-error" id="modelError" hidden>
+            <p id="modelErrorText">演示失败：网络中断，已保留断点。可以重试、换源，或打开本机模型文件夹。</p>
+            <div style="display:flex;gap:7px;flex-wrap:wrap">
+              <button class="mini" id="modelRetry" type="button">重试（演示）</button>
+              <button class="mini" id="modelSwitch" type="button">换源（演示）</button>
+              <button class="mini" id="modelImport2" type="button"><svg class="ic" viewBox="0 0 24 24"><use href="#i-folder"/></svg>打开模型文件夹</button>
+            </div>
+          </div>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- 4. test -->
+      <section class="page" data-step="3" hidden>
+        <div class="page-head">
+          <div class="eyebrow">第 4 步 / 验收</div>
+          <h1>试一句</h1>
+          <p>这一步必须看到文字真的进入测试框；只收到识别结果不算通过。</p>
+        </div>
+
+        <div class="card" style="margin-bottom:12px">
+          <div class="keyrow">
+            <span class="lbl" style="flex:0 0 auto">说话键</span>
+            <span class="keycap" id="hotkeyCap">右 Alt</span>
+            <button class="mini" id="changeKey" type="button">换键（演示）</button>
+            <span class="hint">默认右 Alt；不单独占一页。</span>
+          </div>
+        </div>
+
+        <div class="test-grid">
+          <div class="card test-card">
+            <div class="row"><span class="lbl">输出方式</span>
+              <div class="seg" role="tablist" aria-label="输出方式">
+                <button type="button" role="tab" data-output="type" aria-selected="true">模拟打字</button>
+                <button type="button" role="tab" data-output="clip" aria-selected="false">剪贴板</button>
+              </div>
+            </div>
+            <div class="hint" style="margin:2px 0 10px">真实产品会走当前输出设置；这里用演示文字验证“文字回到对话框”。</div>
+            <label class="checkline" style="cursor:pointer;padding:4px 0">
+              <input type="checkbox" id="failOutput" aria-label="演示：只显示识别结果，不写入测试框"> <span>演示失败：只显示识别结果，不写入测试框</span>
+            </label>
+            <div class="mic-actions">
+              <button class="btn" id="startTest" type="button"><svg class="ic" viewBox="0 0 24 24"><use href="#i-mic"/></svg><span id="startTestLabel">开始测试</span></button>
+              <span class="hint" id="testHint">识别结果必须出现在右边的测试框</span>
+            </div>
+            <div class="test-status" id="testStatus"><span class="rec-dot" aria-hidden="true"></span>等待测试</div>
+            <div class="recognized" id="recognizedOnly" hidden><b>识别结果（未写入测试框）：</b><span id="recognizedText"></span></div>
+          </div>
+
+          <div class="test-dialog" aria-label="测试结果对话框">
+            <div class="dh"><h3>测试结果对话框</h3><span class="badge">文本框</span></div>
+            <textarea id="testOut" readonly placeholder="点击“开始测试”，模拟输出会写入这里"></textarea>
+            <div class="df"><span>只读 · 只接受 Voicelet 输出</span><span class="test-check" id="testCheck">未通过</span></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <aside class="context" id="context">
+      <div class="ctx" data-ctx="0">
+        <h2>准备情况</h2>
+        <p class="sub">先把环境确认好，再开始配置。演示状态不会真的检查系统。</p>
+        <div class="ctx-card">
+          <h3>本机链路</h3>
+          <div class="flow">
+            <div class="fn"><span class="fi"><svg class="ic" viewBox="0 0 24 24"><use href="#i-mic"/></svg></span><b>麦克风 / SayAll</b></div>
+            <div class="fa"><svg class="ic" viewBox="0 0 24 24"><use href="#i-arrow-down"/></svg></div>
+            <div class="fn"><span class="fi"><svg class="ic" viewBox="0 0 24 24"><use href="#i-cpu"/></svg></span><b>本机识别 · 不上传</b></div>
+            <div class="fa"><svg class="ic" viewBox="0 0 24 24"><use href="#i-arrow-down"/></svg></div>
+            <div class="fn"><span class="fi"><svg class="ic" viewBox="0 0 24 24"><use href="#i-input"/></svg></span><b>当前输入框</b></div>
+          </div>
+        </div>
+        <div class="ctx-card">
+          <h3>检查结果</h3>
+          <div class="ctx-status"><b>WebView2</b><span class="pill ok" id="ctxEnvWebview">通过</span></div>
+          <div class="ctx-status"><b>目录可写</b><span class="pill ok">通过</span></div>
+          <div class="ctx-status"><b>磁盘空间</b><span class="pill ok">42.6GB</span></div>
+        </div>
+        <p class="ctx-note">这是首启样板；真实的 WebView2/目录检查会发生在原生启动层。</p>
+      </div>
+
+      <div class="ctx" data-ctx="1" hidden>
+        <h2>连接检查</h2>
+        <p class="sub">和 SayAll 一样，设备连上还不够，要确认 Voicelet 能打开它。</p>
+        <div class="ctx-card">
+          <h3>SayAll 链路</h3>
+          <div class="ctx-status"><b>SayAll</b><span class="pill ok" id="ctxSayall">运行中</span></div>
+          <div class="ctx-status"><b>CABLE Output</b><span class="pill ok" id="ctxCable">已找到</span></div>
+          <div class="ctx-status"><b>设备检测</b><span class="pill" id="ctxMic">待检测</span></div>
+        </div>
+        <div class="ctx-card">
+          <h3>通过条件</h3>
+          <div class="checkline" id="ctxCheck1"><svg class="ic" viewBox="0 0 24 24"><use href="#i-circle"/></svg>能打开所选输入设备</div>
+          <div class="checkline" id="ctxCheck2"><svg class="ic" viewBox="0 0 24 24"><use href="#i-circle"/></svg>说话时能收到声音</div>
+        </div>
+        <p class="ctx-note">不自动启动 SayAll，也不改它的设置；只用它已写入的 CABLE Output。</p>
+      </div>
+
+      <div class="ctx" data-ctx="2" hidden>
+        <h2>模型状态</h2>
+        <p class="sub">下载/导入/校验都是演示；真实产品会读实际文件和磁盘。</p>
+        <div class="ctx-card">
+          <h3>SenseVoice-Small</h3>
+          <div class="ctx-status"><b>体积</b><span class="pill plain">233MB</span></div>
+          <div class="ctx-status"><b>路径</b><span class="mono" style="font-size:9.5px">D:\Voicelet\models</span></div>
+          <div class="ctx-status"><b>状态</b><span class="pill" id="ctxModel">未下载</span></div>
+        </div>
+        <div class="ctx-card">
+          <h3>通过条件</h3>
+          <div class="checkline" id="ctxModelCheck"><svg class="ic" viewBox="0 0 24 24"><use href="#i-circle"/></svg>必需文件校验通过</div>
+        </div>
+        <p class="ctx-note">主包不带模型；模型是内容，不是程序。已安装时可直接继续。</p>
+      </div>
+
+      <div class="ctx" data-ctx="3" hidden>
+        <h2>测试检查</h2>
+        <p class="sub">这是这版首启最关键的门禁：识别结果必须变成对话框里的文字。</p>
+        <div class="ctx-card">
+          <h3>通过条件</h3>
+          <div class="checkline" id="ctxTest1"><svg class="ic" viewBox="0 0 24 24"><use href="#i-circle"/></svg>识别结果已返回</div>
+          <div class="checkline" id="ctxTest2"><svg class="ic" viewBox="0 0 24 24"><use href="#i-circle"/></svg>文字真的进入测试框</div>
+          <div class="checkline" id="ctxTest3"><svg class="ic" viewBox="0 0 24 24"><use href="#i-circle"/></svg>当前热键已设置</div>
+        </div>
+        <div class="ctx-card">
+          <h3>当前热键</h3>
+          <div class="keyrow"><span class="keycap" id="ctxKey">右 Alt</span><span class="hint">可在左侧换键</span></div>
+        </div>
+        <p class="ctx-note">样板不安装全局钩子；测试按钮模拟录音、识别和输出。</p>
+      </div>
+    </aside>
+  </div>
+
+  <footer class="footer" id="footer">
+    <div class="left">
+      <button class="mini" id="logBtn" type="button">打开日志目录</button>
+      <span class="hint">样板不会真的打开目录</span>
+    </div>
+    <div class="right">
+      <button class="mini" id="backBtn" type="button" disabled>上一步</button>
+      <button class="btn" id="nextBtn" type="button">开始配置</button>
+    </div>
+  </footer>
+
+  <div class="done-view" id="doneView" hidden>
+    <div class="done-card">
+      <div class="done-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><use href="#i-check"/></svg></div>
+      <h2>已经进入 Voicelet</h2>
+      <p>这是样板的完成状态。真实产品在测试通过后关闭首启，进入主界面。</p>
+      <div class="done-tips">
+        <div class="done-tip"><span class="n">1</span><div><b>按住说话键说话</b>松开后，文字进入当前输入框。</div></div>
+        <div class="done-tip"><span class="n">2</span><div><b>关闭窗口只是到托盘</b>不是退出；右键托盘图标可以退出。</div></div>
+        <div class="done-tip"><span class="n">3</span><div><b>随时可以重跑首启</b>设置里保留“重新运行设置向导”，不会清空模型/热词/历史。</div></div>
+      </div>
+      <div class="done-result">
+        <div class="dl">最近一次识别 · 样板</div>
+        <div class="dt" id="doneText">你好，Voicelet，今天天气不错。</div>
+      </div>
+      <div class="done-actions">
+        <button class="btn" id="backToSample" type="button">回到样板开始</button>
+        <button class="mini" id="settingsDemo" type="button">查看设置（占位）</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="keyModal" hidden role="dialog" aria-modal="true" aria-labelledby="keyModalTitle">
+    <div class="modal-card">
+      <h3 id="keyModalTitle">换一个说话键</h3>
+      <p>样板不安装全局钩子；选择后只更新显示，真实产品会录制按键。</p>
+      <div class="keyopts" id="keyOpts">
+        <button type="button" data-key="右 Alt" aria-pressed="true">右 Alt</button>
+        <button type="button" data-key="右 Ctrl" aria-pressed="false">右 Ctrl</button>
+        <button type="button" data-key="左 Alt" aria-pressed="false">左 Alt</button>
+        <button type="button" data-key="F8" aria-pressed="false">F8</button>
+      </div>
+      <div class="modal-actions"><button class="mini" id="keyCancel" type="button">关闭</button></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+  var $ = function(s){ return document.querySelector(s); };
+  var $$ = function(s){ return Array.prototype.slice.call(document.querySelectorAll(s)); };
+  var state = {
+    step: 0,
+    envOk: true,
+    micPath: 'sayall',
+    micReady: false,
+    micBusy: false,
+    sayallFail: false,
+    sysEmpty: false,
+    model: 'idle',
+    modelPct: 0,
+    modelTimer: 0,
+    modelVerifyTimer: 0,
+    localModels: [],
+    localSelected: null,
+    test: 'idle',
+    delivered: false,
+    output: 'type',
+    hotkey: '右 Alt',
+    failOutput: false,
+    done: false
+  };
+  var labels = ['开始配置','继续','继续','完成并进入'];
+  var testText = '你好，Voicelet，今天天气不错。';
+
+  function toast(msg, err){
+    var t = $('#toast');
+    t.textContent = msg;
+    t.className = 'toast show' + (err ? ' err' : '');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function(){ t.className = 'toast'; }, 2600);
+  }
+
+  function canNext(){
+    if (state.step === 0) return state.envOk;
+    if (state.step === 1) return state.micReady;
+    if (state.step === 2) return !!state.localSelected || state.model === 'ready';
+    if (state.step === 3) return state.test === 'success' && state.delivered;
+    return false;
+  }
+
+  function setCheck(id, ok){
+    var el = $('#' + id);
+    if (!el) return;
+    el.classList.toggle('ok', !!ok);
+    var use = el.querySelector('use');
+    if (use) use.setAttribute('href', ok ? '#i-check-circle' : '#i-circle');
+  }
+
+  function updateProgress(){
+    $$('.step').forEach(function(b){
+      var i = Number(b.dataset.step);
+      b.classList.toggle('active', i === state.step);
+      b.classList.toggle('done', i < state.step);
+      b.disabled = i >= state.step;
+      b.querySelector('.num').innerHTML = i < state.step
+        ? '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>'
+        : String(i + 1);
+      if (i === state.step) b.setAttribute('aria-current','step');
+      else b.removeAttribute('aria-current');
+    });
+    $$('.step-line').forEach(function(l, i){ l.classList.toggle('done', i < state.step); });
+  }
+
+  function updateFooter(){
+    $('#backBtn').disabled = state.step === 0 || state.done;
+    var next = $('#nextBtn');
+    next.textContent = labels[state.step] || '继续';
+    next.disabled = !canNext() || state.done;
+    if (state.step === 3 && state.test === 'success' && state.delivered) next.textContent = '完成并进入';
+  }
+
+  function updateContext(){
+    $$('.ctx').forEach(function(c){ c.hidden = Number(c.dataset.ctx) !== state.step; });
+    // welcome
+    $('#ctxEnvWebview').className = 'pill ' + (state.envOk ? 'ok' : 'err');
+    $('#ctxEnvWebview').textContent = state.envOk ? '通过' : '缺失';
+    // mic
+    var sayallOk = !state.sayallFail;
+    $('#ctxSayall').className = 'pill ' + (sayallOk ? 'ok' : 'err');
+    $('#ctxSayall').textContent = sayallOk ? '运行中' : '未运行';
+    $('#ctxCable').className = 'pill ' + (sayallOk ? 'ok' : 'err');
+    $('#ctxCable').textContent = sayallOk ? '已找到' : '未找到';
+    $('#ctxMic').className = 'pill ' + (state.micReady ? 'ok' : '');
+    $('#ctxMic').textContent = state.micReady ? '已通过' : '待检测';
+    setCheck('ctxCheck1', state.micReady);
+    setCheck('ctxCheck2', state.micReady);
+    // model
+    var m = state.model;
+    var local = state.localSelected;
+    $('#ctxModel').className = 'pill ' + (local ? 'ok' : (m === 'ready' ? 'ok' : (m === 'error' ? 'err' : (m === 'downloading' || m === 'verifying' ? 'warn' : ''))));
+    $('#ctxModel').textContent = local ? '本机已就绪' : (m === 'ready' ? '已就绪' : m === 'downloading' ? '下载中' : m === 'verifying' ? '校验中' : m === 'error' ? '失败' : '未下载');
+    setCheck('ctxModelCheck', !!(local || m === 'ready'));
+    // test
+    var success = state.test === 'success' && state.delivered;
+    setCheck('ctxTest1', state.test === 'success' || state.test === 'fail');
+    setCheck('ctxTest2', success);
+    setCheck('ctxTest3', !!state.hotkey);
+    $('#ctxKey').textContent = state.hotkey;
+  }
+
+  function render(){
+    $$('.page').forEach(function(p){ p.hidden = Number(p.dataset.step) !== state.step; });
+    updateProgress();
+    updateFooter();
+    updateContext();
+    // mic path UI
+    $$('[data-micpath]').forEach(function(b){ b.setAttribute('aria-selected', b.dataset.micpath === state.micPath ? 'true' : 'false'); });
+    $$('.mic-panel').forEach(function(p){ p.hidden = p.dataset.panel !== state.micPath; });
+    // hotkey/output
+    $('#hotkeyCap').textContent = state.hotkey;
+    $$('[data-output]').forEach(function(b){ b.setAttribute('aria-selected', b.dataset.output === state.output ? 'true' : 'false'); });
+    updateLocalUI();
+    updateModelUI();
+    // test status visuals
+    var st = $('#testStatus');
+    st.className = 'test-status';
+    var check = $('#testCheck');
+    check.className = 'test-check';
+    if (state.test === 'recording') { st.classList.add('rec'); st.innerHTML = '<span class="rec-dot"></span>录音中（模拟）'; }
+    else if (state.test === 'recognizing') { st.classList.add('warn'); st.innerHTML = '<span class="spinner"></span>识别中（模拟）'; }
+    else if (state.test === 'outputting') { st.innerHTML = '<span class="spinner"></span>输出到测试框（模拟）'; }
+    else if (state.test === 'success' && state.delivered) { st.classList.add('ok'); st.innerHTML = '<span class="rec-dot"></span>通过：文字已进入测试框'; check.classList.add('ok'); check.textContent = '已通过'; }
+    else if (state.test === 'fail') { st.classList.add('err'); st.innerHTML = '<span class="rec-dot"></span>失败：文字没有进入测试框'; check.classList.add('err'); check.textContent = '未通过'; }
+    else { st.innerHTML = '<span class="rec-dot"></span>等待测试'; check.textContent = '未通过'; }
+    // buttons
+    $('#startTest').disabled = state.test === 'recording' || state.test === 'recognizing' || state.test === 'outputting';
+    $('#startTestLabel').textContent = state.test === 'success' || state.test === 'fail' ? '重新测试' : '开始测试';
+  }
+
+  function go(n){
+    state.step = Math.max(0, Math.min(3, n));
+    render();
+    var main = $('.main'); if (main) main.scrollTop = 0;
+    var title = $('.page[data-step="' + state.step + '"] h1');
+    if (title) title.focus({ preventScroll: true });
+  }
+
+  $$('.step').forEach(function(b){
+    b.addEventListener('click', function(){
+      var i = Number(b.dataset.step);
+      if (i < state.step) go(i);
+    });
+  });
+  $('#backBtn').addEventListener('click', function(){ if (state.step > 0) go(state.step - 1); });
+  $('#nextBtn').addEventListener('click', function(){
+    if (!canNext()) return;
+    if (state.step === 3) { showDone(); return; }
+    go(state.step + 1);
+  });
+
+  // environment demo
+  $('#envToggle').addEventListener('click', function(){
+    state.envOk = !state.envOk;
+    var row = $('#envWebview');
+    var badge = $('#envBadge');
+    row.querySelector('.dot-ok').style.background = state.envOk ? 'var(--ok-bg)' : 'var(--rec-bg)';
+    row.querySelector('.dot-ok').style.borderColor = state.envOk ? 'var(--ok-border)' : 'var(--rec-border)';
+    row.querySelector('.dot-ok').style.color = state.envOk ? 'var(--ok)' : 'var(--rec)';
+    row.querySelector('.dot-ok').innerHTML = state.envOk
+      ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><use href="#i-check"/></svg>'
+      : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><use href="#i-x"/></svg>';
+    row.querySelector('.val').textContent = state.envOk ? '已安装 · 演示' : '缺失 · 演示';
+    badge.className = 'badge ' + (state.envOk ? 'ok' : 'warn');
+    badge.textContent = state.envOk ? '4/4 通过' : '1 项需处理';
+    this.textContent = state.envOk ? '演示：模拟 WebView2 缺失' : '演示：恢复正常';
+    render();
+    toast(state.envOk ? '演示：WebView2 已恢复' : '演示：WebView2 缺失，不能继续', !state.envOk);
+  });
+
+  // mic path
+  $$('[data-micpath]').forEach(function(b){
+    b.addEventListener('click', function(){
+      if (state.micPath === b.dataset.micpath) return;
+      state.micPath = b.dataset.micpath;
+      state.micReady = false;
+      state.micBusy = false;
+      $('#sayallLevel').classList.remove('on');
+      $('#sysLevel').classList.remove('on');
+      $('#sayallResult').textContent = '未检测';
+      $('#sayallResult').className = 'mic-result';
+      $('#sysResult').textContent = '未检测';
+      $('#sysResult').className = 'mic-result';
+      $('#sayallError').hidden = true;
+      $('#sysError').hidden = true;
+      render();
+    });
+  });
+
+  function setMicResult(which, text, cls){
+    var el = $('#' + which + 'Result');
+    el.textContent = text;
+    el.className = 'mic-result' + (cls ? ' ' + cls : '');
+  }
+  function resetMic(){
+    state.micReady = false;
+    state.micBusy = false;
+    $('#sayallLevel').classList.remove('on');
+    $('#sysLevel').classList.remove('on');
+    setMicResult('sayall','未检测');
+    setMicResult('sys','未检测');
+    $('#sayallError').hidden = true;
+    $('#sysError').hidden = true;
+    render();
+  }
+
+  $('#sayallFail').addEventListener('change', function(){
+    state.sayallFail = this.checked;
+    state.micReady = false;
+    state.micBusy = false;
+    $('#sayallLevel').classList.remove('on');
+    $('#sayallState').className = 'pill ' + (this.checked ? 'err' : 'ok');
+    $('#sayallState').textContent = this.checked ? '未运行 · 演示' : '运行中 · 演示';
+    $('#cableState').className = 'pill ' + (this.checked ? 'err' : 'ok');
+    $('#cableState').textContent = this.checked ? '未找到 · 演示' : '已找到 · 演示';
+    setMicResult('sayall', this.checked ? '不可用' : '未检测', this.checked ? 'err' : '');
+    $('#sayallError').hidden = !this.checked;
+    render();
+  });
+
+  $('#sayallDetect').addEventListener('click', function(){
+    if (state.micBusy) return;
+    if (state.sayallFail) {
+      state.micReady = false; $('#sayallError').hidden = false; setMicResult('sayall','不可用','err'); render(); return;
+    }
+    state.micBusy = true; setMicResult('sayall','检测中…'); render();
+    setTimeout(function(){
+      state.micBusy = false; state.micReady = true;
+      setMicResult('sayall','已就绪','ok');
+      $('#sayallLevel').classList.add('on');
+      toast('演示：SayAll 设备检测通过');
+      render();
+    }, 900);
+  });
+
+  $('#sysEmpty').addEventListener('change', function(){
+    state.sysEmpty = this.checked;
+    state.micReady = false;
+    state.micBusy = false;
+    $('#sysLevel').classList.remove('on');
+    setMicResult('sys', this.checked ? '不可用' : '未检测', this.checked ? 'err' : '');
+    $('#sysError').hidden = !this.checked;
+    render();
+  });
+  $('#sysDevice').addEventListener('change', function(){
+    state.micReady = false; $('#sysLevel').classList.remove('on'); setMicResult('sys','未检测'); render();
+  });
+  $('#sysRefresh').addEventListener('click', function(){
+    state.micReady = false; $('#sysLevel').classList.remove('on'); setMicResult('sys','未检测'); render(); toast('演示：设备列表已刷新');
+  });
+  $('#sysDetect').addEventListener('click', function(){
+    if (state.micBusy) return;
+    if (state.sysEmpty) {
+      state.micReady = false; $('#sysError').hidden = false; setMicResult('sys','不可用','err'); render(); return;
+    }
+    state.micBusy = true; setMicResult('sys','检测中…'); render();
+    setTimeout(function(){
+      state.micBusy = false; state.micReady = true;
+      setMicResult('sys','已就绪','ok');
+      $('#sysLevel').classList.add('on');
+      toast('演示：系统麦克风检测通过');
+      render();
+    }, 900);
+  });
+
+  // model
+  function localIcon(){
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><use href="#i-box"/></svg>';
+  }
+  function updateLocalUI(){
+    var list = state.localModels || [];
+    var has = list.length > 0;
+    $('#localEmpty').hidden = has;
+    $('#localList').hidden = !has;
+    $('#clearLocal').hidden = !state.localSelected;
+    $('#downloadBlock').hidden = !!state.localSelected;
+    var box = $('#localList');
+    box.textContent = '';
+    list.forEach(function(m, i){
+      var selected = state.localSelected && state.localSelected.folder === m.folder && state.localSelected.type === m.type;
+      var d = document.createElement('div');
+      d.className = 'local-item' + (selected ? ' selected' : '');
+      d.tabIndex = 0;
+      d.setAttribute('role', 'button');
+      d.setAttribute('aria-label', '使用 ' + m.type);
+      var ic = document.createElement('span');
+      ic.className = 'model-ic small';
+      ic.innerHTML = localIcon();
+      var main = document.createElement('div');
+      main.className = 'li-main';
+      var b = document.createElement('b');
+      b.textContent = m.type;
+      var s = document.createElement('span');
+      s.textContent = m.folder || '模型目录';
+      main.append(b, s);
+      var badge = document.createElement('span');
+      badge.className = 'badge ' + (selected ? 'ok' : '');
+      badge.textContent = selected ? '已使用' : '可用';
+      d.append(ic, main, badge);
+      d.addEventListener('click', function(){ selectLocal(i); });
+      d.addEventListener('keydown', function(e){ if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectLocal(i); } });
+      box.appendChild(d);
+    });
+  }
+  function selectLocal(i){
+    state.localSelected = state.localModels[i] || null;
+    updateLocalUI();
+    updateModelUI();
+    render();
+    if (state.localSelected) toast('演示：已选择本机模型 ' + state.localSelected.type);
+  }
+  function detectLocalModels(files){
+    var paths = files.map(function(f){ return (f.webkitRelativePath || f.name || '').replace(/\\/g, '/'); }).filter(Boolean);
+    var dirs = new Map();
+    paths.forEach(function(p){
+      var parts = p.split('/');
+      var name = parts.pop();
+      var dir = parts.join('/') || '.';
+      if (!dirs.has(dir)) dirs.set(dir, new Set());
+      dirs.get(dir).add(name);
+    });
+    var out = [];
+    dirs.forEach(function(names, dir){
+      var low = (dir + ' ' + Array.from(names).join(' ')).toLowerCase();
+      var qwen = names.has('conv_frontend.onnx') && (names.has('encoder.int8.onnx') || names.has('encoder.onnx')) && (names.has('decoder.int8.onnx') || names.has('decoder.onnx')) && paths.some(function(p){ return p.indexOf((dir === '.' ? '' : dir + '/') + 'tokenizer/') === 0; });
+      if (qwen) {
+        out.push({ type: 'Qwen3-ASR-0.6B', folder: dir, files: names.size });
+      } else if (names.has('model.int8.onnx') && names.has('tokens.txt')) {
+        var type = /sense[-_ ]?voice/.test(low) ? 'SenseVoice-Small' : (/fire[-_ ]?red/.test(low) ? 'FireRedASR2-CTC' : '');
+        if (type) out.push({ type: type, folder: dir, files: names.size });
+      }
+    });
+    var seen = new Set();
+    return out.filter(function(m){ var k = m.type + '|' + m.folder; if (seen.has(k)) return false; seen.add(k); return true; });
+  }
+  function updateModelUI(){
+    var m = state.model;
+    var local = state.localSelected;
+    var badge = $('#modelBadge');
+    $('#downloadBlock').hidden = !!local;
+    $('#modelProgress').hidden = !!local || !(m === 'downloading' || m === 'verifying');
+    $('#modelError').hidden = !!local || m !== 'error';
+    $('#modelDownload').disabled = !!local || m === 'downloading' || m === 'verifying' || m === 'ready';
+    $('#modelDownloadLabel').textContent = m === 'ready' ? '已下载（演示）' : '下载模型（演示）';
+    badge.className = 'badge ' + (m === 'ready' ? 'ok' : (m === 'error' ? 'warn' : ''));
+    badge.textContent = m === 'ready' ? '已就绪' : m === 'downloading' ? '下载中' : m === 'verifying' ? '校验中' : m === 'error' ? '失败' : '未下载';
+    $('#modelBar').style.width = state.modelPct.toFixed(1) + '%';
+    $('#modelPct').textContent = Math.round(state.modelPct) + '%';
+    $('#modelBytes').textContent = Math.round(state.modelPct * 2.33) + ' / 233 MB';
+    $('#modelSpeed').textContent = m === 'downloading' ? '模拟 2.8 MB/s' : m === 'verifying' ? '校验演示' : '等待开始';
+    var status = $('#modelStatus');
+    status.className = 'model-status';
+    if (local) {
+      status.classList.add('ok');
+      status.textContent = '本机模型已就绪：' + local.type + ' · ' + local.folder;
+    } else if (m === 'ready') {
+      status.classList.add('ok');
+      status.textContent = '已就绪：SenseVoice-Small 必需文件校验通过（演示）';
+    } else if (m === 'downloading') {
+      status.textContent = '模拟下载中，真实产品会显示真实字节和速度…';
+    } else if (m === 'verifying') {
+      status.textContent = '正在校验模型文件（演示）…';
+    } else if (m === 'error') {
+      status.classList.add('err');
+      status.textContent = '模型未就绪：下载失败，可重试或打开本机模型文件夹';
+    } else {
+      status.textContent = '等待选择或下载模型';
+    }
+    $('#ctxModel').className = 'pill ' + (local ? 'ok' : (m === 'ready' ? 'ok' : (m === 'error' ? 'err' : (m === 'downloading' || m === 'verifying' ? 'warn' : ''))));
+    $('#ctxModel').textContent = local ? '本机已就绪' : (m === 'ready' ? '已就绪' : m === 'downloading' ? '下载中' : m === 'verifying' ? '校验中' : m === 'error' ? '失败' : '未下载');
+    setCheck('ctxModelCheck', !!(local || m === 'ready'));
+  }
+  function pickModelFolder(){
+    $('#modelFolderInput').click();
+  }
+  $('#pickModelFolder').addEventListener('click', pickModelFolder);
+  $('#modelImport2').addEventListener('click', pickModelFolder);
+  $('#clearLocal').addEventListener('click', function(){
+    state.localModels = [];
+    state.localSelected = null;
+    $('#modelFolderInput').value = '';
+    $('#localEmpty').textContent = '尚未选择模型文件夹。';
+    updateLocalUI(); updateModelUI(); render();
+    toast('已清除本机模型选择');
+  });
+  $('#modelFolderInput').addEventListener('change', function(){
+    var files = Array.prototype.slice.call(this.files || []);
+    if (!files.length) return;
+    var list = detectLocalModels(files);
+    if (!list.length) {
+      state.localModels = []; state.localSelected = null;
+      $('#localEmpty').hidden = false;
+      $('#localEmpty').textContent = '没有找到支持的模型：需要 model.int8.onnx + tokens.txt，或 Qwen 的 conv_frontend/encoder/decoder + tokenizer/。';
+      updateLocalUI(); updateModelUI(); render();
+      toast('没有识别到支持的模型', true);
+      this.value = '';
+      return;
+    }
+    state.localModels = list;
+    state.localSelected = list[0];
+    updateLocalUI(); updateModelUI(); render();
+    toast('已识别本机模型：' + list[0].type);
+    this.value = '';
+  });
+  function revealModel(sel){
+    var el = $(sel);
+    if (!el || el.hidden) return;
+    try { el.scrollIntoView({ block: 'nearest' }); } catch (_) { el.scrollIntoView(false); }
+  }
+  function finishModel(){
+    state.model = 'ready'; state.modelPct = 100;
+    updateModelUI(); render(); revealModel('#modelStatus'); toast('演示：模型已就绪');
+  }
+  function startDownload(){
+    if (state.model === 'downloading') return;
+    clearInterval(state.modelTimer);
+    state.model = 'downloading'; state.modelPct = 0; updateModelUI(); render(); revealModel('#modelProgress');
+    state.modelTimer = setInterval(function(){
+      state.modelPct = Math.min(100, state.modelPct + 1.8 + Math.random() * 1.8);
+      updateModelUI();
+      if (state.modelPct >= 100) { clearInterval(state.modelTimer); finishModel(); }
+    }, 80);
+  }
+  $('#modelDownload').addEventListener('click', startDownload);
+  $('#modelFail').addEventListener('click', function(){
+    clearInterval(state.modelTimer);
+    clearTimeout(state.modelVerifyTimer);
+    state.model = 'error'; state.modelPct = 0; updateModelUI(); render(); revealModel('#modelError'); toast('演示：下载失败，已保留断点', true);
+  });
+  $('#modelRetry').addEventListener('click', startDownload);
+  $('#modelSwitch').addEventListener('click', function(){ toast('演示：已换源，重新开始'); startDownload(); });
+
+  // test
+  function setTestChecks(){
+    var success = state.test === 'success' && state.delivered;
+    setCheck('ctxTest1', state.test === 'success' || state.test === 'fail');
+    setCheck('ctxTest2', success);
+    setCheck('ctxTest3', !!state.hotkey);
+  }
+  function clearTest(){
+    state.test = 'idle'; state.delivered = false;
+    $('#testOut').value = '';
+    $('#recognizedOnly').hidden = true;
+    $('#recognizedText').textContent = '';
+    render(); setTestChecks();
+  }
+  $('#startTest').addEventListener('click', function(){
+    if (state.test === 'recording' || state.test === 'recognizing' || state.test === 'outputting') return;
+    clearTest();
+    state.test = 'recording'; state.delivered = false;
+    $('#testOut').value = ''; render(); setTestChecks();
+    setTimeout(function(){
+      state.test = 'recognizing'; render();
+      setTimeout(function(){
+        if (state.failOutput) {
+          state.test = 'fail'; state.delivered = false;
+          $('#recognizedText').textContent = testText;
+          $('#recognizedOnly').hidden = false;
+          render(); setTestChecks();
+          toast('演示：识别成功，但文字没有进入测试框', true);
+          return;
+        }
+        state.test = 'outputting'; render();
+        var i = 0;
+        var target = $('#testOut');
+        var iv = setInterval(function(){
+          i = Math.min(testText.length, i + 1);
+          target.value = testText.slice(0, i);
+          if (i >= testText.length) {
+            clearInterval(iv);
+            setTimeout(function(){
+              state.delivered = target.value.trim().length > 0;
+              state.test = state.delivered ? 'success' : 'fail';
+              render(); setTestChecks();
+              if (state.delivered) toast('演示：文字已进入测试框，测试通过');
+              else toast('演示：测试框里没有文字，未通过', true);
+            }, 260);
+          }
+        }, 34);
+      }, 950);
+    }, 950);
+  });
+  $('#failOutput').addEventListener('change', function(){ state.failOutput = this.checked; });
+
+  // hotkey
+  $('#changeKey').addEventListener('click', function(){
+    var modal = $('#keyModal'); modal.hidden = false;
+    var current = modal.querySelector('[data-key="' + state.hotkey + '"]');
+    if (current) { current.setAttribute('aria-pressed','true'); }
+    var first = modal.querySelector('.keyopts button');
+    if (first) first.focus();
+  });
+  function closeKey(){
+    $('#keyModal').hidden = true;
+    $('#changeKey').focus();
+  }
+  $('#keyCancel').addEventListener('click', closeKey);
+  $('#keyModal').addEventListener('click', function(e){ if (e.target === this) closeKey(); });
+  $$('#keyOpts [data-key]').forEach(function(b){
+    b.setAttribute('aria-pressed', b.dataset.key === state.hotkey ? 'true' : 'false');
+    b.addEventListener('click', function(){
+      state.hotkey = b.dataset.key;
+      $$('#keyOpts [data-key]').forEach(function(x){ x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+      render(); setTestChecks(); closeKey(); toast('演示：说话键改为 ' + state.hotkey);
+    });
+  });
+
+  // output mode
+  $$('[data-output]').forEach(function(b){
+    b.addEventListener('click', function(){
+      state.output = b.dataset.output;
+      render();
+      toast(state.output === 'type' ? '演示：使用模拟打字' : '演示：使用剪贴板粘贴');
+    });
+  });
+
+  // done
+  function showDone(){
+    if (!canNext()) return;
+    state.done = true;
+    $('#doneText').textContent = $('#testOut').value.trim() || testText;
+    $('#doneView').hidden = false;
+    $('#wizard').hidden = true;
+    $('#footer').hidden = true;
+    $('#backToSample').focus();
+  }
+  $('#backToSample').addEventListener('click', function(){ location.reload(); });
+  $('#settingsDemo').addEventListener('click', function(){ toast('样板：真实产品会打开设置页'); });
+
+  // misc
+  function syncThemeIcon(){
+    var dark = document.documentElement.dataset.theme === 'dark';
+    $('#themeIcon').innerHTML = dark ? '<use href="#i-sun"/>' : '<use href="#i-moon"/>';
+  }
+  $('#logBtn').addEventListener('click', function(){ toast('样板：真实产品会打开日志目录'); });
+  $('#resetBtn').addEventListener('click', function(){ location.reload(); });
+  $('#themeBtn').addEventListener('click', function(){
+    var dark = document.documentElement.dataset.theme === 'dark';
+    document.documentElement.dataset.theme = dark ? 'light' : 'dark';
+    syncThemeIcon();
+    try { localStorage.setItem('voicelet-onboarding-theme', document.documentElement.dataset.theme); } catch(e) {}
+  });
+  try {
+    var saved = localStorage.getItem('voicelet-onboarding-theme');
+    if (saved === 'dark' || saved === 'light') document.documentElement.dataset.theme = saved;
+  } catch(e) {}
+  syncThemeIcon();
+
+  // initial
+  updateModelUI();
+  render();
+})();
+</script>
+</body>
+</html>

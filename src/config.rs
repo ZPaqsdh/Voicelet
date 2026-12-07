@@ -1,0 +1,882 @@
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct HotkeyCfg {
+    #[serde(default)]
+    pub mods: Vec<String>,
+    #[serde(default = "d_code")]
+    pub code: String,
+    #[serde(default = "d_label")]
+    pub label: String,
+    #[serde(default = "d_true", alias = "modifierOnly")]
+    pub modifier_only: bool,
+}
+fn d_code() -> String {
+    "AltRight".into()
+}
+fn d_label() -> String {
+    "右Alt".into()
+}
+fn d_true() -> bool {
+    true
+}
+fn d_short_min() -> u32 {
+    2
+}
+impl Default for HotkeyCfg {
+    fn default() -> Self {
+        Self {
+            mods: vec![],
+            code: d_code(),
+            label: d_label(),
+            modifier_only: true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub hotkey: HotkeyCfg,
+    pub mode: String,
+    pub dev: String,
+    pub engine: String,
+    pub compute: String,
+    pub out: String,
+    pub speed: String,
+    pub fallback: bool,
+    /// 已废弃：旧版“句尾标点”开关，仅为兼容旧配置保留，不再影响输出。
+    #[serde(default = "d_true")]
+    pub punc: bool,
+    /// 英文每个单词首字母大写（默认开启）
+    #[serde(default = "d_true")]
+    pub en_cap: bool,
+    /// 自动标点/断句：按停顿补逗号、句末标点/换行（默认开启）
+    #[serde(default = "d_true")]
+    pub auto_punc: bool,
+    /// 汉语数字转阿拉伯（默认开启）
+    #[serde(default = "d_true")]
+    pub arabic_num: bool,
+    /// 纯数字/纯符号不自动上屏（默认开启）
+    #[serde(default = "d_true")]
+    pub hold_numeric: bool,
+    /// 语义字符少于该数时不自动上屏（0=关闭，默认 2）
+    #[serde(default = "d_short_min")]
+    pub hold_short_min: u32,
+    pub fuzzy: bool,
+    pub learn: bool,
+    pub llm: bool,
+    pub mdir: String,
+    pub theme: String,
+    /// 桌面悬浮状态球开关
+    pub orb: bool,
+    /// 桌面语音条开关（默认开启；与文字预览框互斥）
+    #[serde(default = "d_true")]
+    pub desktop_bar: bool,
+    /// 桌面文字预览框开关（默认关闭；仅剪贴板输出）
+    #[serde(default)]
+    pub desktop_preview: bool,
+    /// 预览框位置：bottom（任务栏上方）/ caret（跟随光标，不可用时回退 bottom）
+    #[serde(default = "d_preview_pos")]
+    pub preview_pos: String,
+    /// 发送动画：collapse / float / delayed（最终默认上浮模糊淡出；纸飞机已移除）
+    #[serde(default = "d_preview_anim")]
+    pub preview_anim: String,
+}
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            hotkey: HotkeyCfg::default(),
+            mode: "hold".into(),
+            dev: "cable".into(),
+            engine: "sensevoice".into(),
+            compute: "cpu".into(),
+            out: "type".into(),
+            speed: "normal".into(),
+            fallback: true,
+            punc: true,
+            en_cap: true,
+            auto_punc: true,
+            arabic_num: true,
+            hold_numeric: true,
+            hold_short_min: 2,
+            fuzzy: true,
+            learn: true,
+            llm: false,
+            mdir: String::new(),
+            theme: "light".into(),
+            orb: false,
+            desktop_bar: true,
+            desktop_preview: false,
+            preview_pos: "bottom".into(),
+            preview_anim: "float".into(),
+        }
+    }
+}
+
+fn d_preview_pos() -> String {
+    "bottom".into()
+}
+fn d_preview_anim() -> String {
+    "float".into()
+}
+
+/// 桌面浮层模式：语音条 / 文字预览框 / 都不显示。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DesktopMode {
+    None,
+    Bar,
+    Preview,
+}
+
+impl Settings {
+    /// preview 优先；两者同时为 true 时按预览处理（normalize 会落盘纠正）。
+    pub fn desktop_mode(&self) -> DesktopMode {
+        if self.desktop_preview {
+            DesktopMode::Preview
+        } else if self.desktop_bar {
+            DesktopMode::Bar
+        } else {
+            DesktopMode::None
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Hotword {
+    #[serde(default)]
+    pub word: String,
+    #[serde(default)]
+    pub wrong: String,
+    #[serde(default)]
+    pub py: String,
+    #[serde(default = "d_src")]
+    pub src: String,
+}
+fn d_src() -> String {
+    "手动".into()
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct HistEntry {
+    #[serde(default)]
+    pub ts: String,
+    #[serde(default)]
+    pub date: String,
+    #[serde(default)]
+    pub dur: f64,
+    #[serde(default)]
+    pub engine: String,
+    #[serde(default)]
+    pub device: String,
+    #[serde(default)]
+    pub ms: u64,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub fix: u32,
+    /// 被门禁拦下、等待用户确认上屏
+    #[serde(default)]
+    pub held: bool,
+    #[serde(default)]
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Candidate {
+    #[serde(default)]
+    pub wrong: String,
+    #[serde(default)]
+    pub right: String,
+    #[serde(default = "d_one")]
+    pub count: u32,
+}
+fn d_one() -> u32 {
+    1
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub onboarded: bool,
+    pub settings: Settings,
+    pub hotwords: Vec<Hotword>,
+    pub history: Vec<HistEntry>,
+    pub candidates: Vec<Candidate>,
+    pub downloaded: Downloaded,
+    #[serde(default)]
+    pub logs: Vec<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Downloaded {
+    pub sensevoice: bool,
+    pub qwen: bool,
+    pub firered: bool,
+    #[serde(default)]
+    pub preview: bool,
+}
+impl Default for Downloaded {
+    fn default() -> Self {
+        Self {
+            sensevoice: true,
+            qwen: false,
+            firered: false,
+            preview: false,
+        }
+    }
+}
+
+impl Downloaded {
+    /// 返回是否发生变化，便于只在状态不同步时落盘。
+    pub fn set(&mut self, engine: &str, value: bool) -> bool {
+        let slot = match engine {
+            "sensevoice" => &mut self.sensevoice,
+            "qwen" => &mut self.qwen,
+            "firered" => &mut self.firered,
+            "preview" => &mut self.preview,
+            _ => return false,
+        };
+        if *slot == value {
+            false
+        } else {
+            *slot = value;
+            true
+        }
+    }
+}
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            onboarded: false,
+            settings: Settings::default(),
+            hotwords: vec![],
+            history: vec![],
+            candidates: vec![],
+            downloaded: Downloaded::default(),
+            logs: vec![],
+        }
+    }
+}
+
+/// 配置加载报告：用于把“主文件损坏、从备份恢复”之类的情况写进日志。
+#[derive(Clone, Debug, Default)]
+pub struct LoadReport {
+    pub recovered_from_backup: bool,
+    pub primary_error: Option<String>,
+    /// normalize 是否纠正过内容（含桌面浮层互斥/预览强制剪贴板）。
+    pub normalized: bool,
+}
+
+impl Config {
+    /// 只取配置，不关心恢复来源；CLI 自测等可继续用这个入口。
+    pub fn load(root: &Path) -> Self {
+        Self::load_with_report(root).0
+    }
+
+    /// 主配置损坏时回退到 config.json.bak；两边都坏才用默认值。
+    pub fn load_with_report(root: &Path) -> (Self, LoadReport) {
+        let primary = root.join("config.json");
+        let backup = root.join("config.json.bak");
+        let mut report = LoadReport::default();
+        for (path, is_backup) in [(&primary, false), (&backup, true)] {
+            let Ok(text) = std::fs::read_to_string(path) else {
+                continue;
+            };
+            match serde_json::from_str::<Config>(&text) {
+                Ok(mut c) => {
+                    report.normalized = c.normalize();
+                    if is_backup {
+                        report.recovered_from_backup = true;
+                        // 备份可用时把主配置补回来，避免下次继续走回退路径。
+                        let _ = std::fs::copy(path, &primary);
+                    }
+                    return (c, report);
+                }
+                Err(e) => {
+                    if !is_backup {
+                        report.primary_error = Some(e.to_string());
+                    }
+                }
+            }
+        }
+        (Self::default(), report)
+    }
+
+    /// 丢弃空/坏条目并按 {word,wrong} 去重，避免一条坏数据拖垮整份配置。
+    /// 返回是否发生了任何纠正（桌面浮层互斥也在这里收口）。
+    pub fn normalize(&mut self) -> bool {
+        let mut changed = false;
+        if hotkey_block_reason(&self.settings.hotkey).is_some() {
+            self.settings.hotkey = HotkeyCfg::default();
+            changed = true;
+        }
+        let before_hot = self.hotwords.len();
+        self.hotwords.retain(|h| !h.word.trim().is_empty());
+        let mut seen = std::collections::HashSet::<(String, String)>::new();
+        self.hotwords
+            .retain(|h| seen.insert((h.word.clone(), h.wrong.clone())));
+        let before_cand = self.candidates.len();
+        self.candidates
+            .retain(|c| !c.wrong.trim().is_empty() && !c.right.trim().is_empty());
+        let before_hist = self.history.len();
+        self.history.retain(|h| !h.text.trim().is_empty());
+        changed = changed
+            || before_hot != self.hotwords.len()
+            || before_cand != self.candidates.len()
+            || before_hist != self.history.len();
+
+        // 桌面浮层互斥：preview 优先，且预览只允许剪贴板输出。
+        if self.settings.desktop_preview {
+            if self.settings.desktop_bar {
+                self.settings.desktop_bar = false;
+                changed = true;
+            }
+            if self.settings.out != "clip" {
+                self.settings.out = "clip".into();
+                changed = true;
+            }
+        }
+        if !matches!(self.settings.preview_pos.as_str(), "bottom" | "caret") {
+            self.settings.preview_pos = "bottom".into();
+            changed = true;
+        }
+        if !matches!(
+            self.settings.preview_anim.as_str(),
+            "collapse" | "float" | "delayed"
+        ) {
+            self.settings.preview_anim = "float".into();
+            changed = true;
+        }
+        changed
+    }
+
+    /// 原子写：先写 tmp + fsync，备份旧文件，再 rename 覆盖。
+    /// 这样即使进程被杀，也不会留下被截断的 config.json。
+    pub fn save(&self, root: &Path) -> anyhow::Result<()> {
+        let mut normalized = self.clone();
+        let _ = normalized.normalize();
+        let json = serde_json::to_string_pretty(&normalized)?;
+        let p = root.join("config.json");
+        let bak = root.join("config.json.bak");
+        let tmp = root.join("config.json.tmp");
+        {
+            use std::io::Write;
+            let mut f = std::fs::File::create(&tmp)?;
+            f.write_all(json.as_bytes())?;
+            f.sync_all()?;
+        }
+        if p.exists() {
+            // 备份失败不应该阻断主保存；备份只是额外保险。
+            let _ = std::fs::copy(&p, &bak);
+        }
+        if let Err(e) = std::fs::rename(&tmp, &p) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e.into());
+        }
+        Ok(())
+    }
+
+    pub fn model_dir(&self, root: &Path) -> PathBuf {
+        if self.settings.mdir.is_empty() {
+            root.join("models")
+        } else {
+            PathBuf::from(&self.settings.mdir)
+        }
+    }
+}
+
+fn hotkey_mod_family(s: &str) -> Option<&'static str> {
+    match s {
+        "Ctrl" | "ControlLeft" | "ControlRight" | "右Ctrl" => Some("ctrl"),
+        "Shift" | "ShiftLeft" | "ShiftRight" | "右Shift" => Some("shift"),
+        "Alt" | "AltLeft" | "AltRight" | "左Alt" | "右Alt" => Some("alt"),
+        "Win" | "MetaLeft" | "MetaRight" => Some("win"),
+        _ => None,
+    }
+}
+
+/// 系统/输入法保留组合与非法热键的统一拒绝表；前端 `validateHotkey` 与这里保持同表。
+pub fn hotkey_block_reason(hk: &HotkeyCfg) -> Option<&'static str> {
+    let code = hk.code.as_str();
+    if code.is_empty() && hk.mods.is_empty() {
+        return Some("需要按下一个键或组合键");
+    }
+    let has = |wanted: &str| hk.mods.iter().any(|m| hotkey_mod_family(m) == Some(wanted));
+    if has("win") || code.starts_with("Meta") {
+        return Some("Win 组合键被系统占用，换一个");
+    }
+    if code == "Escape" {
+        return Some("Esc 会用于关闭窗口，不能做说话键");
+    }
+    if code == "Tab" && (has("alt") || has("ctrl")) {
+        return Some("Alt/Ctrl+Tab 是系统切窗键，换一个");
+    }
+    if code == "F4" && has("alt") {
+        return Some("Alt+F4 会关闭窗口，换一个");
+    }
+    if code == "F10" && has("shift") {
+        return Some("Shift+F10 是系统菜单键，换一个");
+    }
+    if code == "Space" && has("alt") {
+        return Some("Alt+Space 是系统菜单键，换一个");
+    }
+    if code == "Space" && has("ctrl") {
+        return Some("Ctrl+Space 是输入法切换键，换一个");
+    }
+    if code == "Space" && has("shift") {
+        return Some("Shift+Space 是输入法全角切换键，换一个");
+    }
+    if code == "Delete" && has("ctrl") && has("alt") {
+        return Some("Ctrl+Alt+Delete 被系统占用，换一个");
+    }
+    if hk.modifier_only || hotkey_mod_family(code).is_some() {
+        let mut families = std::collections::BTreeSet::new();
+        for m in &hk.mods {
+            if let Some(f) = hotkey_mod_family(m) {
+                families.insert(f);
+            }
+        }
+        if let Some(f) = hotkey_mod_family(code) {
+            families.insert(f);
+        }
+        if families.len() > 1 {
+            return Some("Alt+Shift / Ctrl+Shift 是输入法切换键，换一个");
+        }
+    }
+    None
+}
+
+/// 把前端热键 {mods,code} 转成 global-hotkey 可解析字符串，如 "Ctrl+Shift+KeyV" / "AltRight"
+pub fn hotkey_string(hk: &HotkeyCfg) -> String {
+    // 纯修饰键热键（如右Alt）：直接用该键 code，避免 "Alt+AltRight" 双修饰
+    if hk.modifier_only || hk.mods.is_empty() {
+        return hk.code.clone();
+    }
+    let mut parts: Vec<String> = Vec::new();
+    for m in &hk.mods {
+        let t = match m.as_str() {
+            "Ctrl" | "ControlLeft" => "Ctrl",
+            "右Ctrl" | "ControlRight" => "Ctrl",
+            "Shift" | "ShiftLeft" => "Shift",
+            "右Shift" | "ShiftRight" => "Shift",
+            "Alt" | "AltLeft" | "左Alt" => "Alt",
+            "右Alt" | "AltRight" => "Alt",
+            "Win" | "MetaLeft" | "MetaRight" => "Super",
+            other => other,
+        };
+        parts.push(t.into());
+    }
+    parts.push(hk.code.clone());
+    parts.join("+")
+}
+
+/// 修饰键位（与 settings.hotkey.mods 对应）
+pub const MOD_CTRL: u32 = 1;
+pub const MOD_SHIFT: u32 = 2;
+pub const MOD_ALT: u32 = 4;
+pub const MOD_WIN: u32 = 8;
+
+/// 前端 KeyboardEvent.code -> Win32 虚拟键码
+pub fn code_to_vk(code: &str) -> u16 {
+    match code {
+        "AltRight" => 0xA5,
+        "AltLeft" | "Alt" => 0xA4,
+        "ControlRight" => 0xA3,
+        "ControlLeft" | "Ctrl" => 0xA2,
+        "ShiftRight" => 0xA1,
+        "ShiftLeft" | "Shift" => 0xA0,
+        "MetaRight" | "Win" => 0x5C,
+        "MetaLeft" => 0x5B,
+        "Delete" => 0x2E,
+        "Backspace" => 0x08,
+        "Space" => 0x20,
+        "Tab" => 0x09,
+        "Enter" => 0x0D,
+        "Escape" => 0x1B,
+        "ArrowUp" => 0x26,
+        "ArrowDown" => 0x28,
+        "ArrowLeft" => 0x25,
+        "ArrowRight" => 0x27,
+        "Insert" => 0x2D,
+        "Home" => 0x24,
+        "End" => 0x23,
+        "PageUp" => 0x21,
+        "PageDown" => 0x22,
+        "CapsLock" => 0x14,
+        other => {
+            if let Some(rest) = other.strip_prefix("Key") {
+                let b = rest.as_bytes();
+                if b.len() == 1 && b[0].is_ascii_uppercase() {
+                    return b[0] as u16; // 'A'..'Z' == VK_A..VK_Z
+                }
+            }
+            if let Some(rest) = other.strip_prefix("Digit") {
+                if let Ok(n) = rest.parse::<u16>() {
+                    return 0x30 + n; // VK_0..VK_9
+                }
+            }
+            if let Some(rest) = other.strip_prefix("Numpad") {
+                if let Ok(n) = rest.parse::<u16>() {
+                    if n <= 9 {
+                        return 0x60 + n;
+                    }
+                }
+            }
+            if let Some(rest) = other.strip_prefix('F') {
+                if let Ok(n) = rest.parse::<u16>() {
+                    if (1..=24).contains(&n) {
+                        return 0x70 + n - 1;
+                    }
+                }
+            }
+            0
+        }
+    }
+}
+
+/// 主键 + 需要按住的修饰键位
+pub fn hotkey_vk(hk: &HotkeyCfg) -> (u16, u32) {
+    let vk = code_to_vk(&hk.code);
+    if hk.modifier_only {
+        return (vk, 0);
+    }
+    let mut mods = 0u32;
+    for m in &hk.mods {
+        mods |= match m.as_str() {
+            "Ctrl" | "ControlLeft" | "ControlRight" | "右Ctrl" => MOD_CTRL,
+            "Shift" | "ShiftLeft" | "ShiftRight" | "右Shift" => MOD_SHIFT,
+            "Alt" | "AltLeft" | "AltRight" | "左Alt" | "右Alt" => MOD_ALT,
+            "Win" | "MetaLeft" | "MetaRight" => MOD_WIN,
+            _ => 0,
+        };
+    }
+    (vk, mods)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_orb_is_off() {
+        assert!(!Settings::default().orb);
+    }
+
+    #[test]
+    fn default_english_capitalization_is_on() {
+        assert!(Settings::default().en_cap);
+    }
+
+    #[test]
+    fn default_text_normalization_is_on() {
+        assert!(Settings::default().auto_punc);
+        assert!(Settings::default().arabic_num);
+        assert!(Settings::default().punc);
+    }
+
+    #[test]
+    fn legacy_plane_anim_migrates_to_float() {
+        let mut c = Config::default();
+        c.settings.preview_anim = "plane".into();
+        assert!(c.normalize());
+        assert_eq!(c.settings.preview_anim, "float");
+    }
+
+    #[test]
+    fn preview_anim_defaults_to_float_and_invalid_falls_back() {
+        assert_eq!(Settings::default().preview_anim, "float");
+        let legacy: Settings = serde_json::from_str(r#"{"out":"type"}"#).unwrap();
+        assert_eq!(legacy.preview_anim, "float");
+        let mut c = Config::default();
+        c.settings.preview_anim = "bogus".into();
+        assert!(c.normalize());
+        assert_eq!(c.settings.preview_anim, "float");
+    }
+
+    #[test]
+    fn old_settings_without_textnorm_default_on_and_false_roundtrips() {
+        let s: Settings = serde_json::from_str(r#"{"out":"type"}"#).unwrap();
+        assert!(s.auto_punc);
+        assert!(s.arabic_num);
+        assert!(s.punc);
+        let legacy: Settings = serde_json::from_str(r#"{"out":"type","punc":false}"#).unwrap();
+        assert!(!legacy.punc);
+        let mut s2 = Settings::default();
+        s2.auto_punc = false;
+        s2.arabic_num = false;
+        let json = serde_json::to_string(&s2).unwrap();
+        let back: Settings = serde_json::from_str(&json).unwrap();
+        assert!(!back.auto_punc);
+        assert!(!back.arabic_num);
+    }
+
+    #[test]
+    fn hotkey_cfg_accepts_camel_and_writes_snake() {
+        let hk: HotkeyCfg = serde_json::from_str(
+            r#"{"mods":["ControlLeft","ShiftLeft"],"code":"KeyV","label":"Ctrl + Shift + V","modifierOnly":false}"#,
+        )
+        .unwrap();
+        assert!(!hk.modifier_only);
+        let out = serde_json::to_string(&hk).unwrap();
+        assert!(out.contains("\"modifier_only\":false"), "{out}");
+        assert!(!out.contains("modifierOnly"), "{out}");
+    }
+
+    #[test]
+    fn reserved_hotkeys_are_rejected() {
+        let mk = |code: &str, mods: &[&str], mo: bool| HotkeyCfg {
+            mods: mods.iter().map(|s| (*s).to_string()).collect(),
+            code: code.into(),
+            label: String::new(),
+            modifier_only: mo,
+        };
+        assert!(hotkey_block_reason(&HotkeyCfg::default()).is_none());
+        assert!(hotkey_block_reason(&mk("AltLeft", &["AltLeft"], true)).is_none());
+        assert!(hotkey_block_reason(&mk("KeyV", &["Ctrl", "Alt"], false)).is_none());
+        for hk in [
+            mk("KeyX", &["Win"], false),
+            mk("Escape", &[], false),
+            mk("Tab", &["Alt"], false),
+            mk("F4", &["Alt"], false),
+            mk("F10", &["Shift"], false),
+            mk("Space", &["Alt"], false),
+            mk("Space", &["Ctrl"], false),
+            mk("Space", &["Shift"], false),
+            mk("Delete", &["Ctrl", "Alt"], false),
+            mk("ShiftLeft", &["Shift", "Alt"], true),
+            mk("ControlLeft", &["Ctrl", "Shift"], true),
+        ] {
+            assert!(
+                hotkey_block_reason(&hk).is_some(),
+                "should reject {:?} + {:?}",
+                hk.mods,
+                hk.code
+            );
+        }
+    }
+
+    #[test]
+    fn combo_hotkey_vk_keeps_modifiers() {
+        let hk = HotkeyCfg {
+            mods: vec!["ControlLeft".into(), "ShiftLeft".into()],
+            code: "KeyV".into(),
+            label: "Ctrl + Shift + V".into(),
+            modifier_only: false,
+        };
+        let (vk, mods) = hotkey_vk(&hk);
+        assert_eq!(vk, 'V' as u16);
+        assert_eq!(mods, MOD_CTRL | MOD_SHIFT);
+    }
+
+    #[test]
+    fn pure_modifier_vk_has_no_mods() {
+        let hk = HotkeyCfg::default();
+        let (vk, mods) = hotkey_vk(&hk);
+        assert_eq!(vk, 0xA5);
+        assert_eq!(mods, 0);
+    }
+
+    fn temp_root(name: &str) -> PathBuf {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let p = std::env::temp_dir().join(format!(
+            "minivoco-cfg-{name}-{}-{stamp}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&p);
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    #[test]
+    fn downloaded_preview_state_roundtrips() {
+        let mut d = Downloaded::default();
+        assert!(!d.preview);
+        assert!(d.set("preview", true));
+        assert!(d.preview);
+        assert!(!d.set("preview", true));
+        let json = serde_json::to_string(&d).unwrap();
+        let back: Downloaded = serde_json::from_str(&json).unwrap();
+        assert!(back.preview);
+    }
+
+    #[test]
+    fn save_roundtrip_keeps_hotwords_and_cleans_tmp() {
+        let root = temp_root("roundtrip");
+        let mut c = Config::default();
+        c.hotwords.push(Hotword {
+            word: "GitHub".into(),
+            wrong: "get hub".into(),
+            py: String::new(),
+            src: "手动".into(),
+        });
+        c.candidates.push(Candidate {
+            wrong: "get hub".into(),
+            right: "GitHub".into(),
+            count: 2,
+        });
+        c.history.push(HistEntry {
+            ts: "12:00:00".into(),
+            date: "2026-11-23".into(),
+            dur: 1.2,
+            engine: "SenseVoice-Small".into(),
+            device: "CPU".into(),
+            ms: 900,
+            text: "测试".into(),
+            fix: 0,
+            held: false,
+            reason: String::new(),
+        });
+        c.save(&root).unwrap();
+        assert!(!root.join("config.json.tmp").exists());
+        let (loaded, report) = Config::load_with_report(&root);
+        assert!(!report.recovered_from_backup);
+        assert_eq!(loaded.hotwords.len(), 1);
+        assert_eq!(loaded.hotwords[0].word, "GitHub");
+        assert_eq!(loaded.candidates.len(), 1);
+        assert_eq!(loaded.history.len(), 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn corrupt_primary_recovers_from_backup() {
+        let root = temp_root("backup");
+        let mut good = Config::default();
+        good.hotwords.push(Hotword {
+            word: "Skill".into(),
+            wrong: String::new(),
+            py: String::new(),
+            src: "手动".into(),
+        });
+        good.save(&root).unwrap();
+        std::fs::copy(root.join("config.json"), root.join("config.json.bak")).unwrap();
+        std::fs::write(root.join("config.json"), b"{ broken json").unwrap();
+        let (loaded, report) = Config::load_with_report(&root);
+        assert!(report.recovered_from_backup);
+        assert!(report.primary_error.is_some());
+        assert_eq!(loaded.hotwords.len(), 1);
+        assert_eq!(loaded.hotwords[0].word, "Skill");
+        assert!(root.join("config.json").is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn bad_history_does_not_block_hotword_save() {
+        let root = temp_root("bad-history");
+        let json = r#"{
+          "hotwords":[{"word":"Agent"}],
+          "history":[{"ts":"12:00:00","text":"只有部分字段"}],
+          "candidates":[{"wrong":"","right":""}]
+        }"#;
+        let mut c: Config = serde_json::from_str(json).unwrap();
+        let _ = c.normalize();
+        assert_eq!(c.hotwords.len(), 1);
+        assert_eq!(c.candidates.len(), 0); // 空候选丢弃
+        assert_eq!(c.history.len(), 1); // 有正文的历史保留，字段用默认值补齐
+        c.save(&root).unwrap();
+        let (loaded, _) = Config::load_with_report(&root);
+        assert_eq!(loaded.hotwords[0].word, "Agent");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn normalize_drops_empty_and_duplicate_hotwords() {
+        let mut c = Config::default();
+        c.hotwords = vec![
+            Hotword {
+                word: "  ".into(),
+                wrong: String::new(),
+                py: String::new(),
+                src: "手动".into(),
+            },
+            Hotword {
+                word: "GitHub".into(),
+                wrong: "get hub".into(),
+                py: String::new(),
+                src: "手动".into(),
+            },
+            Hotword {
+                word: "GitHub".into(),
+                wrong: "get hub".into(),
+                py: String::new(),
+                src: "导入".into(),
+            },
+            Hotword {
+                word: "GitHub".into(),
+                wrong: "getub".into(),
+                py: String::new(),
+                src: "手动".into(),
+            },
+        ];
+        let _ = c.normalize();
+        assert_eq!(c.hotwords.len(), 2);
+        assert_eq!(c.hotwords[0].wrong, "get hub");
+        assert_eq!(c.hotwords[1].wrong, "getub");
+    }
+
+    #[test]
+    fn default_desktop_bar_on_preview_off() {
+        let s = Settings::default();
+        assert!(s.desktop_bar);
+        assert!(!s.desktop_preview);
+        assert_eq!(s.desktop_mode(), DesktopMode::Bar);
+    }
+
+    #[test]
+    fn old_settings_without_desktop_fields_default_to_bar() {
+        let json = r#"{"out":"type","speed":"normal"}"#;
+        let s: Settings = serde_json::from_str(json).unwrap();
+        assert!(s.desktop_bar);
+        assert!(!s.desktop_preview);
+        assert_eq!(s.desktop_mode(), DesktopMode::Bar);
+    }
+
+    #[test]
+    fn preview_forces_clip_and_bar_off() {
+        let mut c = Config::default();
+        c.settings.desktop_bar = true;
+        c.settings.desktop_preview = true;
+        c.settings.out = "type".into();
+        let changed = c.normalize();
+        assert!(changed);
+        assert!(!c.settings.desktop_bar);
+        assert!(c.settings.desktop_preview);
+        assert_eq!(c.settings.out, "clip");
+        assert_eq!(c.settings.desktop_mode(), DesktopMode::Preview);
+    }
+
+    #[test]
+    fn preview_off_keeps_clip_and_both_off_is_none() {
+        let mut c = Config::default();
+        c.settings.desktop_preview = true;
+        c.settings.out = "type".into();
+        assert!(c.normalize());
+        c.settings.desktop_preview = false;
+        // 关闭预览不自动回退 type
+        let again = c.normalize();
+        assert!(!again);
+        assert_eq!(c.settings.out, "clip");
+        c.settings.desktop_bar = false;
+        assert!(!c.normalize());
+        assert_eq!(c.settings.desktop_mode(), DesktopMode::None);
+    }
+
+    #[test]
+    fn save_roundtrip_corrects_preview_type() {
+        let root = temp_root("overlay-normalize");
+        let mut c = Config::default();
+        c.settings.desktop_bar = true;
+        c.settings.desktop_preview = true;
+        c.settings.out = "type".into();
+        c.save(&root).unwrap();
+        let (loaded, _) = Config::load_with_report(&root);
+        assert!(!loaded.settings.desktop_bar);
+        assert!(loaded.settings.desktop_preview);
+        assert_eq!(loaded.settings.out, "clip");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

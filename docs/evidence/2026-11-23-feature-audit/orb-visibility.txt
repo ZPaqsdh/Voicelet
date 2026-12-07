@@ -1,0 +1,3 @@
+32828|False|MiniVoco Orb
+32828|False|MiniVoco Status
+32828|True|MiniVoco

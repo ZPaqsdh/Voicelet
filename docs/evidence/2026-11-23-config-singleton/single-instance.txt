@@ -1,0 +1,29 @@
+日期：2026-11-23
+构建：app/minivoco.exe SHA-256 5c3b3b25cd79f0e06af9a309409c243e0680534acce8cd31746d023c7b46ecaa（已移除测试豁免）
+
+1) 生产实例（PID 2492）运行中，第二次启动 app/minivoco.exe：
+   second_exit=0，进程列表仍只有 PID 2492；
+   日志：已有实例（全局单例），激活主窗后退出，未创建窗口/钩子。
+
+2) 不同 root 测试副本（_tmp/config-test2）在全局实例运行时启动：
+   second_root_exit=0，只剩 PID 26208；
+   日志同样记录全局单例，证明不是按目录隔离。
+
+3) 主窗隐藏到托盘（set_visible(false)）后启动第二实例：
+   FindWindow 找到隐藏主窗 hwnd=2820012，vis=False；
+   第二实例退出后 vis=True，主窗恢复显示。
+
+4) 快速连续启动两次（Start-Process 同时两次）：
+   最终只剩 PID 14716 一个 GUI 进程；失败的一侧记录“已有实例”。
+
+5) 测试豁免已移除：带 MINIVOCO_ALLOW_MULTI=1 启动同路径/不同 root 副本均退出；测试必须先退出正式实例。
+   生产快捷方式不带该变量。
+
+6) 最终构建 f8a59b 复测（2026-11-23 02:40–02:41）：
+   - 生产 PID 31836 运行中，同路径带 MINIVOCO_ALLOW_MULTI=1 启动：exit=0，仍只有 31836；
+   - 不同 root 的 _tmp/weld-test 带 MINIVOCO_ALLOW_MULTI=1 启动：exit=0，仍只有 31836；
+   - 停止 31836 后快速同时启动两个 app/minivoco.exe：最终只剩 PID 32652；
+   - 日志：31836 “全局单例已获取 pid=31836”；两次失败启动“已有实例（全局单例），激活主窗后退出，未创建窗口/钩子”。
+
+7) 最终自证测试（完整副本 + 完整性门禁，2026-11-23 03:08）：
+   见 docs/evidence/2026-11-23-single-instance-verify/report.json，8/8 PASS，最终 PID 27092。

@@ -1,0 +1,228 @@
+# Changelog
+
+本项目的所有重要变更都记在这里。
+
+格式遵循 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/)，
+版本号遵循 [Semantic Versioning 2.0.0](https://semver.org/)。
+
+## [Unreleased]
+
+### Added
+
+- **AI 纠错研究轨（R1）**：新增 `docs/research/ai-correction.md` 与 ADR-016 草案；明确解码期偏置/本地小模型/云 LLM 三路线、数据不出机、diff 预览+人工采纳、金标集评估与超时回退。仅研究，不实现。
+- **版本一致性（P7）**：安装器/卸载器通过 `build-support/winres.rs` 生成版本资源（OriginalFilename 分别为 voicelet-setup.exe/uninstall.exe）；主窗关于页版本由 `__appVersion` 推送；新增 `verify/version-consistency.ps1` 并纳入 run-all。证据 `docs/evidence/2026-12-07-version-consistency/`。
+- **三资产本地 dry-run（P6）**：`packaging/build.ps1` 构建在线安装器、完整安装包（含 WebView2 x64 离线安装器）与便携 ZIP；`fetch-webview2.ps1` 拉取 294MB 离线安装器；`verify-release.ps1` 校验 manifest/SHA256/包内结构。在线安装器内置卸载器，完整包为 setup-full.zip（解压运行）；签名/真实 Release 上传待 P8。证据 `docs/evidence/2026-12-07-release-assets/`。
+- **安装核心 / 安装器 / 卸载器（P5）**：`voicelet-install-core` 实现载荷复制、install.json、IShellLink 快捷方式、HKCU/HKLM 卸载项、HKCU 自启、保留/删数据卸载；在线模式下载 manifest/payload、SHA256、tar 解压。安装器 UI 接真实进度，卸载器默认保留用户数据。证据 `docs/evidence/2026-12-07-install-core/`。全机 UAC、WebView2 内置安装器与三资产打包仍待 P6/P8。
+- **三根分离（P4）**：`voicelet-shared::paths` 解析程序根/数据根/模型根；安装版以 `install.json` 标记，数据根 `%LOCALAPPDATA%\Voicelet`，便携版保持单根；WebView2 UDF 固定数据根；安装版首次启动复制旧 config/data 到数据根。`preflight` 报告增加 data_root/model_root/installed；UI/stream/runtime 用程序根，config/data/logs/models 用数据根。证据 `docs/evidence/2026-12-07-three-root/`。真实 GUI stage 待生产实例关闭后补跑。
+- **纯数字/符号/过短待确认门禁**：识别结果归一化后先过 `voicelet_shared::gate`；纯数字、纯符号、语义字符少于阈值时不自动上屏，写入历史 `held/reason`，主窗“待确认”横幅提供确认上屏/复制/丢弃；预览模式用 `__pvHold` 显示“待确认 · 未上屏”，不自动发送。设置页新增“纯数字/符号”开关与“过短内容”阈值（默认 2，可关）。证据：`gate` 单测 6/6、UI 无头断言、`verify/numeric-gate-check.js`。
+- **安装器 UI 原型（ADR-013）**：原生 Rust 单文件/单窗口七页（欢迎/许可/位置/选项/环境/进度/完成），真实环境探测、用户/全机切换、交互 Demo；不执行真实安装。证据 `docs/evidence/2026-12-04-installer-ui-prototype/`。安装核心/三根分离/卸载器/UAC/在线离线打包仍未开始。
+- **首启 v1 落 app**：欢迎→麦克风→模型→测试，无跳过；环境/麦克风/模型/输出落框四道门禁；右侧准备栏；真实 CABLE WAV 识别 15 字进入测试框。证据 `docs/evidence/2026-11-27-onboarding-v1/`。
+- **原生环境预检**：`src/preflight.rs` 检查 WebView2/Windows/runtime/ui/目录可写/磁盘/音频；`--preflight-json`；缺失时原生提示并退出 2；WebView2 UDF 显式到 `data/cache/webview2`。
+- **本地模型导入校验**：`download::validate_dir` + `PickModelDir`；Qwen 按 tokenizer、SenseVoice/FireRed 按目录 marker 区分；设置页“浏览”与首启共用。
+- **投递结果回传**：`deliver_text` 返回 `{mode,chars}`，首启测试框只有文字真的进入才通过。
+- **热键保留组合拒绝**：Win+*、Alt+Tab/Esc/F4、Ctrl+Esc、Shift+F10 等不再允许。
+- **开发版优先顺序与延期发布记录**：新增 ADR-012（开发版/首启优先，发布工程延期）、`docs/architecture/voicelet-shipping/installer-deferred-design.md`（三产物、原生安装器 UI、默认路径未决、三根/UDF、版本模块、快捷方式/自启、用户环境清单）。`项目跟踪.md` 新增唯一推进表。
+- **首启四页样板**：`prototype-html/onboarding-v1.html` 完成欢迎→麦克风→模型→测试；18/18 无头交互、49/49 图标对齐、S7 PASS-WITH-RISK。生产已按此落 `app/ui`（见上条），样板保留作视觉对照。证据 `docs/evidence/2026-11-27-onboarding-prototype/`。
+- **发布结构目标态与结构图**：新增 `docs/architecture/voicelet-shipping/`，覆盖公开仓库、构建/签名流水线、便携发布物、运行时四层边界；附可交互 HTML、证据索引与 9/9 无头检查。说明目标态，不代表发布工程已完成。
+- **文档总索引/证据索引/归档索引**：新增 `docs/README.md`、`docs/evidence/README.md`、`docs/archive/README.md`，把“去哪找”与“什么已归档”从 README 里拆出来。
+
+### Fixed
+
+- **BUG-083**：流式预览框多行文字压住“正在听…”状态行。`.card` 栅格首行由固定 `var(--preview-line)` 改为 `minmax(var(--preview-line), auto)`，文字增长时状态行正常下移；超过 6 行仍在预览框内部滚动。Edge/WebView2 同内核 520×330 矩形断言：1/2/6 行均不重叠，六行内部滚动 160>134；`verify/preview-prod-check.js` 增加两行/六行回归断言。证据 `docs/evidence/2026-12-07-preview-multiline-overlap/`。
+- **BUG-019 / BUG-076 / BUG-077 / BUG-078**：本机模型浏览校验、首启可跳过、输出假通过、“进度自动保存”文案；见 `BUG记录表.md` 与首启证据。
+- **BUG-018（残余）**：设置页“下载至”注释补文件夹图标与“改路径后下载与加载都跟随新路径”说明；计算设备 GPU 档仍随 BUG-016/M6。
+- **BUG-080**：热键拒绝 Win、Esc、Alt/Ctrl+Tab、Alt+F4、Shift+F10、Alt/Ctrl/Shift+Space、Ctrl+Alt+Delete、裸多修饰键；前端校验与后端 `SaveConfig`/`normalize` 双层兜底。
+- **BUG-019**：手输模型目录统一走后端 `validate_dir`；失败提示并恢复已生效路径，成功才保存，下一次识别立即使用新目录。
+- **BUG-015**：模型缺失时启动/录音前即拦截；未就绪禁用录音按钮，缺口说完才报。每次识别重开 CLI 子进程按 ADR-002 保留。
+- **BUG-074**：生产预览框 listening 录制标复验为 11px 红方块（radius 3px、recpulse、无波形），证据 `docs/evidence/2026-11-27-m11-bugfix/BUG-074/`。
+- **BUG-075**：生产预览框 listening 态复验实时标点（真实 live 样本显示逗号/顿号），live tokens 与单测同轮复跑；真人长听写并入 Gate 4。
+- **BUG-081 / BUG-082**：首启全窗覆盖标题栏导致窗口无法拖动；麦克风来源分段按钮样式不统一、选中态不清。已改说明卡+顶部拖动区。
+- **BUG-079 / BUG-080**：环境预检与热键保留组合拒绝已实装；WebView2 缺失 VM 与热键逐组合复测仍待办。
+
+### Changed
+
+- **仓库治理（2026-12-08）**：仓库重建为干净历史，旧 `.git` 已打包留档；`verify/` 的 Edge profile、截图、一次性实验页移出，保留门禁脚本与最小夹具；`docs/evidence` 只保留被文档引用的 104 个文件，完整证据归档到项目外；`对抗测试/`、`app/backup/`、重复根 `runtime/` 移出仓库。新增 [`docs/03-研究/已知问题与根因.md`](docs/03-研究/已知问题与根因.md)，把已修/未决问题按根因与防回归整理成可查询索引。
+- **主窗图标/Alt+Tab 自动检查**：`window-icon-check.ps1` 验证主窗图标句柄、APPWINDOW、非 TOOLWINDOW；检查后恢复隐藏。图标图形仍人工看。证据 `docs/evidence/2026-12-07-window-icon/`。
+- **安装器取消 UI 验证**：190MB 假载荷复制中按左箭头取消，程序根清理、未写卸载键；`--no-desktop/--no-startmenu` 测试参数已接。证据 `docs/evidence/2026-12-07-install-cancel/`。
+- **安装器取消**：Progress 页新增“取消安装”，取消标志贯穿离线复制与在线 curl 下载；取消后未完成的程序根清理。`InstallJob` 单测覆盖立即取消。三资产已重打包。
+- **在线安装负向验证**：SHA256 不匹配与 manifest 404 均明确失败、未创建程序根/未写注册表。证据 `docs/evidence/2026-12-07-online-negative/`。
+- **在线安装 HTTP 路径验证**：本地 HTTP manifest → 下载 portable zip → SHA256 → 安装成功；`file://` 之外的网络路径已覆盖。证据 `docs/evidence/2026-12-07-online-http/`。
+- **卸载器确认框实机测试**：`uninstall-ui-check.ps1` 真实点击两次 MessageBox，保留/删除数据两条路径均通过；程序根/卸载键清理，临时卸载器自删。证据 `docs/evidence/2026-12-07-uninstall-ui/`。
+- **签名链路自测**：`packaging/sign.ps1` 增加无 signtool 时的 `Set-AuthenticodeSignature` 回退；自签名证书端到端签名成功，证书清理完整。真实 CA 签名仍待 P8。证据 `docs/evidence/2026-12-07-signing-pipeline/`。
+- **最终 GUI 套件复跑**：`run-all -Gui` 14 项全 PASS（含 bar-click 修复后）；证据 `docs/evidence/2026-12-07-final-gui-suite/`。生产实例已重启。
+- **P8 签字清单与签名校验**：新增 `docs/release/p8-gate4-checklist.md`（主程序/安装卸载/干净 VM/签名 Release）与 `packaging/check-signatures.ps1`；当前资产未签名，按预期 FAIL。
+- **全机安装 UAC 提权**：安装器选“全机安装”时用 `ShellExecuteExW runas` 重启自身，提权实例直接进 Env 页继续；卸载器检测 `install.json.scope=all-users` 时同样以管理员身份重启临时卸载器。真实 UAC 弹窗/取消回退仍待实机签字。
+- **P8 发布脚手架**：新增 `.github/workflows/release.yml`（测试→抓 WebView2→构建→可选签名→校验→artifact/draft release）、`packaging/sign.ps1`、`packaging/release-notes.md` 与打包说明；仍未配置证书/真实 Release，P8 继续等 Gate 4。
+- **完整安装器改单文件 SFX**：`setup-full.exe` 尾部携带 payload+WebView2 bundle，运行时自解压；不再发 setup-full.zip。`verify-release.ps1` 校验尾部 magic/length 并解出 payload。证据已刷新。
+- **真实 stage 门禁复验**：预览多行拆为独立 `preview-multiline-check.js`；`preview-prod-check.js` 标记断言按 DPI 容差；缺预览模型/纯数字 UI 检查改为可拦截 IPC 的确定性断言。真实 Wry stage 全部通过；生产 exe 已部署并重启。证据 `docs/evidence/2026-12-07-real-stage-gates/`。
+- **发布工程计划（P0）**：新增 ADR-014（安装器/卸载器拆为 Cargo workspace 独立 crate、共享 UI/路径/版本薄层）与 ADR-015（三根分离 + install.json、安装版程序根 2 个 exe、便携版 1 个 exe、WebView2 UDF 到数据根）；发布矩阵定为 3 资产（在线安装器/完整安装器/便携 ZIP）；完整安装器内置 WebView2、不带模型。仅决策与文档，代码未动；执行顺序见 `项目跟踪.md` 2026-12-07 计划与批准计划文件。
+- **Logo 全链路统一**：exe/任务栏/托盘/主窗标题栏/首启/安装器全部改用同一张完整 D2 话泡角色，只缩放不改样式；16–256 PNG 与 ICO 全部从完整图形重建，旧 small/mid 简化稿废弃。主窗为 `with_html` 注入，图标改为内嵌 data URI，修复标题栏空框。证据 `docs/evidence/2026-12-04-logo-unification/`。
+- **项目迁移与改名**：整库从 `F:\MiniVoco` 迁至 `D:\AAA\APP\MiniVoco`（43,655 文件 / 12.846GB，0 失败），随后目录改名为 **`D:\AAA\APP\Voicelet`**，与产品同名；`app/models` 联接点重建，脚本/文档路径更新 103 个文件；大项目白名单与入口文档已登记。旧 F: 副本已按用户要求全部清理（moved/backups 送回收站，test 永久删除），不保留原始备份。证据 `docs/evidence/2026-11-27-project-move/`。
+- **首启交互**：麦克风来源改为“SayAll 无线麦 / 系统麦克风”两张说明卡，默认按 SayAll+CABLE 状态选择；首启顶部标题条可拖动窗口（实测位移 100×100）。
+- **开发版优先**：安装器/三产物/CI/签名/版本模块/三根分离全部延期到 M11/M12 之后；当前先做新首启、环境预检、麦克风/模型门禁、输出落框与 Gate 4 实机验收（ADR-012）。
+- **程序根**：移除 `F:\MiniVoco` 回退，缺 `runtime/`/`ui/` 时明确报错；历史条目改用当前引擎/设备。
+- **生产 app**：`app/voicelet.exe` 更新为预检/首启 v1 构建；主界面冒烟通过，`onboarded` 仍按用户配置。
+- **许可证**：项目改为 Apache-2.0，新增 `LICENSE`，`Cargo.toml`/README/项目跟踪同步；第三方声明与模型许可仍待补。
+- README 增加“文档导航”，并明确 `app/` 当前只是研发交付目录、正式发布物是 portable ZIP（主包不含模型）。
+- 项目跟踪/操作规范/AGENTS 同步：当前版本 0.2.0（内部）、Voicelet 品牌、当前 UI 入口 `app/ui/index.html`、发布前阻断项与归档状态。
+
+## [0.2.0] - 2026-11-26
+
+### Added
+
+- **实时流式预览框（第一版，生产默认关闭）**：接入 sherpa-onnx C API 在线识别（专用中英双语流式模型，包 458MB / 安装约 60MB）；热键触发即弹出，未说话闪点，说话中实时 partial；停录后离线模型定稿、热词强高亮/模型差异弱提示；4 种发送动画（收拢发光/上浮模糊/纸飞机/延迟粘贴）；支持任务栏上方与 Win32+UIA caret 跟随（失败回退底部）。设置页新增预览模型下载/位置/动画；生产保持 `desktop_preview=false`、`out=type`，待真机验收粘贴落点、UIA caret 与下载 UI 后再启用。证据 `docs/evidence/2026-11-24-live-preview/`。
+- **“文字输出”双开关：语音条 / 文字预览框（BUG-066）**：设置页文字输出新增两个互斥开关；打开预览自动切到剪贴板并禁用直输/速度，两个都关=桌面无浮层。预览仅在文本开始输出时出现、完成后 5 秒隐藏；错误用同一 Stream 窗口显示红色错误卡，不再弹 Bar。命令层强制互斥，Bar 模式 Stream 不显示、Preview 模式 Bar 不显示；手改 `preview+type` 由 normalize 纠正。真实 WAV 三模式验证：bar=69/stream=0、preview=0/103、none=0/0，均 both=0；生产 exe `fc4a4255…b1e9`。证据 `docs/evidence/2026-11-23-desktop-overlay-modes/`。
+- **语音条 Face ID 状态流（BUG-065）**：停录后 150×30 胶囊在 200ms 内缩成 30×30 圆，识别 + 实际打字全程显示 spinner；`deliver_text` 返回（最后一个字/粘贴完成）后立即变成绿勾，停留 1000ms 再 180ms 淡出/缩小。错误改为红色实心圆 + 白色 X，无文字；停留按“没收到 2000 / 设备 2600 / 没听清 2800ms”。录音态保留 17 根实时柱、24px 条带、9.5px 计时；无静态柱、无旧 busy/ok 文字。非录音态用窗口 region（40×40）让透明 gutter 点击穿透；录音态用 `WH_MOUSE_LL`（只在录音时安装）点击胶囊停止。新增 `--bar-flow-test`、`--bar-wav-test=<wav>` 自检入口与 `verify/bar-*.ps1`；`cargo test --release` 42/42。证据 `docs/evidence/2026-11-23-voice-bar-prod/`，生产 exe SHA-256 `d2e30645f966dffa2b060fed0219145701d90aa9c71e0e921ec92cf629257570`。
+- **英文单词首字母大写（BUG-063）**：识别后在热词/拼音纠错之后、句尾标点之前做 Title Case；每个全小写英文单词首字母大写，URL/邮箱/代码/路径/数字/下划线/连字符和已有大小写混用词（GitHub/iPhone/API）保持原样；中文不动。设置-文字输出新增“英文首字母”开关，默认开启，旧 config 缺字段也按开启处理。历史、流式显影、直输、剪贴板使用同一份结果；`cargo test` 38/38。证据 `docs/evidence/2026-11-23-english-capitalization/`。
+- **Rare UI streaming-response 流式显影（BUG-062）**：主窗识别历史顶部新增“最近一次识别”卡，桌面新增任务栏上方 Mock 流式浮层；按实际 SendInput 进度逐词显影，使用官方真值 blur(4px)+translateY(4px)+.35s spring、2px 光标 1.05s 闪烁、中文 1–3 字/标点/英文词切分；完成后主卡保留可复制/按组件节奏重播，浮层 5 秒自动隐藏且不抢焦点。外部微信/Word 的文字无法由 MiniVoco 加模糊，本轮仅做软件自身两处回显。证据 `docs/evidence/2026-11-23-streaming-response/`。
+- **模型下载确认/进度模态框**：模型选择器与首启下载入口改为先确认模型名、体积、目标路径；下载中显示百分比、已下载/总量、速度、状态，支持取消与失败重试；成功显示校验路径并可切换模型。后端补 `done/total` 进度、取消信号、Job Object 清理；风格按 Rare UI/shadcn 特征自绘（项目非 React+Tailwind，未直接引用组件源码）；下载源支持 GitHub 官方 + gh-proxy.com + ghproxy.net，手动选择/自动回退/下载中换源，并对代理包做官方 sha256 校验。首启与设置页共用。证据 `docs/evidence/2026-11-23-adversarial-fix/download-confirm.png`、`download-modal.png`。
+- **三款模型真实下载与切换**：SenseVoice-Small、Qwen3-ASR-0.6B、FireRedASR2-CTC 全部改为官方 GitHub release 真下载（curl 进度 + Rust 原生 bz2/tar 解压 + 各自必需文件校验），下载完成才写 `downloaded` 并刷新状态；模型选择器/首启不再显示「未开放」，任意已下载模型可切换并进入识别参数（Qwen 用 conv_frontend/encoder/decoder/tokenizer，FireRed 用 CTC + tokens）。新增 `--download-model=DIR --download-engine=qwen|firered` 自测/修复入口。Qwen 官方一键包为 0.6B，FireRed 采用更快的 FireRedASR2-CTC。
+- **热词真实纠错**：正确词转拼音做同音/近音窗口匹配，易错写法优先精确替换；`fuzzy` 开关控制模糊层，SenseVoice 不支持解码期热词已在 UI 明示。单元测试 5/5 + 真实 ASR 端到端 `放时间→上班时间` 证据。
+- **原生 UI B2：文本/输入**：DirectWrite 中文（Microsoft YaHei UI）+ 系统字体回退；单/多行输入框、光标/选区、水平/垂直滚动、`Ctrl+A/C/X/V`、剪贴板换行归一化；Win32 `WM_IME_*` 接入微软拼音——内联组合串（蓝色下划线）、候选窗贴光标、空格提交、焦点丢失取消组合。新增 `verify/native-ui/b2-check.ps1`（42 项断言：含真实鼠标拖选、多行上下/Home/End、Emoji 代理对、IME Esc 取消、125%/150%/200% DPI、滚动收敛）与 `docs/evidence/2026-11-22-native-ui-b2/`；B2 自测 PASS，待 G-B2，B3 未开始。
+- **桌面语音条**（voice-note 形态）：150×30 胶囊（按钮 22 / 柱宽 1.5 / 时间 9.5px），独立置顶窗口、任务栏上方居中、不抢焦点、不进任务栏与 Alt+Tab；录音态红底、柱高由真实 RMS 驱动并从右往左流逝，识别/完成/失败只换图标与颜色。
+- **全局热键改用 `WH_KEYBOARD_LL` 低级键盘钩子**：支持右 Alt 这类纯修饰键按住说话，主窗关闭/后台照样触发，不再吞掉普通键；按住/切换两种模式。
+- **模型状态推送**：后端按磁盘实际状态推送真实模型目录与 `model.int8.onnx` / `tokens.txt` 是否存在，「已下载」不再写死；自定义路径等于默认路径时仍按空串存，保持跟随软件根目录。
+- **本地检索**：搜索框同时检索热词库、学习记录、识别历史，显示「已检索 N 处本地来源」+ 三张命中卡片 + 前 6 条命中。
+- **组件库实装**：主题选择器真实迷你预览（浅/深/跟随系统）、删除按钮桶盖旋开 + 面板滑出 + 确认变勾、提示扇形堆叠 + 悬停展开 + 关闭、点阵球接真实电平、导航滑动指示条 + 指针邻近位移、数字滚轮缓出 + 边缘渐隐。
+- 语音条自检 `--bar-test`（`MINIVOCO_BAR_TEST_SECS` 可调时长）、打字自检 `--type-test`。
+- **模拟打字补完整**：逐字注入 + 0.8–1.2 确定性节拍抖动 + 标点停顿（句末 240ms / 句内 90ms）+ 每 5 字回传进度；状态胶囊变「上屏中 N/M」并带微光扫过；连续注入失败 5 次回退剪贴板。
+- **自绘无边框标题栏**：去掉系统标题栏，改为可拖拽标题栏 + 自绘最小化/最大化/关闭（关闭 = 收进托盘）。
+- **图标补齐**：左侧导航 4 个、卡片标题 8 个，均按原型 Lucide 路径；滚动条改 8px 细样式。
+- **主窗圆角与外阴影**：软件本体整体 12px 圆角（不是内部组件），窗口四周留 24px 透明边用于投射淡阴影 `0 12px 32px -8px rgba(0,0,0,.16)` + 1px 描边，暗色单独一套更深阴影；窗口与 WebView **双层都设透明**，圆角外真正透出桌面。
+- **关于页真实路径**：程序目录 / 模型目录 / 配置文件 / 日志文件 / 模型下载源，全部由后端按磁盘实测推送；去掉与「程序位置」重复的一行。
+- 启动参数 `--page=p-xxx`：直接打开指定页面，便于自检与截图。
+
+### Changed
+
+- **品牌重塑：MiniVoco → Voicelet**。产品名、窗口标题、托盘菜单/tooltip、顶栏字标、关于页、首启标题、日志路径全部改为 Voicelet；中文副标题保留“本地离线语音输入”，中文不另造品牌。命名依据与撞名初筛见 `docs/brand/naming-evaluation.md`，决策见 `docs/adr/ADR-011-rebrand.md`。
+- **视觉对齐收口**：所有图标改为固定图标盒 + flex，移除 `.ic` 的 `vertical-align` 假修复；顶栏状态胶囊改真实 6px 圆点；多行开关行标签对齐第一行；下载弹窗图标/标题、首启混排标题、导航/卡片/按钮/日志标题统一光学偏移；预览浮层改首行 grid，圆点/方块/环/勾/X 同心，error/done 文字同排，修正 `--ease` 未定义和 text/meta 裁切。DOM 几何审计 20/20 主窗 + 6/6 预览状态通过，证据 `docs/evidence/2026-11-26-visual-alignment/`。
+- **新应用图标**：D2 话泡角色（墨黑圆角方块 + 纸白话泡 + 眼睛/微笑 + 声波），新增 16/20/24/32/40/48/64/128/256 多尺寸 PNG 与 `voicelet.ico`；exe 资源 ID 1 内嵌图标与 VERSIONINFO，主窗 `WM_SETICON` 设置 16/32，托盘 `Icon::from_resource(1, (32,32))`。图标方向 16px 自测见 `docs/evidence/2026-11-26-icon-directions/`。
+- **单实例升级兼容**：新 exe 同时持有 `Local\Voicelet-singleton` 和旧 `Local\MiniVoco-singleton` 一个版本周期；旧 exe 在新 exe 运行时无法起第二个托盘/热键钩子。
+- **自启动迁移**：旧 HKCU Run 值 `MiniVoco` 只在指向 `minivoco.exe` 时迁移到 `Voicelet`，先写新值回读成功再删旧值，快照写 `data/rebrand-migration.json`；陌生路径不覆盖。
+- **日志迁移**：新日志 `data/logs/voicelet.log`；首次启动复制旧 `minivoco.log`，旧文件保留。
+- **数据零改动**：`config.json`、`data/`、`models/` 目录名与字段不变；`app/models` junction 不动；安装目录 `F:\MiniVoco` 本阶段不重命名。
+- 包名/产物改为 `voicelet` / `voicelet.exe`；版本 0.1.0 → 0.2.0；`build.rs` 使用 embed-resource 嵌入图标与版本信息。
+- 旧 exe `app/minivoco.exe` 保留，Gate 4 验收通过后才改名 `.legacy` 作为回滚。
+
+- **预览框录制标改回红色方块（BUG-074）**：生产 `app/ui/preview.html` 原先仍沿用旧 `.dot + .bars` 四柱波形；现在删除波形/闪烁点，改为原型同款 `.rec-shape`：armed 呼吸圆点、listening 11px 红色圆角方块（r=3px，脉冲）、correcting 琥珀方块、finalizing 旋转环。v1 Lab 52/52，截图见 `docs/evidence/2026-11-26-preview-square-recording/`；待重启生产加载。
+- **移除纸飞机发送动画（2026-11-26）**：预览发送动画删除 `plane` 选项/代码/SVG 与配置白名单；旧配置 `preview_anim="plane"` 会回落 `float`。最终保留 `float`（默认）、`collapse`、`delayed` 三种。生产 UI 与预览卡同步移除，无纸飞机残留。
+- **发送动画定稿旧版“上浮模糊淡出”（2026-11-25）**：用户决定停止迭代新发送动画，预览默认改为 `float`：发送时绿勾、动画开始即粘贴、结束后停留 700ms；`config.preview_anim`、Rust 默认/兜底、设置页下拉同步为 float。v2 的圆点跳跃/下坠仅保留为已否决原型，不进入生产。生产 exe `0b4152c7…de890`、UI `3acdab93…e7dd`，配置已写 `preview_anim=float`。
+- **标点合并为单一开关、打字速度档位拉开（BUG-071）**：删除独立的「句尾标点」开关，只保留「自动标点/断句」：开=按停顿和语义补句中逗号、句末标点和断行；关=保留识别原文，不添加也不删除标点。旧配置 `punc` 字段保留但不再生效。打字速度改为 fast/normal/slow = 12/45/140ms/字（约 80/22/7 字/秒），标点停顿同步缩放（120/40、240/90、360/140ms），并用高精度 waitable timer 避免 Windows 15.6ms 粒度抹平档位。速度只在「模拟打字（直输）」生效；剪贴板/预览下禁用并显示原因，不再出现“可选但无效”。正常日志新增 `上屏 N字 mode=… speed=… 用时…ms`。生产 exe `87bacdb2…d2a3`、UI `9b403757…a1bf`；证据 `docs/evidence/2026-11-24-punctuation-speed/`。
+- **设置页输入检测改为手动设备连接测试（BUG-064）**：删除常驻“输入电平”条、百分比和 `levelTest`；改为“点击检测”按钮，按所选设备严格打开一次并立即释放，成功显示绿色“设备已连接”，失败红色“设备未连接”。不再在设置页后台自动占用麦克风；切页/换设备只复位。`cargo test` 40/40。证据 `docs/evidence/2026-11-23-mic-status/`。
+- **UI 生成入口切换**：`app/ui/index.html` 作为唯一实际交付源；历史 `verify/build-app.js` 模板与当前壳层已不同步，直接运行会覆盖下载/窗口修复，因此加了防误覆盖保护（无 `--force` 拒写，先备份）。后续界面修改直接改 `app/ui/index.html`。
+- **主窗改为满窗、无外边距/外阴影**：`app/ui/index.html` 去掉 24px 透明边距、12px 圆角与 `.app` 外阴影（body padding 0、100vh、box-shadow none），修复用户反馈的“全屏不是全屏、空一段、阴影太浓”（BUG-041）；`verify/build-app.js` 同步，重建不回退。
+- **原生 UI 迁移终止**：用户 2026-11-22 决定停止 B4/B5/B6 与 1:1 复刻，继续交付 WebView2 界面（ADR-005，取代 ADR-004）；B1/B2 原生代码与证据仅作历史实验，不再作为交付路径。
+- 热键实现由 `RegisterHotKey` 换为 `WH_KEYBOARD_LL`：裸右 Alt 原先注册成功但永不触发，且普通键会被全局吞掉。
+- 语音条形态由 480×76 深色大胶囊返工为 150×30 voice-note（BUG-011 返工）。
+- 热力图由 12 周 × 11px 固定格改为 52 周 × 1fr 正方形格，横向铺满卡片（BUG-024）。
+- 模型下拉宽度 330 → 420，评分列固定 140px、右侧动作槽固定 56px（BUG-025）。
+- 页内语音条停止显示，录音提示只保留桌面浮条（BUG-023）。
+- 暗色主题补全 `html.dark` 令牌与按钮 hover，切主题时点阵球同步换色。
+- 空识别结果由「已上屏 0 字」改为提示「没听清」，且不写入历史。
+
+### Deprecated
+
+- 原生 Direct2D 主界面迁移（ADR-004）与 `minivoco-native.exe` / `--page=p-set` 实验路径；保留代码但不支持、不再开发。
+
+### Removed
+
+- 「句尾标点」开关及其“删除末尾标点”行为（BUG-071）；由「自动标点/断句」单一开关统一控制补标点与断句，关闭时不再删除识别原文标点。
+- 主窗左下角页内语音条（`.floatpill`，保留 DOM 仅隐藏，避免打断既有 JS 引用）。
+
+### Fixed
+
+- **长语音识别一直转圈、无输出（BUG-073）**：根因不是 ASR，而是 `textnorm::semantic_punct` 插入 3 字节中文逗号后只前进 1 字节，长文本连词（但是/不过/所以…）触发 `out[search..]` 的 UTF-8 边界 panic；worker 不返回，`rec_busy` 永不释放。修复搜索偏移为 `"，".len()`，新增 UTF-8 边界单测；同时加 ASR 子进程 30s 硬超时、剪贴板 3s 超时、整段识别 45s 看门狗，超时清 busy、报错、允许再次录音并丢弃晚到结果。同一个 15.9s 卡死 WAV 修复后 1505ms 输出 52 字；短 WAV 仍正常；`cargo test` 80/80；生产 exe `4fd9cb87…65a1`，PID 29648。证据 `docs/evidence/2026-11-26-long-audio-timeout/`。
+- **live/流式预览模型下载不下来（BUG-072）**：预览下载原先每个源只尝试一次、不续传；curl 继承已死的系统代理 `127.0.0.1:59371`，三源全部 curl 7；失败后 UI 又立即 `getPreviewModel` 把错误覆盖成“未下载”。现在预览与 `--download-model` 共用同一重试 helper：同源断点续传最多 64 次、无新增才换源、`__NORANGE__/__STALL__` 换源、错误前缀清理；curl 统一直连（`--noproxy *`）；进度按消息变化推进；失败保留详细原因且按钮可重试。真实回归从 22,670,720 字节断点续传到 458,187,351 字节，SHA256 `2b7c6332…d9553d7` 校验通过并安装四件套；另做 4MB 首包断流故障注入，curl 18 后自动从 `Range: bytes=4194304-` 续传完成。生产已安装同一模型。顺带修复 `[hidden]` 被 `.mini/.note` 覆盖导致“已下载”后按钮/空进度条仍显示。证据 `docs/evidence/2026-11-25-final-float-preview-download/`。
+- **剪贴板模式下打字速度三档全部无效、体感无区别（BUG-071）**：生产 `out=clip` 时 `deliver_text` 直接粘贴，`type_text_animated` 不执行；旧 UI 只在预览开启时禁用速度。现在纯剪贴板也禁用速度并标注「打字速度（剪贴板不使用）」，切回直输立即恢复；直输三档实测 20 字 fast 470ms / normal 1396ms / slow 3556ms，文本一致，normal/fast=2.97、slow/normal=2.55。UI CDP、320px、生产只读检查均通过；单实例 7/7，托盘 1 live 无 ghost。
+- **文字后处理：英文 Title Case、自动断句/标点/换行、汉语数字转阿拉伯（BUG-070）**：英文全大写改为 Title Case（HELLO→Hello、DON'T→Don't），API/CPU/URL/PDF 等缩写保留；SenseVoice 改 `use-itn=0` 并新增 tokens/timestamps 解析；本地后处理按停顿 + 语义（问候、连接词、时间标签、问句）自动补逗号/句号/换行，**不执行“逗号/句号”语音口令**（用户明确不要）；汉语数字上下文转阿拉伯（计数串、位值、日期/时间/百分比/电话/小数、成语保护）；`\n` 改 VK_RETURN 真实换行，历史 pre-wrap；设置→文字输出新增“自动标点/数字转阿拉伯”开关。实测：TTS natural `你好，世界，今天天气不错，我们出去玩吧。`；numbers `2026年11月24日，早上9点至下午5点，50%。`；2s 停顿两行 `第1行内容/第2行内容。`；`五六七八九十十一十二十三十四→567891011121314`。`cargo test` 69/69；生产 exe `dab9a533…b0d1`，UI `185b6d30…cdf4`；证据 `docs/evidence/2026-11-24-text-normalization/`。
+- **没说话却上屏「嗯」（BUG-069）**：录音不再用单一峰值门限，新增本地人声门禁（自适应噪声底 + 过零率 + 60–400Hz 自相关浊音）：`voiced_ms < 160` 时不调用 ASR、不写历史、不上屏，只显示「没收到声音 · 说话时间太短」；通过后按首/末浊音帧 ±200ms 裁剪再送识别。ASR 后增加窄兜底：只含「嗯/呃/啊…」且浊音 <400ms 的文本也不上屏。生产历史中 3 条 0.6/1.12/1.9s 的 `U+55EF`「嗯」确认为底噪/敲击被送模型所致。实测全零/白噪/点击/100Hz 嗡声 0.6–4.2s 全部拒绝（voiced 0–20ms），`zh.wav` voiced 3120ms、生产 `last.wav` voiced 1360ms 通过；隔离副本 `white-1.2s` 历史 13→13，`zh.wav` 历史 13→14（识别 1401ms/12字）。`cargo test --release` 53/53；生产 exe `1adbeb2f…5b4c04`，UI 未改 `39c287a7…cf55`；证据 `docs/evidence/2026-11-24-silent-hallucination/`。
+- **语音条录音态体验（BUG-068）**：停录缩圆改为固定尺寸 `.capsule`/`.disc` 两层交叉淡入淡出，只动 opacity/transform；切 busy 前先停绘制、清 canvas、同步隐藏录音层，松键后不再有红柱残留在圆里。电平窗口 1600→约 10ms（按采样率换算），事件循环录音中 33ms tick、电平限 30Hz、只推可见 WebView，语音条可见时不再驱动主窗点阵；bar 绘制 60fps、快速起振/较慢回落。StartRec 先亮语音条再初始化声卡，StopRec 先切 busy/收波形再复制样本。隔离副本实测（b837→aa4e）：recLatency 118.3→22.5ms，stopLatency 411.1→6.6ms，capHidden 89.6→0ms，busy+80ms 的 `.cap` 从 visible/0.114 变为 hidden，录音中电平回调 0→10/78 次（30Hz），合成阶跃 10.1ms，draw 60.0fps（p95 16.8ms）；真实 VB-Cable 880Hz 音频 maxLevel/maxCur=1、结束后 233.4ms 回落。`cargo test --release` 48/48；四态/点击穿透 7/7/预览与无浮层/错误卡/生产单实例 7/7/托盘 1 live 均回归。生产 exe `aa4ef857…6bed`，UI 未改 `39c287a7…cf55`；证据 `docs/evidence/2026-11-23-bar-ux/`。
+- **测试模式 ghost 托盘图标（BUG-067）**：测试模式（`--bar-test/--bar-flow-test/--bar-wav-test/--type-test/--overlay-test`）不再创建托盘、不装全局键盘钩子；需要真实热键的普通窗口测试用 `--no-tray` 只跳托盘。测试脚本只处理指定副本，不再误杀生产。Windows 通知区溢出的 37 个 MiniVoco ghost 已通过重启 Explorer 清理，清理前 1 个实际进程 / 37 个按钮，清理后 1 个进程 / 8–9 个按钮（仅 1 个 MiniVoco tray）；`cargo test` 47/47。证据 `docs/evidence/2026-11-23-tray-hygiene/`。
+- **两个桌面浮层同时存在（BUG-066）**：不再让 StopRec 的 Bar busy 与 process_utterance 的 StreamStart 同时显示；`overlay_mode()` + `show_bar/show_preview_text/finish_preview` 统一门控，StartRec/StopRec/SaveConfig/Reset 主动隐藏被禁用侧。主窗“最近一次识别”卡不受影响。
+- **语音条与文字预览动效卡顿（BUG-066）**：bar `fit()` 缓存 canvas 尺寸/DPR、draw 限 30fps、计时按秒、隐藏暂停、电平仅可见时推；主窗流式卡 filter 只保留在动画 token 上、缓存 spans、rAF 合并进度、去掉逐字 query/scroll。实测 bar canvas width 重设 470→0、draw 470→79；主窗 querySw 131→0、filterMax 50→10、filterEnd 50→0。
+- **预览错误无桌面反馈（BUG-066）**：预览模式错误改用 Stream 红色错误卡（红边/红点/详细文案），5 秒隐藏；托盘状态下也可见；不再需要显示 Bar。
+
+- **悬浮窗建窗抢焦点导致文字上错窗口（BUG-065）**：winit 创建语音条/流式窗时，即使 `with_active(false)` + `WS_EX_NOACTIVATE`，前台仍会在 0.34s/0.44s 被短暂抢走；真实 WAV 端到端测试里文字因此没进 Notepad。现在 `resumed` 建窗前记录前台，建完后若被自家窗口抢占：普通启动还原主窗，自启动/自检还原原前台；若前台已属于其他应用则不碰。实测 Alt 录音前后前台始终 Notepad，文字落在 Notepad。
+- **语音条透明 gutter 抢点击 / 切透明样式导致 WebView2 空白（BUG-065）**：不再对宿主/子窗口切 `WS_EX_TRANSPARENT`（实测会让 WebView2 整页停止绘制），改用 `SetWindowRgn` 把非录音态窗口裁成中间 40×40；morph 200ms 后再裁。录音态用低级鼠标钩子识别胶囊点击并发送 StopRec。实测 gutter 20/20 点击穿透，录音中心点击停止，前台不变。
+- **成功勾晚于实际文字投递（BUG-065）**：`Cmd::Bar ok` 从 StopRec worker 移到 `process_utterance` 中 `StreamEnd` 且 `deliver_text` 成功之后、保存历史之前；`Cmd::Bar` 去掉调用方 `hide_ms`，停留时间统一由 `hold_ms` 决定。真实 WAV 录屏 5.2s（8 字）仍转圈，5.3s（9 字）勾出现。
+- **拼音模糊匹配升级为同音/近音/多音字（BUG-057）**：原先只做整词拼音完全相同的同音替换，且藏有 3 组全局硬编码。现在启用 `pinyin` heteronym、逐字比较多读音与声母/韵母近似/编辑距离 1，按词长限制总代价；删除硬编码，纠错只由用户热词决定。UI 改为“同音/近音、多音字自动纠正（仅汉字热词）”。新增 10 项拼音单测。
+- **学习闭环候选提取修正（BUG-061）**：`diffCandidate` 原先只扩一个汉字，把“放时间→上班时间”截成“放时→上班时”。改为左侧取 1 个、右侧最多取 2 个相同汉字上下文；CDP 实测生成完整候选，采纳后重启仍生效。学习仍然只来自历史页手动修改，不做模型训练。
+- **文字输出失败回退与句尾处理（BUG-058）**：`type_text_animated` 现在返回已输入字数，失败立即停止；`deliver_text` 在 fallback 时只粘贴未输入后缀，粘贴/Ctrl+V 失败不再吞；`Cmd::Output` 复用同一策略。关闭“句尾标点”只删末尾中英文标点，不再删全文；UI 标签同步。新增 6 项输出策略单测。
+- **悬浮球默认关闭并持久化（BUG-059）**：Rust 默认 `orb=false`，UI 初始不勾选且按真实布尔值绑定；开启/关闭/右键隐藏都写配置。实测默认隐藏、开启后重启仍显示、关闭后重启仍隐藏。
+- **关于页开机自启动（BUG-060）**：新增 `src/autostart.rs`（HKCU Run，reg.exe 隐藏调用）和关于页开关；`--autostart` 静默到托盘，第二 autostart 不抢焦点，普通二次启动激活主窗。注册表单测 + UI 集成测试通过。
+- **残缺测试副本缺 WebView2Loader.dll 弹系统错误（BUG-056）**：正式 `app` 目录 DLL 完整，报错来自单实例排查时遗留的 `_tmp/min-test`、`min-test2` 副本（只有 exe）。GNU 工具链下 DLL 是静态导入，缺失会在 `main` 前弹 Windows 加载器错误。已删除全部残留副本；新增 `verify/app-integrity-check.ps1` 检查主程序/WebView2Loader/ui/runtime/config，`verify/single-instance-check.ps1` 启动副本前强制完整性门禁；README 明示只能启动 `app/minivoco.exe`，移动需复制整个 app 目录。证据 `docs/evidence/2026-11-23-app-integrity/`。
+- **热词删除确认面板展开时移位（BUG-055）**：`.dpanel` 原是表格流内元素，0→62px 展开会改列宽，导致“操作”表头和删除键移动。改为绝对定位到删除键左侧的浮层（宽 65px、自带边框/阴影），`.delb` 固定宽度，不再参与表格布局；补 `aria-expanded/aria-controls`、同屏只开一行、确认/取消/超时同步状态。CDP 实测展开前后表头/单元格/按钮/表格宽度完全一致，320px 无横向溢出。证据 `docs/evidence/2026-11-23-delete-popover/`。
+- **热词/候选重启丢失与配置保存加固（BUG-053）**：本次热词消失的直接原因是 00:44–00:56 测试时把生产 `config.json` 换成空模板；同时保存链路存在直接覆盖写、无备份、解析失败静默回默认、坏条目拖垮整份保存、失败无日志等问题。现在 `Config::save` 使用 tmp + fsync + `.bak` + rename 原子写；`load_with_report` 主配置损坏回退备份并补回；`Hotword/HistEntry/Candidate` 逐字段容错，`normalize` 丢弃空/坏条目并按 `{word,wrong}` 去重；`SaveConfig` 失败写日志并 toast、恢复旧内存配置；前端改成最小合法 payload + `cfgReady` 门闩。已从日志恢复 7 个唯一热词（错误写法映射无法恢复），证据 `docs/evidence/2026-11-23-config-singleton/`。
+- **全局单实例（BUG-054）**：原互斥量按安装目录 root 命名，不同目录副本可并行；现改为会话级 `Local\MiniVoco-singleton`，第二次启动在创建窗口/WebView/钩子前发现实例，激活已有主窗（含托盘隐藏）后退出。已移除 `MINIVOCO_ALLOW_MULTI` 测试豁免：不同目录副本、带旧环境变量启动都会在创建窗口前退出，不再允许任何第二个 GUI。证据 `docs/evidence/2026-11-23-single-instance-verify/`（可复跑 `verify/single-instance-check.ps1`，7/7 PASS）。
+- **模型下载“有速度但百分比不动”（BUG-052）**：后端原先只在整数百分比/文案变化时推进度，Qwen 1%≈8.8MB，前几十秒 `pct=0` 导致字节、速度、进度条全部冻结。现在 `pct` 为两位小数，有新增字节每 250ms 推送一次，换源立即推送；UI 增加 `<1%` 两位小数与 6 秒“等待数据…”提示。同时修复源不支持 Range 时删 `.part` 从头下（生产日志 24.2MB→1.4MB）、curl `--retry` 截断文件、无卡死超时等问题：33/36 保留断点跳过该源，同源有新增最多续传 64 次，无新增/28/40 秒无增长直接换源，错误态新增“从头下载”二次确认。夹具 `0.00→0.11%`、真实 Qwen `0.07→0.58%`、连续 6 次断连续传到完成、无 Range 保留 500KB、卡死 30 秒停止均实测；`cargo test --release` 17/17。证据 `docs/evidence/2026-11-23-download-fixed/`。
+- **对抗测试第 1 轮 16 项 + 单实例（BUG-050）**：A-01 组合热键 `modifierOnly/modifier_only` 错位与 label `+ :`；A-02/C-01 热键录制器无 code/引导页不复位；A-04 2000 条热词 O(n²) 冻结；A-05 热力图 UTC 与本地日期错位；B-01 重名候选删除却提示成功；B-02 同 root 双开（改为 root 互斥量+激活首实例）；B-03 强杀后 curl 残留/无续传（Job Object + `--continue-at` + 日志）；C-02 日志弹窗焦点逃逸；C-03/C-04 深浅主题对比度；C-06 小命中区；C-07 模型下拉 Esc；C-08 导航键盘；C-09 320/420 窄窗裁切；C-10 长历史折叠。证据 `docs/evidence/2026-11-23-adversarial-fix/`。
+- **球/悬浮胶囊触发状态机（BUG-049）**：热键同时被全局钩子和页面 keydown/keyup 触发、录音停止后识别期可再起一段导致旧结果覆盖新状态、胶囊停止按钮没有 IPC、球/胶囊延迟 Stop 会反向开始、纯左 Alt 被 Alt+Tab/菜单误触。现在热键只走全局钩子；新增 `rec_busy` 与启动拒绝；球点击携带 stop 意图、胶囊只发 StopRec；胶囊隐藏加独立定时器 + 显示代次；纯修饰键 220ms 内出现其它键 Cancel，快速 Alt+Tab 在 keyup Cancel。验证序列 `docs/evidence/2026-11-22-trigger-audit/`。
+- **悬浮球方形红光（BUG-048）**：56px 球只留 8px 窗口余量，22px 红色 box-shadow 被 72×72 矩形 WebView 裁成方形光边；窗口也没有圆形区域。现在红色光晕改为窗口内圆形 radial-gradient（到边缘前衰减为 0），并 `CreateEllipticRgn + SetWindowRgn` 把整个悬浮球窗口裁成椭圆，显示/定位后重新套用；错误态红光 1.8 秒自动回 idle。GetWindowRgn 返回 COMPLEXREGION，box 0,0,71,71；证据 `docs/evidence/2026-11-22-orb-round/`。
+- **模型下载链路闭环（BUG-046）**：此前「已下载」来自配置/默认值，模型文件不存在也会显示已下载；换模型目录不刷新；GNU tar 把 `F:\` 当远端主机导致真实下载 100% 后解压失败。现在前端状态以 `__realModel` 磁盘校验为准并即时重渲染，`mdir` 变更/浏览后重新 `getModel`，`config.downloaded` 由后端按磁盘纠正；解压改为 Rust `bzip2` + `tar` 原生完成，不再依赖 Git GNU tar / 7-Zip；下载前要求 `model.int8.onnx + tokens.txt`，原子锁防重复，失败回滚不假「已下载」；首启第 1 步接真实进度并在完成后解锁下一步。验证：夹具 UI 成功/失败/首启三条路径 + 真实公网 165,783,878 字节下载与识别；证据 `docs/evidence/2026-11-22-download-chain/`。
+- **空闲时屏幕中部露出白色语音胶囊（BUG-045）**：语音条隐藏时只移到 -10000 但仍是 `WS_VISIBLE`，被窗口枚举/外部移动后露出。改为 `SW_HIDE`，显示时先定位再 `SW_SHOWNOACTIVATE`；重启验证 `MiniVoco Status vis=False`，桌面不再有 0:00 胶囊。
+- **使用热力图展开面板穿模（BUG-044）**：日期统计面板由 `position:absolute` 浮层改为文档流 `display:block`，展开后把搜索/历史列表下推，不再遮住 52×7 网格；`verify/build-app.js` 同步。
+- **满窗后标题栏拖不动、窗口按钮无反馈（BUG-042）**：移除 `.titlebar` 的 `-webkit-app-region:drag`，统一走 JS 指针拖动；最大化时拖动先还原再移动；窗口按钮补 #e4e4e7 hover、#d4d4d8 active + scale、关闭键红底 hover、focus-visible 与 tooltip。真实鼠标拖动 `(400,200)→(574,287)`，最大化拖动还原到 1180×820 并移动；`verify/build-app.js` 同步。
+- **WebView 主窗仍留 24px 透明缝、外阴影过浓（BUG-041）**：`body` 由 padding 24 改为 0，`.app` 由 `calc(100vh - 48px)` + radius 12 + box-shadow 改为 `100vh` + radius 0 + 无阴影；普通 1180×820 与最大化 2560×1440 均四边贴满，设置页数据/交互正常。证据 `docs/evidence/2026-11-22-webview-fullwindow/`。
+- **最大化仍留 24px 透明缝、外阴影过浓（BUG-040）**：最大化时固定 `MARGIN=24` 让卡片四周透出桌面，看起来不是全屏；外阴影 10 层 0.01–0.10 偏黑。现在 `IsZoomed` 时 margin=0、圆角/描边/阴影全部归零，卡片铺满工作区；正常态阴影改为 8 层 0.004–0.025；多行框高度取消 240px 上限，随窗口伸展。新增四角像素回归断言，42/42 PASS。
+- **文本变短后多行滚动不回弹，首行被卷出视野（BUG-039）**：多行框滚到末尾后替换成短文本，`scroll_y` 仍停在旧值，只保证光标行可见而没按内容高度收敛；单行横向同理。现在 `GetMetrics` 后先按内容宽/高 clamp 再调整光标可见性，新增三项滚动回归断言（42/42 PASS）。
+- **输入后光标闪烁相位不重置（BUG-038）**：`reset_blink` 只置 `caret_on=true` 未重启 530ms 计时器，刚输入后光标可能立即被下一次 `WM_TIMER` 关掉，B2 首次截图出现「有字无光标」。现在输入/移动/鼠标定位/IME 组合/提交后都 `KillTimer + SetTimer` 重置相位；B2 最终 42 项断言与截图复测 PASS。
+- **顶部系统标题栏长条反复出现（BUG-037）**：winit 每次 show/最小化/最大化都会重新套回 `WS_CAPTION`（winit 的顶层窗口样式总是带它），Windows 在切换瞬间重画一条 22px 非客户区标题栏并残留在窗口 DC 顶部。现在主窗/悬浮球/语音条统一安装 `WM_STYLECHANGING` 子类守卫（样式永不生效）、拦截 `WM_NCPAINT` 等 NC 绘制消息、关闭 DWM NC 渲染，并在首次 show 后做一帧 hide/show 清掉首帧；新增 `verify/frameless-guard-check.ps1` 回归脚本。
+- 热键设为右 Alt 后完全不触发、关掉主窗无入口（BUG-020）。
+- 设置里更换输入设备后仍用旧设备采集（BUG-009）。
+- 静音录音仍送识别并输出「我/嗯」幻觉（BUG-010）。
+- 语音条只存在于主窗内、桌面不可见（BUG-011）。
+- 模型目录与「下载至」显示错误、mdir 为空时被刷成空白（BUG-012）。
+- 模型下拉「快/准」评分丢失、三行不对齐、已下载行缺占位（BUG-025）。
+- 热力图不铺满、卡中卡、展开面板字形异常（BUG-024）。
+- 原型交互组件未实装：提示互相覆盖、删除无确认、数字跳变、暗色无令牌、点阵球缺失（BUG-026）。
+- 组件实装过程中误删 `runtime` / `VN` 变量导致设备下拉空白（同会话内已修复）。
+- 关于页「程序目录」永远显示"读取中…"：路径推送的键列表漏了 `root`，且 `refreshChips()` 仍在用空 `mdir` 覆盖该行；两处均已修（BUG-027）。
+- 圆角外出现白色方块：窗口设了 transparent 但主 WebView 没设，WebView2 自身画了不透明白底铺满窗口（BUG-028）。
+- 拖动标题栏卡死「未响应」：winit `drag_window()` 发 WM_NCLBUTTONDOWN 进入系统模态移动循环，占住消息泵、WebView2 收不到消息；改为 JS 指针跟踪 + 主线程 SetWindowPos 增量移动（BUG-029）。
+- **UI 日志写放大**：`Cmd::Log` 每次页面日志都整写一遍 config.json（含 200 条历史日志），连续操作时磁盘写入量成倍放大；改为只追加日志文件，`logs` 仅在内存里滚动（BUG-030）。
+- **运行状态内存改为真实总量**：原来只统计主进程（21MB），把占大头的 WebView2 子进程全漏了；改为 ToolHelp 遍历进程树，统计主进程 + 全部子孙进程的工作集合（实测 8 进程合计 ~495MB），每 2 秒刷新，点击可立即重测（BUG-031）。
+- **桌面悬浮状态球（matrix-orb）**：独立置顶窗口 + WebView 渲染，56px 圆球 + 5×5 点阵；常驻桌面右下角、不进任务栏/Alt+Tab、不抢焦点；**左键开始/停止录音、右键原生菜单（打开主界面/录音/隐藏/退出）、可拖动**；录音时点阵按真实电平绽放，识别中/出错换色。设置页新增「悬浮状态球」开关（BUG-032）。
+  - 实现踩坑：先用了 GDI 分层窗口（`WS_EX_LAYERED` + `UpdateLayeredWindow`），像素透明没问题，但实测窗口收不到任何 `WM_*` 鼠标消息（`WindowFromPoint` 命中正确、消息就是不进队列，独立线程 + 自带消息循环也无效），点击/拖拽全部失效。改用 WebView 后 pointer 事件可靠。
+- **移除主窗内语音条与麦克风按钮**：避免与桌面浮层重复；`#tray` 整块删除。
+- **彻底去掉系统标题栏与边框**：除了 `DWMWA_BORDER_COLOR=NONE` / `CORNER_PREFERENCE=DONOTROUND`，还剥离窗口样式位 `WS_CAPTION / WS_THICKFRAME / WS_SYSMENU / WS_MAXIMIZEBOX / WS_MINIMIZEBOX` 并触发 `SWP_FRAMECHANGED`。只调 DWM 属性不够——样式位还在时系统仍按"有边框窗口"处理，透明窗口上会补画标题栏残影（BUG-033）。
+- **导航选中态加强**：底色加深 + 内高光 + 图标放大变主色 + 左侧 3px 主色条（高度 0→22px 弹入），悬停淡底、按压 0.985 缩放（BUG-034）。
+- **悬浮球外的正方形白框（BUG-036）**：orb 以带框状态建窗/显示，DWM 在圆形球外合成 72×72 白底方框（录音时被红光染红），窗口还被标题栏最小宽度撑到 170×72；改为隐藏建窗 + 复用主窗的无框剥离 + 每次显示后重剥、强制 72×72 并回位；主窗在首次显示/托盘打开/最大化后也补剥一次。新增 `verify/orb-frame-check.ps1` 回归脚本。
+- **启动界面全白（BUG-035）**：悬浮球建窗触发的 `Resized(72×72)` 被主窗处理器接走，把主 WebView 缩成球大小，页面只剩左上角一块。改为按 `WindowId` 路由窗口事件、主 WebView 显式铺满、最小化 0×0 护栏，并先隐藏建窗、剥完样式再首次显示，顺带消除透明边距上的系统标题栏残影；悬浮球右键隐藏时同步关闭设置页开关。
+- 清理 7 处死代码（`push_paths`/`InjectReal`/`keep_alive`/`current_device_name`/`is_modifier_code`/`diff_candidate`/`send_unicode`）与 3 处未读字段，`cargo build` 从 13 条告警降到 0。
+
+### Security
+
+- 无。
+
+## [0.1.0-dev] - 2026-11-21
+
+### Added
+
+- 真实后端：WASAPI 录音（CABLE Output）→ sherpa-onnx SenseVoice 识别 → 热词/拼音纠错 → SendInput 上屏 + 剪贴板回退。
+- 全局自定义热键（默认右Alt，改键自动重注册）。
+- 配置/热词/历史/候选/日志持久化到本机 config.json 与 data/。
+- 独立应用界面（满窗四页：设置/历史/热词/关于），模板仅作视觉规范。
+- 独立全窗首启配置向导（下载模型→录热键→选设备→试说），完成前不进主界面。
+- 真实系统托盘（打开/录音/历史/退出）、真实内存/日志/设备枚举/文件夹选择。
+- 识别历史统计、每日上屏热力图、学习候选闭环、热词导入导出。
+- 无 GUI 自检：--selftest / --selftest-pipeline。
+
+### Changed
+
+- 界面从"设计稿套壳"重做为独立应用实现（ADR-003）。
+- 首启从设置页内演示动画改为独立全窗真实流程（ADR-003）。
+
+### Removed
+
+- 原型验证页、稿样横幅/脚注、模拟示例数据（不再随软件交付）。
+
+### Fixed
+
+- 运行/识别弹命令行黑窗（release 子系统 + CREATE_NO_WINDOW）。
+- 首启纯白整页崩溃（补回 S 声明）。
+- 已配置仍闪首启（默认可见性修正）。
+- 控件不互通（全控件接真实 IPC 落盘）。
+
+### Security
+
+- 音频/历史仅存本机 data/，不外传；密钥不进代码/文档/版本库。

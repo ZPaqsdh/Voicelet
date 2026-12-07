@@ -1,0 +1,24 @@
+{
+  "previewSha256": "7ba54ab8a963c0e77110bf3ca8020278bf83122c7c2e0682aa8d6f35a7ea11a9",
+  "displayedHash": "7ba54ab8a963c0e77110bf3ca8020278bf83122c7c2e0682aa8d6f35a7ea11a9",
+  "css": {
+    "pass": true,
+    "prodLen": 6227,
+    "labLen": 6227,
+    "firstDiff": null
+  },
+  "js": {
+    "pass": true,
+    "prodLen": 6766,
+    "labLen": 6766,
+    "firstDiff": null
+  },
+  "markup": {
+    "pass": true,
+    "prodLen": 458,
+    "labLen": 458,
+    "firstDiff": null
+  },
+  "hashDisplayed": true,
+  "pass": true
+}

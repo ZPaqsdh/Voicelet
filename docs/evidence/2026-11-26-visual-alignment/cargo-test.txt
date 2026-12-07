@@ -1,0 +1,156 @@
+warning: fields `set_btn` and `set_mono` are never read
+  --> src\ui\render.rs:82:16
+   |
+52 | pub struct Renderer {
+   |            -------- fields in this struct
+...
+82 |     pub(super) set_btn: IDWriteTextFormat,
+   |                ^^^^^^^
+...
+87 |     pub(super) set_mono: IDWriteTextFormat,
+   |                ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `voicelet` (lib) generated 1 warning
+warning: `voicelet` (lib test) generated 1 warning (1 duplicate)
+warning: unnecessary parentheses around assigned value
+   --> src\vad.rs:322:21
+    |
+322 |             let n = (((s >> 32) as f32 / 2147483648.0) - 1.0);
+    |                     ^                                       ^
+    |
+    = note: `#[warn(unused_parens)]` (part of `#[warn(unused)]`) on by default
+help: remove these parentheses
+    |
+322 -             let n = (((s >> 32) as f32 / 2147483648.0) - 1.0);
+322 +             let n = ((s >> 32) as f32 / 2147483648.0) - 1.0;
+    |
+
+warning: constant `DESCRIPTION` is never used
+ --> src\brand.rs:5:11
+  |
+5 | pub const DESCRIPTION: &str = "Voicelet - local offline voice typing for Windows (Rust + WebView2 + sherpa-onnx)";
+  |           ^^^^^^^^^^^
+  |
+  = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `SUBTITLE` is never used
+  --> src\brand.rs:12:11
+   |
+12 | pub const SUBTITLE: &str = "本地离线语音输入";
+   |           ^^^^^^^^
+
+warning: `voicelet` (bin "voicelet" test) generated 3 warnings (run `cargo fix --bin "voicelet" -p voicelet --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.31s
+     Running unittests src\lib.rs (target\debug\build\voicelet/eb905f14b6212df6\out\voicelet-eb905f14b6212df6.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src\main.rs (target\debug\build\voicelet/16c64547f3764eda\out\voicelet-16c64547f3764eda.exe)
+
+running 87 tests
+test asr::tests::parse_result_tolerates_missing_arrays ... ok
+test audio::tests::rms_level_short_slice_does_not_panic ... ok
+test audio::tests::rms_level_silence_and_signal ... ok
+test audio::tests::recent_level_uses_last_10ms_only ... ok
+test asr::tests::parse_result_keeps_tokens_and_timestamps ... ok
+test bar::tests::bar_html_is_new_visual_contract ... ok
+test bar::tests::result_holds_match_expected_scenarios ... ok
+test brand::tests::legacy_identity_is_distinct_and_compatibility_only ... ok
+test brand::tests::package_and_slug_stay_together ... ok
+test config::tests::combo_hotkey_vk_keeps_modifiers ... ok
+test config::tests::default_desktop_bar_on_preview_off ... ok
+test config::tests::default_english_capitalization_is_on ... ok
+test config::tests::default_orb_is_off ... ok
+test brand::tests::visible_ui_has_no_old_brand ... ok
+test config::tests::default_text_normalization_is_on ... ok
+test config::tests::legacy_plane_anim_migrates_to_float ... ok
+test config::tests::hotkey_cfg_accepts_camel_and_writes_snake ... ok
+test config::tests::normalize_drops_empty_and_duplicate_hotwords ... ok
+test config::tests::old_settings_without_desktop_fields_default_to_bar ... ok
+test config::tests::old_settings_without_textnorm_default_on_and_false_roundtrips ... ok
+test asr::tests::check_reports_missing ... ok
+test config::tests::preview_anim_defaults_to_float_and_invalid_falls_back ... ok
+test config::tests::preview_forces_clip_and_bar_off ... ok
+test config::tests::preview_off_keeps_clip_and_both_off_is_none ... ok
+test config::tests::pure_modifier_vk_has_no_mods ... ok
+test correct::tests::correct_word_is_untouched ... ok
+test correct::tests::english_all_caps_becomes_title_case ... ok
+test correct::tests::english_hotword_not_fuzzy_matched ... ok
+test correct::tests::english_title_case_each_word ... ok
+test correct::tests::english_title_case_skips_mixed_and_code ... ok
+test correct::tests::exact_wrong_is_replaced ... ok
+test correct::tests::fuzzy_off_keeps_homophone ... ok
+test correct::tests::heteronym_is_replaced ... ok
+test correct::tests::homophone_is_replaced_when_fuzzy_on ... ok
+test correct::tests::learned_candidate_chain_is_applied ... ok
+test correct::tests::near_sound_final_is_replaced ... ok
+test correct::tests::two_char_near_sound_is_conservative ... ok
+test correct::tests::unrelated_word_not_fuzzy_matched ... ok
+test correct::tests::wrong_mapping_layer_wins_before_fuzzy ... ok
+test download::tests::official_source_has_mirror_fallbacks ... ok
+test download::tests::ordered_sources_starts_at_selected_then_falls_back ... ok
+test output::tests::clip_mode_uses_clipboard ... ok
+test output::tests::fallback_off_reports_error ... ok
+test output::tests::fallback_pastes_only_unsent_suffix ... ok
+test output::tests::newline_and_tab_use_real_vk ... ok
+test output::tests::paste_failure_is_not_swallowed ... ok
+test output::tests::planned_delays_follow_formula_and_scale_with_speed ... ok
+test output::tests::speed_profile_values_and_monotonic_order ... ok
+test output::tests::type_success_does_not_paste ... ok
+test output::tests::unknown_speed_falls_back_to_normal ... ok
+test preview_diff::tests::hotword_is_hot ... ok
+test preview_diff::tests::identical_has_no_diff ... ok
+test preview_diff::tests::replacement_is_weak ... ok
+test textnorm::tests::auto_punc_off_keeps_raw_punctuation_and_adds_nothing ... ok
+test textnorm::tests::capitalization ... ok
+test textnorm::tests::live_preview_adds_commas_from_stream_timestamps_without_final_period ... ok
+test textnorm::tests::live_preview_respects_auto_punc_off_and_bad_token_alignment ... ok
+test textnorm::tests::live_preview_with_real_stream_tokens_adds_commas ... ok
+test textnorm::tests::natural_sentence_pauses_and_greeting ... ok
+test textnorm::tests::number_context ... ok
+test textnorm::tests::number_sequences ... ok
+test textnorm::tests::pause_based_newline_uses_vk ... ok
+test textnorm::tests::pause_percent_is_separated ... ok
+test textnorm::tests::protected_idioms ... ok
+test textnorm::tests::semantic_conjunction_insert_stays_on_utf8_boundary ... ok
+test textnorm::tests::semantic_punctuation_without_voice_commands ... ok
+test textnorm::tests::spacing_and_final ... ok
+test vad::tests::filler_only_is_narrow ... ok
+test asr::tests::check_finds_nested_model_dir ... ok
+test asr::tests::check_accepts_model_dir_itself ... ok
+test config::tests::bad_history_does_not_block_hotword_save ... ok
+test config::tests::save_roundtrip_keeps_hotwords_and_cleans_tmp ... ok
+test config::tests::save_roundtrip_corrects_preview_type ... ok
+test asr::tests::sensevoice_uses_itn_zero ... ok
+test asr::tests::firered_command_args_use_ctc_flags ... ok
+test config::tests::corrupt_primary_recovers_from_backup ... ok
+test live_asr::tests::finds_preview_model_by_marker ... ok
+test asr::tests::firered_does_not_use_sensevoice_dir ... ok
+test asr::tests::check_qwen_requires_tokenizer_files ... ok
+test vad::tests::trim_removes_leading_and_trailing_silence ... ok
+test asr::tests::qwen_command_args_use_official_flags ... ok
+test vad::tests::quiet_speech_with_light_noise_still_passes ... ok
+test vad::tests::voiced_signal_is_accepted ... ok
+test vad::tests::silence_and_noise_are_rejected ... ok
+test asr::tests::child_timeout_returns_normal_output ... ok
+test autostart::tests::registry_value_roundtrip_uses_temp_name ... ok
+test asr::tests::child_timeout_kills_slow_process ... ok
+
+test result: ok. 87 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.23s
+
+     Running unittests src\bin\voicelet-native.rs (target\debug\build\voicelet/21d9b2c97c2503b0\out\voicelet_native-21d9b2c97c2503b0.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests voicelet
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

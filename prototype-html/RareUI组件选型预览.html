@@ -1,0 +1,1413 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rare UI 组件选型预览 · MiniVoco</title>
+<style>
+:root{
+  --bg:#fafafa;--card:#fff;--fg:#09090b;--muted:#71717a;--faint:#a1a1aa;
+  --border:#e4e4e7;--border-strong:#d4d4d8;--accent:#f4f4f5;
+  --primary:#18181b;--primary-fg:#fafafa;--ring:#18181b;
+  --ok:#16a34a;--ok-bg:#f0fdf4;--ok-border:#bbf7d0;
+  --warn:#b45309;--warn-bg:#fffbeb;--warn-border:#fde68a;
+  --rec:#dc2626;--rec-bg:#fef2f2;--rec-border:#fecaca;
+  --blue:#2563eb;
+  --shadow-sm:0 1px 2px 0 rgb(0 0 0/.05);
+  --shadow-md:0 4px 6px -1px rgb(0 0 0/.07),0 2px 4px -2px rgb(0 0 0/.05);
+  --shadow-lg:0 10px 15px -3px rgb(0 0 0/.08),0 4px 6px -4px rgb(0 0 0/.05);
+  --shadow-pop:0 0 0 1px rgb(0 0 0/.04),0 16px 40px -12px rgb(0 0 0/.18);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,'Microsoft YaHei',sans-serif;background:var(--bg);color:var(--fg);line-height:1.5;font-size:14px;padding:24px;-webkit-font-smoothing:antialiased}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px;border-radius:6px}
+.ic{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.wrap{max-width:1000px;margin:0 auto}
+header.top{margin-bottom:20px}
+header.top h1{font-size:22px;font-weight:600;letter-spacing:-.02em}
+header.top p{font-size:13px;color:var(--muted);margin-top:6px;max-width:76ch}
+.bar{position:sticky;top:0;z-index:50;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 16px;margin-bottom:20px;box-shadow:var(--shadow-md);display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.bar .cnt{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.bar .hint{font-size:12px;color:var(--muted)}
+.btn{display:inline-flex;align-items:center;gap:7px;padding:8px 14px;border:1px solid transparent;border-radius:8px;background:var(--primary);color:var(--primary-fg);font-size:13px;font-weight:500;cursor:pointer;font-family:inherit;min-height:36px;box-shadow:var(--shadow-sm);transition:background-color .15s}
+.btn:hover{background:#27272a}
+.btn.ghost{background:var(--card);color:var(--fg);border-color:var(--border)}
+.btn.ghost:hover{background:var(--accent)}
+.btn.sm{padding:6px 12px;min-height:30px;font-size:12px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;margin-bottom:16px;box-shadow:var(--shadow-sm);overflow:hidden}
+.card.picked{border-color:var(--primary);box-shadow:0 0 0 1px var(--primary),var(--shadow-md)}
+.chead{display:flex;align-items:flex-start;gap:12px;padding:16px 18px;border-bottom:1px solid var(--border)}
+.pick{display:inline-flex;align-items:center;gap:8px;cursor:pointer;flex-shrink:0;margin-top:2px}
+.pick input{position:absolute;opacity:0;width:1px;height:1px}
+.pick .box{width:20px;height:20px;border:1.5px solid var(--border-strong);border-radius:6px;display:flex;align-items:center;justify-content:center;background:var(--card);transition:background-color .15s,border-color .15s}
+.pick .box svg{width:13px;height:13px;stroke:#fff;opacity:0}
+.pick input:checked+.box{background:var(--primary);border-color:var(--primary)}
+.pick input:checked+.box svg{opacity:1}
+.pick input:focus-visible+.box{outline:2px solid var(--ring);outline-offset:2px}
+.ctitle{flex:1;min-width:0}
+.ctitle h2{font-size:15px;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ctitle .en{font-size:11px;color:var(--faint);font-family:ui-monospace,Consolas,monospace}
+.ctitle p{font-size:12.5px;color:var(--muted);margin-top:3px}
+.tag{font-size:11px;padding:2px 9px;border-radius:999px;border:1px solid var(--border);background:var(--accent);color:var(--muted);white-space:nowrap}
+.tag.must{background:var(--ok-bg);border-color:var(--ok-border);color:var(--ok)}
+.tag.opt{background:var(--warn-bg);border-color:var(--warn-border);color:var(--warn)}
+.tag.no{background:var(--rec-bg);border-color:var(--rec-border);color:var(--rec)}
+.demo{padding:20px 18px;background:linear-gradient(180deg,#fcfcfd,#f7f7f8);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;min-height:120px}
+.meta{padding:12px 18px;display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:12.5px}
+.meta dt{color:var(--faint);white-space:nowrap}
+.meta dd{color:var(--fg)}
+.meta code{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;background:var(--accent);padding:1px 5px;border-radius:4px}
+h3.sec{font-size:16px;font-weight:600;margin:26px 0 12px;display:flex;align-items:center;gap:8px}
+.note{font-size:12.5px;color:var(--muted);background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px 16px;box-shadow:var(--shadow-sm)}
+.note b{color:var(--fg)}
+.note ul{margin:8px 0 0 18px}
+.note li{margin-bottom:4px}
+table{width:100%;border-collapse:collapse;font-size:12.5px;background:var(--card);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+th{text-align:left;padding:9px 12px;background:var(--accent);border-bottom:1px solid var(--border);font-size:11.5px;color:var(--muted);font-weight:500}
+td{padding:9px 12px;border-bottom:1px solid var(--border);vertical-align:top}
+tr:last-child td{border-bottom:none}
+.out{margin-top:16px;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px 16px;box-shadow:var(--shadow-sm)}
+.out pre{font-family:ui-monospace,Consolas,monospace;font-size:12px;white-space:pre-wrap;color:var(--muted);background:var(--accent);border:1px solid var(--border);border-radius:8px;padding:12px;margin-top:10px;max-height:200px;overflow:auto}
+
+/* ============ 1. Voice note ============ */
+.vn{display:flex;align-items:center;gap:5px;background:var(--card);border:1px solid var(--border);border-radius:999px;padding:3px 8px 3px 3px;box-shadow:var(--shadow-md);width:150px;height:30px;position:relative;overflow:hidden;transition:width .28s cubic-bezier(.32,.72,0,1)}
+.vn.sz-md{width:210px;height:31px}
+.vn.sz-lg{width:300px;height:32px;gap:7px;padding:3px 9px 3px 3px}
+.vn .glow{position:absolute;inset:0;border-radius:999px;pointer-events:none;opacity:0;transition:opacity .3s}
+.vn.playing .glow{opacity:1;background:radial-gradient(90px 30px at var(--gx,20%) 50%,rgb(37 99 235/.12),transparent 70%)}
+.vn.rec .glow{opacity:1;background:radial-gradient(70px 26px at 88% 50%,rgb(220 38 38/.13),transparent 70%)}
+/* 官方 voice-note 真值：槽底 #F4F4F9、按钮白底黑字、TAP spring .25/bounce .3、ICON spring .34/bounce .2、GLOW .5s ease[.22,1,.36,1] */
+.vn{background:#F4F4F9;border-color:#E6E6EF}
+.vn .pp{width:22px;height:22px;border-radius:50%;border:none;background:#fff;color:#000;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;z-index:1;box-shadow:0 1px 2px rgb(0 0 0/.1);transition:transform .25s cubic-bezier(.34,1.3,.64,1),background-color .15s,width .28s,height .28s}
+.vn .pp:active{transform:scale(.9)}
+.vn .pp .ic{transition:transform .34s cubic-bezier(.34,1.2,.64,1)}
+.vn.sz-lg .pp{width:24px;height:24px}
+.vn .pp:hover{background:#fff;box-shadow:0 2px 5px rgb(0 0 0/.16)}
+.vn .pp .ic{width:10px;height:10px}
+.vn.sz-lg .pp .ic{width:11px;height:11px}
+.vn .bars{flex:1;min-width:0;display:flex;align-items:center;gap:1px;height:17px;cursor:pointer;z-index:1;position:relative}
+.vn.sz-md .bars,.vn.sz-lg .bars{gap:1.5px;height:19px}
+.vn .bars i{flex:1;background:var(--border-strong);border-radius:1.5px;transition:background-color .12s}
+.vn .bars i.on{background:var(--primary)}
+.vn .live{position:absolute;inset:0;width:100%;height:100%;display:none}
+.vn.rec .bars i{display:none}
+.vn.rec .live{display:block}
+.vn .tm{font-size:9.5px;color:var(--muted);font-variant-numeric:tabular-nums;z-index:1;background:none;border:none;cursor:pointer;font-family:inherit;padding:1px 1px;border-radius:4px;flex-shrink:0;letter-spacing:-.02em}
+.vn.sz-lg .tm{font-size:10.5px;padding:1px 2px}
+.vn .tm:hover{background:var(--accent)}
+.vn.rec{border-color:var(--rec-border);background:var(--rec-bg)}
+.vn.rec .pp{background:#fff;color:var(--rec)}
+.vn.rec .pp:hover{background:#fff}
+.vn.rec .tm{color:var(--rec);cursor:default}
+.vn.rec .tm:hover{background:none}
+
+/* ============ 2. Model picker ============ */
+.mp{position:relative;width:320px}
+/* 展开时抬升整卡层级并解除祖先裁切，避免列表被卡片 overflow 切掉 */
+.card.mp-host{overflow:visible}
+.card.mp-host.lift{position:relative;z-index:40}
+.mp-host .demo{overflow:visible}
+.mp .pill{width:100%;display:flex;align-items:center;gap:9px;padding:9px 14px;border:1px solid var(--border);border-radius:999px;background:var(--card);cursor:pointer;font-family:inherit;font-size:13px;box-shadow:var(--shadow-sm);transition:box-shadow .2s}
+.mp .pill:hover{box-shadow:var(--shadow-md)}
+.mp .pill .nm{font-weight:600;flex:1;text-align:left}
+.mp .pill .chev{transition:transform .25s}
+.mp.open .pill .chev{transform:rotate(180deg)}
+.mp .list{position:absolute;left:0;right:0;top:0;background:var(--card);border:1px solid var(--border);border-radius:16px;box-shadow:var(--shadow-pop);overflow:hidden;opacity:0;transform:scale(.94);transform-origin:top center;pointer-events:none;transition:opacity .18s ease,transform .34s cubic-bezier(.34,1.3,.64,1);z-index:60}
+.mp.open .list{opacity:1;transform:scale(1);pointer-events:auto}
+.mp .srch{padding:10px 12px;border-bottom:1px solid var(--border)}
+.mp .srch input{width:100%;border:none;outline:none;font:inherit;font-size:13px;background:transparent;color:var(--fg)}
+.mp .rows{max-height:210px;overflow:auto;padding:5px}
+.mp .row{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:10px;cursor:pointer;position:relative;border:none;background:transparent;width:100%;font-family:inherit;text-align:left}
+.mp .row .hl{position:absolute;inset:0;background:var(--accent);border-radius:10px;opacity:0;transition:opacity .15s}
+.mp .row:hover .hl,.mp .row.cur .hl{opacity:1}
+.mp .row.sel .nm{font-weight:700}
+.mp .row .nm{font-size:13px;position:relative;z-index:1;flex:1 1 auto;min-width:0;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 评分组按内容宽度固定在右侧，与左内边距等距 */
+.mp .row .rt{display:inline-flex;gap:10px;position:relative;z-index:1;margin-left:auto;flex:0 0 auto;width:max-content}
+.mp .row .rt span{font-size:10px;color:var(--faint);display:inline-flex;align-items:center;gap:3px;white-space:nowrap;flex:0 0 auto}
+.mp .row .rt .dots{flex:0 0 auto}
+.mp .row .dots{display:flex;gap:1.5px}
+.mp .row .dots b{width:4px;height:4px;border-radius:50%;background:var(--border-strong)}
+.mp .row .dots b.f{background:var(--primary)}
+.mp .foot{padding:9px 13px;border-top:1px solid var(--border);font-size:11.5px;color:var(--muted);background:var(--accent);min-height:36px}
+
+/* ============ 3. Delete button ============ */
+.db{display:inline-flex;align-items:center;background:var(--card);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-sm);overflow:hidden;height:38px}
+.db .bin{width:38px;height:38px;border:none;background:transparent;cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--muted);flex-shrink:0}
+.db .bin:hover{background:var(--rec-bg);color:var(--rec)}
+.db .lid{transform-origin:16px 7px;transition:transform .25s cubic-bezier(.32,.72,0,1)}
+.db.arm .lid{transform:rotate(-32deg) translateY(-1px)}
+.db .panel{display:flex;align-items:center;gap:2px;width:0;overflow:hidden;transition:width .25s cubic-bezier(.32,.72,0,1)}
+.db.arm .panel{width:74px}
+.db .panel button{width:32px;height:32px;border:none;border-radius:8px;background:transparent;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-right:3px}
+.db .yes{color:var(--rec)}
+.db .yes:hover{background:var(--rec-bg)}
+.db .no{color:var(--muted)}
+.db .no:hover{background:var(--accent)}
+.db.done .bin{color:var(--ok)}
+
+/* ============ 4. AI status ============ */
+.ais{display:inline-flex;align-items:center;gap:9px;font-size:13.5px;padding:8px 14px;background:var(--card);border:1px solid var(--border);border-radius:999px;box-shadow:var(--shadow-sm)}
+.ais .ico{width:17px;height:17px;display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.ais .lb{color:var(--muted);position:relative}
+/* 官方 ai-status 真值：微光 40%/50%/60% 三段、图标 spring 0.55/bounce 0.35、文字 spring 0.5/bounce 0.15 */
+.ais.act .lb{background:linear-gradient(90deg,var(--muted) 40%,var(--fg) 50%,var(--muted) 60%);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shim 2.4s ease-in-out infinite}
+.ais .ico{transition:transform .55s cubic-bezier(.34,1.35,.64,1)}
+@keyframes shim{to{background-position:-200% 0}}
+.ais .dt{font-size:11.5px;color:var(--faint);font-variant-numeric:tabular-nums}
+.ais.done .ico{color:var(--ok)}
+.ais.done .lb{color:var(--fg);animation:none;background:none;-webkit-text-fill-color:currentColor}
+.ais.err .ico{color:var(--rec)}
+.ais.err .lb{color:var(--rec);animation:none;background:none;-webkit-text-fill-color:currentColor}
+.spin{animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.pulse{animation:pl 1.2s ease-in-out infinite}
+@keyframes pl{50%{opacity:.35}}
+
+/* ============ 5. Streaming ============ */
+.sr{width:100%;max-width:460px;font-size:14px;line-height:1.7;min-height:76px}
+/* 官方 streaming-response 真值：blur(4px)+y:4px 起，spring 0.35s/bounce 0.2 显影 */
+.sr .w{display:inline-block;filter:blur(4px);opacity:0;transform:translateY(4px);transition:filter .35s cubic-bezier(.34,1.2,.64,1),opacity .35s cubic-bezier(.34,1.2,.64,1),transform .35s cubic-bezier(.34,1.2,.64,1)}
+.sr .w.set{filter:blur(0);opacity:1;transform:none}
+.sr .caret{display:inline-block;width:2px;height:1.05em;border-radius:1px;background:var(--fg);vertical-align:-.16em;margin-left:2px;animation:blinkc 1.05s step-end infinite}
+@keyframes blinkc{0%,49%{opacity:1}50%,100%{opacity:0}}
+.sr .acts{display:flex;gap:6px;margin-top:10px;opacity:0;transition:opacity .3s}
+.sr.fin .acts{opacity:1}
+
+/* ============ 6. Toast ============ */
+.tstage{position:relative;width:340px;height:130px;display:flex;align-items:flex-end;justify-content:center}
+.tstack{position:relative;width:100%;height:100%}
+.tst{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:11px 14px;box-shadow:var(--shadow-lg);font-size:13px;transition:transform .3s cubic-bezier(.32,.72,0,1),opacity .3s;transform-origin:bottom center}
+.tst .ti{width:17px;height:17px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.tst.ok .ti{color:var(--ok)}
+.tst.err .ti{color:var(--rec)}
+.tst.load .ti{color:var(--muted)}
+.tst .tx{flex:1}
+.tst .sub{font-size:11.5px;color:var(--faint)}
+
+/* ============ 7. Counter ============ */
+.ct{display:inline-flex;align-items:baseline;font-size:34px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.ct .dg{display:inline-block;height:1.15em;overflow:hidden;position:relative;width:.62em}
+/* 官方 animated-counter 真值：spring bounce 0.18、ease [0.22,1,0.36,1]、行高1.5 */
+.ct .dg .roll{display:flex;flex-direction:column;transition:transform .5s cubic-bezier(.22,1,.36,1)}
+.ct .dg .roll span{height:1.15em;line-height:1.15em;text-align:center}
+.ct .dg::before,.ct .dg::after{content:'';position:absolute;left:0;right:0;height:.22em;z-index:2;pointer-events:none}
+.ct .dg::before{top:0;background:linear-gradient(180deg,#f9f9fa,transparent)}
+.ct .dg::after{bottom:0;background:linear-gradient(0deg,#f9f9fa,transparent)}
+.ct .suf{font-size:15px;font-weight:500;color:var(--muted);margin-left:3px}
+.ctbox{display:flex;gap:28px;align-items:center;flex-wrap:wrap;justify-content:center}
+.ctcell{text-align:center}
+.ctcell .l{font-size:11.5px;color:var(--muted);margin-top:2px}
+
+/* ===== 8 Password input ===== */
+.pw{width:300px}
+.pw .fld{display:flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:9px;background:var(--card);padding:8px 10px;box-shadow:var(--shadow-sm);transition:border-color .15s,box-shadow .15s}
+.pw .fld:focus-within{border-color:var(--ring);box-shadow:0 0 0 3px rgb(24 24 27/.08)}
+.pw input{flex:1;border:none;outline:none;font:inherit;font-size:13px;background:transparent;color:var(--fg);min-width:0}
+.pw .eye{border:none;background:transparent;cursor:pointer;color:var(--muted);display:flex;padding:2px;border-radius:5px}
+.pw .eye:hover{background:var(--accent);color:var(--fg)}
+.pw .meter{height:0;overflow:hidden;transition:height .25s cubic-bezier(.32,.72,0,1);display:flex;align-items:center;gap:8px}
+.pw.has .meter{height:26px}
+.pw .segs{display:flex;gap:3px;flex:1}
+.pw .segs b{height:4px;flex:1;border-radius:2px;background:var(--border);transition:background-color .25s}
+.pw .lb{font-size:11px;color:var(--muted);min-width:34px;text-align:right}
+/* ===== 9 Theme selector ===== */
+.ts{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+.ts .opt{border:none;background:transparent;cursor:pointer;padding:0;font-family:inherit;display:flex;flex-direction:column;gap:6px;align-items:center}
+.ts .prev{width:104px;aspect-ratio:4/3;border-radius:9px;padding:6px;display:flex;flex-direction:column;gap:4px;position:relative;box-shadow:0 0 0 1px var(--border);transition:box-shadow .18s}
+.ts .opt:hover .prev{box-shadow:0 0 0 2px var(--border-strong)}
+.ts .opt[aria-checked=true] .prev{box-shadow:0 0 0 2px var(--primary),0 0 0 5px rgb(24 24 27/.08)}
+.ts .prev .bar{height:7px;border-radius:3px;display:flex;align-items:center;padding:0 3px;gap:2px}
+.ts .prev .bar i{width:3px;height:3px;border-radius:50%;display:block}
+.ts .prev .body{flex:1;display:flex;gap:4px}
+.ts .prev .side{width:24%;border-radius:3px;display:flex;flex-direction:column;gap:2px;padding:3px 2px}
+.ts .prev .side i{height:2.5px;border-radius:2px;display:block}
+.ts .prev .main{flex:1;border-radius:3px;padding:3px;display:flex;flex-direction:column;gap:2px}
+.ts .prev .main i{height:3px;border-radius:2px;display:block}
+.ts .lb{font-size:11.5px;color:var(--faint);transition:color .15s}
+.ts .opt[aria-checked=true] .lb{color:var(--fg);font-weight:600}
+/* ===== 10 Code block ===== */
+.cb{width:100%;max-width:440px;border-radius:11px;overflow:hidden;box-shadow:var(--shadow-md);transition:background-color .3s}
+.cb .hd{display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:11.5px;border-bottom:1px solid rgb(255 255 255/.09)}
+.cb .hd .fn{font-family:ui-monospace,Consolas,monospace;opacity:.85}
+.cb .hd .lang{margin-left:auto;font-size:10px;padding:1px 7px;border-radius:999px;background:rgb(255 255 255/.12)}
+.cb .cp{border:none;background:rgb(255 255 255/.12);color:inherit;cursor:pointer;border-radius:6px;padding:3px 6px;display:flex}
+.cb .cp:hover{background:rgb(255 255 255/.2)}
+.cb pre{margin:0;padding:11px 12px;font-family:ui-monospace,Consolas,monospace;font-size:11.5px;line-height:1.65;overflow:auto}
+.cb .ln{display:inline-block;width:18px;opacity:.35;user-select:none}
+.cb .sw{display:flex;gap:6px}
+.cb .sw button{width:20px;height:20px;border-radius:50%;border:2px solid transparent;cursor:pointer;box-shadow:var(--shadow-sm)}
+.cb .sw button[aria-pressed=true]{border-color:var(--fg)}
+/* ===== 11 Notification bell ===== */
+.nb{position:relative;width:44px;height:44px;border-radius:50%;border:1px solid var(--border);background:var(--card);cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:var(--shadow-sm);color:var(--fg)}
+.nb .bell{transform-origin:50% 18%}
+.nb.swing .bell{animation:swing .6s cubic-bezier(.36,.07,.19,.97)}
+.nb.swing.hard .bell{animation:swingH .7s cubic-bezier(.36,.07,.19,.97)}
+@keyframes swing{0%,100%{transform:rotate(0)}20%{transform:rotate(13deg)}40%{transform:rotate(-10deg)}60%{transform:rotate(6deg)}80%{transform:rotate(-3deg)}}
+@keyframes swingH{0%,100%{transform:rotate(0)}15%{transform:rotate(24deg)}32%{transform:rotate(-19deg)}50%{transform:rotate(13deg)}68%{transform:rotate(-8deg)}85%{transform:rotate(4deg)}}
+.nb .bdg{position:absolute;top:-3px;right:-3px;min-width:19px;height:19px;border-radius:999px;background:var(--rec);color:#fff;font-size:10.5px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 5px;border:2px solid var(--card);transform:scale(0);transition:transform .25s cubic-bezier(.34,1.56,.64,1);overflow:hidden;font-variant-numeric:tabular-nums}
+.nb.on .bdg{transform:scale(1)}
+/* ===== 12 Step player ===== */
+.sp{display:flex;align-items:center;gap:11px}
+.sp .ctl{width:34px;height:34px;border-radius:50%;border:none;background:var(--primary);color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.sp .ctl:hover{background:#27272a}
+.sp .track{display:flex;align-items:center;gap:6px}
+.sp .dot{height:9px;width:9px;border-radius:999px;background:var(--border-strong);border:none;cursor:pointer;padding:0;position:relative;overflow:hidden;transition:width .34s cubic-bezier(.32,.72,0,1),background-color .25s}
+.sp .dot.done{background:var(--primary)}
+.sp .dot.act{width:62px;background:var(--border)}
+.sp .dot .fill{position:absolute;inset:0;width:0;background:var(--primary);border-radius:999px}
+.sp .lb{font-size:11.5px;color:var(--muted);min-width:96px}
+/* ===== 13/14 Orbs ===== */
+.orbwrap{display:flex;flex-direction:column;align-items:center;gap:8px}
+.orbwrap canvas{border-radius:50%;display:block}
+.orbwrap .cap{font-size:11.5px;color:var(--muted)}
+.orbctl{display:flex;gap:5px;flex-wrap:wrap;justify-content:center}
+.orbctl button{font-size:11.5px;padding:5px 11px;border-radius:999px;border:1px solid var(--border);background:var(--card);cursor:pointer;font-family:inherit;color:var(--muted)}
+.orbctl button[aria-pressed=true]{background:var(--primary);color:#fff;border-color:var(--primary)}
+/* ===== 15 Grid reveal ===== */
+.gr{width:230px;aspect-ratio:4/3;position:relative;border-radius:10px;overflow:hidden;background:var(--accent);box-shadow:var(--shadow-sm)}
+.gr .cells{position:absolute;inset:0;display:grid;gap:1.5px}
+.gr .cells b{background:linear-gradient(135deg,#e9e9ee,#dcdce4);display:block;animation:cellp 1.5s ease-in-out infinite}
+@keyframes cellp{50%{opacity:.55}}
+.gr .pic{position:absolute;inset:0;opacity:0;transition:opacity .5s;background:linear-gradient(135deg,#1e293b,#334155 45%,#64748b);display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px}
+.gr.done .pic{opacity:1}
+.gr.done .cells{opacity:0;transition:opacity .4s}
+.gr .pill{position:absolute;left:8px;bottom:8px;font-size:10.5px;padding:3px 9px;border-radius:999px;background:rgb(255 255 255/.82);backdrop-filter:blur(6px);color:var(--fg);box-shadow:var(--shadow-sm);z-index:2}
+.gr.done .pill{opacity:0;transition:opacity .3s}
+/* ===== 16 Task list ===== */
+.tl{width:100%;max-width:360px;display:flex;flex-direction:column;gap:2px}
+.tl .it{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;border:none;background:transparent;cursor:pointer;font-family:inherit;font-size:13px;text-align:left;color:var(--fg);transition:background-color .15s}
+.tl .it:hover{background:var(--accent)}
+.tl .ci{width:17px;height:17px;border-radius:50%;border:1.5px solid var(--border-strong);flex-shrink:0;display:flex;align-items:center;justify-content:center;transition:background-color .2s,border-color .2s}
+.tl .ci svg{width:11px;height:11px;stroke:#fff;opacity:0;transition:opacity .2s}
+.tl .it.done .ci{background:var(--primary);border-color:var(--primary)}
+.tl .it.done .ci svg{opacity:1}
+.tl .tx{position:relative;transition:color .25s}
+.tl .tx::after{content:'';position:absolute;left:0;top:52%;height:1.5px;width:0;background:var(--muted);transition:width .3s cubic-bezier(.32,.72,0,1)}
+.tl .it.done .tx{color:var(--faint)}
+.tl .it.done .tx::after{width:100%}
+/* ===== 17 Folder ===== */
+.fd{width:104px;height:82px;position:relative;cursor:pointer;perspective:600px}
+.fd .fcard{position:absolute;left:14px;right:14px;top:16px;height:44px;border-radius:5px;background:#fff;box-shadow:0 1px 3px rgb(0 0 0/.16);transition:transform .3s cubic-bezier(.32,.72,0,1)}
+.fd:hover .fcard:nth-child(1){transform:translate(-13px,-9px) rotate(-8deg)}
+.fd:hover .fcard:nth-child(2){transform:translate(0,-14px)}
+.fd:hover .fcard:nth-child(3){transform:translate(13px,-9px) rotate(8deg)}
+.fd.open .fcard:nth-child(1){transform:translate(-20px,-24px) rotate(-12deg)}
+.fd.open .fcard:nth-child(2){transform:translate(0,-32px)}
+.fd.open .fcard:nth-child(3){transform:translate(20px,-24px) rotate(12deg)}
+.fd .back{position:absolute;inset:auto 0 0;height:56px;border-radius:6px 6px 8px 8px;background:var(--primary);box-shadow:inset 0 1px 0 rgb(255 255 255/.18)}
+.fd .flap{position:absolute;left:0;right:0;bottom:0;height:46px;border-radius:5px 5px 8px 8px;background:#27272a;transform-origin:bottom center;transition:transform .32s cubic-bezier(.32,.72,0,1);box-shadow:0 -1px 3px rgb(0 0 0/.2)}
+.fd:hover .flap{transform:rotateX(-22deg)}
+.fd.open .flap{transform:rotateX(-52deg)}
+.fd .tab{position:absolute;left:0;bottom:52px;width:38px;height:9px;border-radius:4px 4px 0 0;background:var(--primary)}
+/* ===== 18 Duration picker ===== */
+.dp{display:inline-flex;align-items:center;background:var(--accent);border:1px solid var(--border);border-radius:999px;padding:5px;gap:0;transition:gap .3s cubic-bezier(.34,1.4,.64,1),padding .3s}
+.dp .seg2{display:flex;align-items:center;gap:3px;background:transparent;border-radius:999px;padding:4px 9px;transition:background-color .28s,box-shadow .28s}
+.dp.edit{gap:6px}
+.dp.edit .seg2{background:var(--card);box-shadow:var(--shadow-sm)}
+.dp input{width:26px;border:none;outline:none;background:transparent;font:inherit;font-size:13px;font-weight:600;text-align:right;color:var(--fg);font-variant-numeric:tabular-nums;-moz-appearance:textfield}
+.dp input::-webkit-outer-spin-button,.dp input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.dp input:disabled{color:var(--muted)}
+.dp .u{font-size:11.5px;color:var(--muted)}
+.dp .tg{width:28px;height:28px;border-radius:50%;border:none;background:var(--primary);color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;margin-left:4px}
+.dp .shake{animation:shk .34s}
+@keyframes shk{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}50%{transform:translateX(4px)}75%{transform:translateX(-2px)}}
+/* ===== 19/20 Sidebar 变体 ===== */
+.sbv{display:flex;gap:10px;align-items:flex-start}
+.sbv .rail{width:118px;background:var(--card);border:1px solid var(--border);border-radius:11px;padding:7px;display:flex;flex-direction:column;gap:3px;box-shadow:var(--shadow-sm)}
+.sbv .it{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:8px;border:none;background:transparent;cursor:pointer;font-family:inherit;font-size:12.5px;color:var(--muted);text-align:left}
+.sbv .it.on{background:var(--accent);color:var(--fg);font-weight:600}
+.sbv.bounce .it.on{animation:bnc .45s cubic-bezier(.34,1.56,.64,1)}
+@keyframes bnc{0%{transform:scale(.9)}55%{transform:scale(1.06)}100%{transform:scale(1)}}
+.sbv.hook .rail{position:relative}
+.sbv.hook .hook{position:absolute;left:7px;width:calc(100% - 14px);height:32px;border-radius:8px;background:var(--accent);transition:transform .34s cubic-bezier(.32,.72,0,1);z-index:0}
+.sbv.hook .it{position:relative;z-index:1}
+.sbv.prox .rail{width:auto;padding:9px 7px;gap:8px;align-items:flex-end}
+.sbv.prox .dash{height:1.5px;border-radius:2px;background:var(--fg);border:none;padding:0;cursor:pointer;transform-origin:right center;transition:transform .16s ease-out,opacity .16s}
+.sbv.prox .dash.t{width:22px}
+.sbv.prox .dash.s{width:15px;opacity:.6}
+.sbv.prox .dash.b{width:9px;opacity:.32}
+.sbv.prox .dash.pulse{animation:dpl .5s ease-out}
+@keyframes dpl{0%{transform:scaleX(1.9)}100%{transform:scaleX(1)}}
+/* ===== 21 Gooey nav ===== */
+.gn{display:inline-flex;background:var(--accent);padding:4px;border-radius:14px;gap:0}
+.gn button{border:none;background:transparent;font-family:inherit;font-size:12.5px;color:var(--muted);cursor:pointer;padding:7px 14px;border-radius:0;transition:margin .3s cubic-bezier(.32,.72,0,1),border-radius .3s,background-color .25s,color .25s}
+.gn button:first-child{border-radius:11px 0 0 11px}
+.gn button:last-child{border-radius:0 11px 11px 0}
+.gn button.on{background:var(--primary);color:#fff;border-radius:11px;margin:0 9px;font-weight:600}
+.gn button.on:first-child{margin-left:0}
+.gn button.on:last-child{margin-right:0}
+/* ===== 22 Prompt box ===== */
+.pb{width:100%;max-width:420px;border:1px solid var(--border);border-radius:16px;background:var(--card);box-shadow:var(--shadow-md);padding:11px 12px 9px;position:relative;overflow:hidden}
+.pb textarea{width:100%;border:none;outline:none;resize:none;font:inherit;font-size:13.5px;background:transparent;color:var(--fg);min-height:44px}
+.pb .row2{display:flex;align-items:center;gap:8px;margin-top:6px}
+.pb .hint2{font-size:11px;color:var(--faint);margin-left:auto}
+.pb .send{width:32px;height:32px;border-radius:50%;border:none;background:var(--accent);color:var(--fg);cursor:pointer;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden;flex-shrink:0}
+.pb .send .chg{position:absolute;inset:0;height:0;bottom:0;top:auto;background:var(--primary);transition:height .12s linear}
+.pb .send svg{position:relative;z-index:1;transition:color .2s}
+.pb .send.hot svg{color:#fff}
+.pb .bars{display:flex;gap:2.5px;align-items:flex-end;height:13px}
+.pb .bars b{width:3px;border-radius:2px;background:var(--border-strong);transition:background-color .2s,height .2s}
+.pb .bars b:nth-child(1){height:5px}.pb .bars b:nth-child(2){height:9px}.pb .bars b:nth-child(3){height:13px}
+.pb .bars b.lit{background:var(--primary)}
+.pb .lvl{font-size:11px;color:var(--muted);min-width:62px}
+.pb .fly{position:absolute;left:12px;right:12px;top:11px;font-size:13.5px;pointer-events:none;opacity:0}
+.pb .fly.go{animation:flyup .6s ease-out}
+@keyframes flyup{0%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(-34px)}}
+/* ===== 23 Gravity letters ===== */
+.gl{width:100%;max-width:420px;height:170px;border:1px solid var(--border);border-radius:14px;background:var(--card);position:relative;overflow:hidden;cursor:pointer;box-shadow:var(--shadow-sm)}
+.gl .ph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--faint);pointer-events:none}
+.gl span{position:absolute;font-size:19px;font-weight:700;color:var(--primary);will-change:transform;user-select:none}
+/* ===== 24 Emoji reaction ===== */
+.er{position:relative;display:inline-flex;flex-direction:column;align-items:center}
+.er .trg{width:38px;height:38px;border-radius:50%;border:1px solid var(--border);background:var(--card);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:17px;box-shadow:var(--shadow-sm)}
+.er .bar{position:absolute;bottom:46px;display:flex;gap:3px;background:var(--card);border:1px solid var(--border);border-radius:999px;padding:5px 7px;box-shadow:var(--shadow-lg);opacity:0;transform:scale(.8) translateY(6px);pointer-events:none;transition:opacity .2s,transform .24s cubic-bezier(.34,1.5,.64,1)}
+.er.open .bar{opacity:1;transform:scale(1) translateY(0);pointer-events:auto}
+.er .bar button{border:none;background:transparent;font-size:20px;cursor:pointer;padding:2px;border-radius:50%;transition:transform .16s}
+.er .bar button:hover{transform:translateY(-6px) scale(1.28)}
+.er .fly2{position:absolute;font-size:19px;pointer-events:none;bottom:44px}
+/* ===== 25 OTP ===== */
+.otp{display:flex;gap:7px;position:relative}
+.otp .sl{width:40px;height:48px;border:1px solid var(--border);border-radius:9px;background:var(--card);display:flex;align-items:center;justify-content:center;font-size:19px;font-weight:600;font-variant-numeric:tabular-nums;box-shadow:var(--shadow-sm);transition:box-shadow .25s,border-color .25s;overflow:hidden}
+.otp .sl span{display:block;animation:rollin .22s cubic-bezier(.32,.72,0,1)}
+@keyframes rollin{from{transform:translateY(60%);opacity:0}to{transform:translateY(0);opacity:1}}
+.otp .car{position:absolute;bottom:9px;width:16px;height:2px;border-radius:2px;background:var(--primary);transition:transform .22s cubic-bezier(.32,.72,0,1);animation:blinkc 1.05s step-end infinite}
+.otp.ok .sl{border-color:var(--ok-border);box-shadow:0 0 0 2px var(--ok-bg)}
+.otp.bad .sl{border-color:var(--rec-border);box-shadow:0 0 0 2px var(--rec-bg)}
+.otp.bad{animation:shk .34s}
+/* ===== 26 Web search ===== */
+.ws{width:100%;max-width:440px}
+.ws .pill2{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:999px;padding:6px 13px;background:var(--card);font-size:12.5px;box-shadow:var(--shadow-sm);cursor:pointer}
+.ws .ring{width:15px;height:15px;border-radius:50%;border:2px solid var(--border);border-top-color:var(--primary);animation:sp 1s linear infinite}
+.ws.done .ring{animation:none;border-color:var(--ok);border-top-color:var(--ok)}
+.ws .fav{display:flex;margin-left:2px}
+.ws .fav b{width:17px;height:17px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:9px;color:#fff;margin-left:-5px;border:1.5px solid var(--card);transition:transform .22s cubic-bezier(.34,1.5,.64,1)}
+.ws .fav:hover b{transform:translateX(var(--fx,0))}
+.ws .cards{display:flex;gap:7px;margin-top:9px;flex-wrap:wrap}
+.ws .cd{flex:1;min-width:118px;border:1px solid var(--border);border-radius:9px;padding:8px 9px;background:var(--card);font-size:11px;box-shadow:var(--shadow-sm);opacity:0;transform:translateY(5px);transition:opacity .3s,transform .3s}
+.ws .cd.in{opacity:1;transform:none}
+.ws .cd .t{font-weight:600;font-size:11.5px;margin-bottom:2px}
+.ws .cd .u{color:var(--faint);font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ws .ans{margin-top:10px;font-size:13px;line-height:1.7}
+.ws .cite{display:inline-flex;align-items:center;gap:3px;font-size:10px;padding:1px 6px;border-radius:999px;background:var(--accent);border:1px solid var(--border);vertical-align:1px;cursor:help;position:relative}
+.ws .cite:hover::after{content:attr(data-tip);position:absolute;bottom:130%;left:0;width:190px;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:7px 9px;font-size:10.5px;box-shadow:var(--shadow-lg);z-index:5;color:var(--muted);line-height:1.5}
+/* ===== 27 FAQ ===== */
+.fq{width:100%;max-width:420px;display:flex;flex-direction:column;gap:7px}
+.fq .q{align-self:flex-end;max-width:80%;border:none;background:var(--accent);border-radius:14px 14px 4px 14px;padding:8px 13px;font-family:inherit;font-size:12.5px;cursor:pointer;color:var(--fg);text-align:left}
+.fq .q:hover{background:#e9e9ec}
+.fq .a{display:flex;gap:8px;align-items:flex-start;max-height:0;overflow:hidden;opacity:0;transition:max-height .32s cubic-bezier(.32,.72,0,1),opacity .25s}
+.fq .a.open{max-height:160px;opacity:1}
+.fq .av{width:22px;height:22px;border-radius:50%;background:var(--primary);color:#fff;display:flex;align-items:center;justify-content:center;font-size:10px;flex-shrink:0;margin-top:2px}
+.fq .bub{background:var(--primary);color:#fff;border-radius:14px 14px 14px 4px;padding:8px 13px;font-size:12.5px;line-height:1.6}
+/* ===== 28 GitHub activity ===== */
+.gh{width:100%;max-width:430px;border:1px solid var(--border);border-radius:12px;background:var(--card);padding:12px;box-shadow:var(--shadow-sm);position:relative;overflow:hidden}
+.gh .hd2{display:flex;align-items:center;font-size:12.5px;font-weight:600;margin-bottom:8px}
+.gh .chev{margin-left:auto;border:none;background:transparent;cursor:pointer;color:var(--muted);display:flex;padding:3px;border-radius:5px;transition:transform .3s}
+.gh.open .chev{transform:rotate(180deg)}
+.gh .grid{display:grid;grid-auto-flow:column;grid-template-rows:repeat(7,1fr);gap:2.5px}
+.gh .grid b{width:100%;aspect-ratio:1;border-radius:2px;background:var(--accent);position:relative;cursor:default}
+.gh .grid b:hover::after{content:attr(data-t);position:absolute;bottom:130%;left:50%;transform:translateX(-50%);background:var(--primary);color:#fff;font-size:10px;padding:3px 7px;border-radius:5px;white-space:nowrap;z-index:6}
+.gh .panel{position:absolute;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--border);padding:11px 12px;transform:translateY(101%);transition:transform .34s cubic-bezier(.32,.72,0,1);box-shadow:0 -4px 12px rgb(0 0 0/.06)}
+.gh.open .panel{transform:translateY(0)}
+.gh .rp{display:flex;align-items:center;gap:8px;font-size:11.5px;padding:3px 0}
+.gh .rp .bar2{flex:1;height:5px;border-radius:3px;background:var(--accent);overflow:hidden}
+.gh .rp .bar2 i{display:block;height:100%;background:var(--ok)}
+/* ===== 29 Scroll progress ===== */
+.spx{width:100%;max-width:400px;border:1px solid var(--border);border-radius:11px;background:var(--card);overflow:hidden;box-shadow:var(--shadow-sm);position:relative}
+.spx .bar3{position:absolute;top:0;left:0;right:0;height:3px;background:var(--accent);z-index:2}
+.spx .bar3 i{display:block;height:100%;background:var(--primary);transform:scaleX(0);transform-origin:left center}
+.spx .scr{height:130px;overflow:auto;padding:11px 13px;font-size:12px;color:var(--muted);line-height:1.75}
+.spx .scr h4{font-size:12.5px;color:var(--fg);margin:9px 0 3px}
+/* ===== 30 Rail TOC ===== */
+.rt{display:flex;gap:14px;width:100%;max-width:430px}
+.rt .rail2{width:112px;position:relative;padding-left:15px;flex-shrink:0}
+.rt .line{position:absolute;left:4px;top:5px;bottom:5px;width:1.5px;background:repeating-linear-gradient(180deg,var(--border-strong) 0 3px,transparent 3px 6px)}
+.rt .plane{position:absolute;left:-2px;width:14px;height:14px;color:var(--primary);transition:transform .42s cubic-bezier(.32,.72,0,1)}
+.rt .it2{display:block;border:none;background:transparent;font-family:inherit;font-size:11.5px;color:var(--faint);cursor:pointer;padding:4px 0;text-align:left;transition:color .25s}
+.rt .it2.on{color:var(--fg);font-weight:600}
+.rt .scr2{flex:1;height:150px;overflow:auto;border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:var(--card);font-size:11.5px;color:var(--muted);line-height:1.7}
+.rt .scr2 h4{font-size:12.5px;color:var(--fg);margin:8px 0 3px;scroll-margin-top:8px}
+/* ===== 31 权重仲裁 ===== */
+.wt{width:100%;max-width:430px}
+.wt .cand{display:flex;align-items:center;gap:9px;padding:7px 9px;border:1px solid var(--border);border-radius:9px;background:var(--card);margin-bottom:5px;font-size:12.5px;box-shadow:var(--shadow-sm)}
+.wt .cand.win{border-color:var(--primary);box-shadow:0 0 0 1px var(--primary)}
+.wt .cand .w{margin-left:auto;display:flex;gap:3px}
+.wt .cand .w button{font-size:10.5px;padding:2px 8px;border-radius:999px;border:1px solid var(--border);background:var(--card);cursor:pointer;font-family:inherit;color:var(--muted)}
+.wt .cand .w button[aria-pressed=true]{background:var(--primary);color:#fff;border-color:var(--primary)}
+.wt .res{margin-top:9px;font-size:13px;padding:9px 11px;background:var(--accent);border-radius:9px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.sr .w{filter:none;opacity:1}}
+@media (max-width:720px){body{padding:12px}.meta{grid-template-columns:1fr}.meta dt{margin-top:6px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+  <h1>Rare UI 组件选型预览</h1>
+  <p>下面每个都是<b>可交互实机演示</b>（按官方交互说明自绘，非组件源码移植），并标注用在 MiniVoco 哪个位置、我的推荐度。勾选你要的，底部会生成清单直接发我。<b>动效可点、可拖、可键盘操作</b>。</p>
+</header>
+
+<div class="bar">
+  <span class="cnt" id="cnt">已选 0 项</span>
+  <span class="hint">勾选后点右侧生成清单</span>
+  <button class="btn sm ghost" id="pickMust" style="margin-left:auto">全选强推项</button>
+  <button class="btn sm ghost" id="clearAll">清空</button>
+  <button class="btn sm" id="gen">生成选型清单</button>
+</div>
+
+<!-- 1 -->
+<div class="card" data-name="Voice note 语音条" data-must="1">
+  <div class="chead">
+    <label class="pick"><input type="checkbox" class="pk" aria-label="选用 Voice note 语音条"><span class="box"><svg viewBox="0 0 24 24" fill="none" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span></label>
+    <div class="ctitle"><h2>语音条 <span class="en">voice-note</span> <span class="tag must">强烈推荐</span></h2><p><b>按你红框尺寸做成紧凑档：整条 150×30px</b>（按钮22、柱宽1.5、时间9.5px），波形填满整条不留白。右侧可切 <b>150 / 210 / 300</b> 三档直接对比，柱数随档自适应。<b>录音态：柱高由实时音量驱动、从右往左连续流逝</b>；回放态：波形从左填充、可拖拽定位</p></div>
+  </div>
+  <div class="demo">
+    <div class="vn" id="vn1">
+      <span class="glow"></span>
+      <button class="pp" id="vnpp" aria-label="播放或暂停"><svg class="ic" viewBox="0 0 24 24" id="vnico"><polygon points="6 3 20 12 6 21 6 3" fill="currentColor" stroke="none"/></svg></button>
+      <div class="bars" id="vnbars" role="slider" tabindex="0" aria-label="语音进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><canvas class="live" id="vnlive" aria-hidden="true"></canvas></div>
+      <button class="tm" id="vntm" aria-label="切换倍速">0:00</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <button class="btn sm ghost" id="vnrec">开始录音（实时波形）</button>
+      <button class="btn sm ghost" id="vnmic">接真麦克风</button>
+      <div class="orbctl" id="vnsz" style="justify-content:flex-start">
+        <button data-sz="" aria-pressed="true">紧凑 150</button>
+        <button data-sz="sz-md" aria-pressed="false">中 210</button>
+        <button data-sz="sz-lg" aria-pressed="false">宽 300</button>
+      </div>
+    </div>
+  </div>
+  <dl class="meta">
+    <dt>用在哪</dt><dd>左下悬浮胶囊（录音波形）＋ 历史条目（回放录音）</dd>
+    <dt>关键动效</dt><dd>录音：实时音量→柱高、整体左移流逝、静音段自然留白、右侧柔光呼吸；回放：播放键变形、逐格填充、拖拽/方向键定位、点时间切倍速</dd>
+    <dt>数据来源</dt><dd>默认模拟人声节律（音节 5–7Hz 起伏 + 词组停顿 + 偶发重音）；点<b>接真麦克风</b>则用 Web Audio AnalyserNode 取真实 RMS 音量驱动，可直接对着说话验证</dd>
+    <dt>代价</dt><dd>Canvas 2D，<b>仅录音时跑 rAF</b>，停止即零开销；无 WebGL，不常驻占 GPU</dd>
+    <dt>我的判断</dt><dd>核心形态就是语音条，这是最该用的一个。真实版直接接 CABLE Output 的音量流即可</dd>
+  </dl>
+</div>
+
+<!-- 2 -->
+<div class="card" data-name="Model Picker 模型选择器" data-must="1">
+  <div class="chead">
+    <label class="pick"><input type="checkbox" class="pk" aria-label="选用 Model Picker 模型选择器"><span class="box"><svg viewBox="0 0 24 24" fill="none" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span></label>
+    <div class="ctitle"><h2>模型选择器 <span class="en">model-picker</span> <span class="tag must">强烈推荐</span></h2><p>从自己的胶囊里展开成可搜索列表，当前模型停在原位，选中后那一行"落回"胶囊</p></div>
+  </div>
+  <div class="demo">
+    <div class="mp" id="mp">
+      <button class="pill" id="mppill" aria-haspopup="listbox" aria-expanded="false">
+        <svg class="ic" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v2M15 2v2M9 20v2M15 20v2M2 9h2M2 15h2M20 9h2M20 15h2"/></svg>
+        <span class="nm" id="mpname">SenseVoice-Small</span>
+        <svg class="ic chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <div class="list" role="listbox" aria-label="识别引擎">
+        <div class="srch"><input type="text" id="mpq" placeholder="搜索模型…" aria-label="搜索模型"></div>
+        <div class="rows" id="mprows"></div>
+        <div class="foot" id="mpfoot">中英混说 · 自带标点 · CPU 极速</div>
+      </div>
+    </div>
+  </div>
+  <dl class="meta">
+    <dt>用在哪</dt><dd>三引擎切换（SenseVoice / Qwen3-ASR / FireRedASR），替掉现在的三张大卡</dd>
+    <dt>关键动效</dt><dd>胶囊原地展开、高亮块跟随滑动、底部显示该模型擅长什么、输入即筛、Esc 折回</dd>
+    <dt>额外收益</dt><dd>官方 props 带 <code>speed</code>/<code>intelligence</code> 1–5 评分，正好表达"快引擎 vs 准引擎"的取舍</dd>
+    <dt>我的判断</dt><dd>省一大块版面，模型多了也不挤。但下载进度条要另外挂在列表行里</dd>
+  </dl>
+</div>
+
+<!-- 3 -->
+<div class="card" data-name="Delete button 原地确认删除" data-must="1">
+  <div class="chead">
+    <label class="pick"><input type="checkbox" class="pk" aria-label="选用 Delete button 原地确认删除"><span class="box"><svg viewBox="0 0 24 24" fill="none" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span></label>
+    <div class="ctitle"><h2>原地确认删除 <span class="en">delete-button</span> <span class="tag must">强烈推荐</span></h2><p>点垃圾桶盖子弹开，侧滑出确认面板（勾/叉），确认后垃圾桶位置画一个勾。不弹对话框</p></div>
+  </div>
+  <div class="demo">
+    <div class="db" id="db1">
+      <button class="bin" aria-label="删除该词条">
+        <svg class="ic" viewBox="0 0 24 24"><g class="lid"><path d="M3 6h18"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></g><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M10 11v6M14 11v6"/></svg>
+      </button>
+      <span class="panel">
+        <button class="yes" aria-label="确认删除"><svg class="ic" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></button>
+        <button class="no" aria-label="取消删除"><svg class="ic" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </span>
+    </div>
+    <span style="font-size:12px;color:var(--muted)">点垃圾桶 → 勾确认 / 叉或 Esc 取消</span>
+    <button class="btn sm ghost" id="dbreset">重置</button>
+  </div>
+  <dl class="meta">
+    <dt>用在哪</dt><dd>热词删除、历史清空、重置数据（现在是我手写的"确认删除？"文字按钮）</dd>
+    <dt>关键动效</dt><dd>桶盖旋转开启、面板宽度滑出、确认后图标替换为勾</dd>
+    <dt>我的判断</dt><dd>比现在的文字二次确认干净得多，且不占行宽。词库表格每行都能放</dd>
+  </dl>
+</div>
+
+<!-- 4 -->
+<div class="card" data-name="Inline AI Status 状态行" data-must="1">
+  <div class="chead">
+    <label class="pick"><input type="checkbox" class="pk" aria-label="选用 Inline AI Status 状态行"><span class="box"><svg viewBox="0 0 24 24" fill="none" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span></label>
+    <div class="ctitle"><h2>处理状态行 <span class="en">ai-status</span> <span class="tag must">强烈推荐</span></h2><p>每个状态自带动态图标 + 文字微光扫过 + 计时，完成后图标变勾</p></div>
+  </div>
+  <div class="demo">
+    <div class="ais" id="ais"><span class="ico" id="aisico"></span><span class="lb" id="aislb">待机</span><span class="dt" id="aisdt"></span></div>
+    <button class="btn sm ghost" id="aisgo">走一遍完整流程</button>
+    <button class="btn sm ghost" id="aiserr">演示 GPU 降级</button>
+  </div>
+  <dl class="meta">
+    <dt>用在哪</dt><dd>识别中 / 热词纠错 / LLM 润色中 / GPU超时降级 / 完成 / 出错</dd>
+    <dt>关键动效</dt><dd>状态图标各自转法（思考旋转、分析脉冲）、标签渐变微光、秒数递增、终态定格</dd>
+    <dt>额外收益</dt><dd>支持自定义状态与 <code>detail</code> 副文本，正好写"已纠错2处""降级至CPU"</dd>
+    <dt>我的判断</dt><dd>我们现在状态只有静态文字，这个能让"正在处理"和"降级重试"被看见</dd>
+  </dl>
+</div>
+
+<!-- 5 -->
+<div class="card" data-name="Streaming Response 流式文字" data-must="1">
+  <div class="chead">
+    <label class="pick"><input type="checkbox" class="pk" aria-label="选用 Streaming Response 流式文字"><span class="box"><svg viewBox="0 0 24 24" fill="none" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span></label>
+    <div class="ctitle"><h2>流式文字显影 <span class="en">streaming-response</span> <span class="tag must">强烈推荐</span></h2><p>词组从模糊中"对焦"浮现，<b>打字竖光标跟随并闪烁</b>，逗号句号处自然停顿，像真模型吐字</p></div>
+  </div>
+  <div class="demo" style="flex-direction:column;align-items:flex-start">
+    <div class="sr" id="sr"><span id="srtext"></span><span class="caret" id="srcaret"></span>
+      <div class="acts"><button class="btn sm ghost">复制</button><button class="btn sm ghost" id="sragain">重播</button></div>
+    </div>
+    <button class="btn sm ghost" id="srgo" style="align-self:center">播放显影</button>
+  </div>
+  <dl class="meta">
+    <dt>用在哪</dt><dd>模拟打字上屏的视觉、LLM 润色结果返回</dd>
+    <dt>关键动效</dt><dd>逐词 blur→清晰、不均匀吐字节律、标点停顿、<b>竖杠光标闪烁跟随</b>、完成后光标消失并浮出操作条</dd>
+    <dt>注意</dt><dd>真实版是 SendInput 直接打进别的应用，我们控制不了对方渲染；<b>这个动效只能用在软件内的结果回显区</b></dd>
+    <dt>我的判断</dt><dd>用在"最近识别结果"回显和 LLM 润色预览上很值；别指望它影响外部应用</dd>
+  </dl>
+</div>
+
+<!-- 6 -->
+<div class="card" data-name="Toast 提示条" data-must="1">
+  <div class="chead">
+    <label class="pick"><input type="checkbox" class="pk" aria-label="选用 Toast 提示条"><span class="box"><svg viewBox="0 0 24 24" fill="none" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span></label>
+    <div class="ctitle"><h2>提示条 <span class="en">toast</span> <span class="tag must">强烈推荐</span></h2><p>堆叠成扇形，悬停展开；promise 提示原地从转圈变成勾或叉，不新建一条</p></div>
+  </div>
+  <div class="demo">
+    <div class="tstage"><div class="tstack" id="tstack"></div></div>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <button class="btn sm ghost" id="tp">下载模型（promise变形）</button>
+      <button class="btn sm ghost" id="ts">堆叠三条</button>
+    </div>
+  </div>
+  <dl class="meta">
+    <dt>用在哪</dt><dd>你刚指出的"完成提示"，位置已改到主窗内底部居中</dd>
+    <dt>关键动效</dt><dd>堆叠扇形/悬停展开、状态图标弹入、<b>同一条原地 morph</b>（下载中→完成）、滑走 dismiss</dd>
+    <dt>我的判断</dt><dd>最值的是 promise 变形：下载模型/测试API连接这类"进行中→成功失败"，一条搞定不刷屏</dd>
+  </dl>
+</div>
+
+<!-- 7 -->
+<div class="card" data-name="Animated counter 数字滚轮" data-must="1">
+  <div class="chead">
+    <label class="pick"><input type="checkbox" class="pk" aria-label="选用 Animated counter 数字滚轮"><span class="box"><svg viewBox="0 0 24 24" fill="none" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span></label>
+    <div class="ctitle"><h2>数字滚轮 <span class="en">animated-counter</span> <span class="tag opt">可选偏推</span></h2><p>像里程表一样逐位滚动，上下边缘淡出而非硬切；位数增减时宽度平滑跟随</p></div>
+  </div>
+  <div class="demo">
+    <div class="ctbox">
+      <div class="ctcell"><div class="ct" id="ct1"></div><div class="l">识别句数</div></div>
+      <div class="ctcell"><div class="ct" id="ct2"></div><div class="l">上屏字数</div></div>
+      <div class="ctcell"><div class="ct" id="ct3"></div><div class="l">平均耗时</div></div>
+    </div>
+    <button class="btn sm ghost" id="ctgo">+1 句识别</button>
+  </div>
+  <dl class="meta">
+    <dt>用在哪</dt><dd>历史页四个统计卡</dd>
+    <dt>关键动效</dt><dd>数位滚轮、边缘渐隐、连续变化时持续旋转不卡顿、千分位跟着滑</dd>
+    <dt>我的判断</dt><dd>纯反馈增强，不影响功能。每识别一句数字滚一下，"越用越准"有体感。开销极低</dd>
+  </dl>
+</div>
+
+<h3 class="sec">其余 24 个组件 · 全部实机演示</h3>
+<div class="note" style="margin-bottom:16px">按你要求<b>全部做进来了，不再筛</b>。每张卡都标了「在 MiniVoco 里到底长什么样、干什么用」，包括我原先判断"用不上"的那些——也给了能落地的用法，你自己看效果决定。<b>两个例外如实说明</b>：Bounce sidebar / Hook sidebar 官方页面返回的是占位模板文字（Lorem ipsum），没有真实交互说明，这两个是<b>按组件名推断实现</b>，已在卡上标注。</div>
+<div id="rest"></div>
+
+<h3 class="sec">关于你问的「权重」——我核实了代码</h3>
+<div class="note">
+  <b>结论：现在确实是摆设，你的感觉没错。</b>
+  <ul>
+    <li>代码里 <code>weight</code> 只做了三件事：存进数据、显示下拉、导出时带上</li>
+    <li>真正干活的纠错函数 <code>applyCorrections</code> <b>从头到尾没读过它</b>——改高/中/低，纠错结果一模一样</li>
+  </ul>
+  <div style="margin-top:10px"><b>它什么时候才有用？</b>只在两种情况：① 多个热词能匹配同一段误识别文本，需要权重决定用哪个；② 真实版做<b>解码期热词偏置</b>时（sherpa-onnx 的 hotwords score），权重直接影响模型"听得多准"。我们当前第二层是纯字符串替换、第三层拼音匹配也基本无竞争，所以用不上。</div>
+  <div style="margin-top:10px"><b>两条路，你定：</b><br>
+  <b>A（我建议）</b>：现在删掉这列，界面更干净；等真实版做解码期偏置时，再作为高级参数回来。<br>
+  <b>B</b>：留着，但我把它做实——加热词冲突仲裁（同音多词时按权重选），并允许"低权重不自动纠错只提示"。</div>
+</div>
+
+<div class="out">
+  <b style="font-size:13px">你的选型清单</b>
+  <pre id="outpre">（还没勾选）</pre>
+</div>
+
+<p style="font-size:11.5px;color:var(--faint);margin:18px 0 40px;text-align:center">
+  演示按 <a href="https://rareui.com" target="_blank" rel="noopener" style="color:var(--muted)">Rare UI</a> 官方交互说明自绘实现，未移植其组件源码（许可禁止 ported to another framework）。真实版若用 React 栈可直接安装并须保留署名。
+</p>
+</div>
+
+<script>
+'use strict';
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const I={
+  play:'<polygon points="6 3 20 12 6 21 6 3" fill="currentColor" stroke="none"/>',
+  pause:'<rect x="6" y="4" width="4" height="16" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" fill="currentColor" stroke="none"/>',
+  check:'<path d="M20 6 9 17l-5-5"/>',
+  x:'<path d="M18 6 6 18M6 6l12 12"/>',
+  loader:'<path d="M21 12a9 9 0 1 1-6.219-8.56"/>',
+  brain:'<path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/>',
+  search:'<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  pen:'<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+  alert:'<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4M12 17h.01"/>',
+  cpu:'<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/>'
+};
+const svg=(n,cls)=>'<svg class="ic'+(cls?' '+cls:'')+'" viewBox="0 0 24 24">'+I[n]+'</svg>';
+
+/* ---------- 选型 ---------- */
+function refreshPick(){
+  const picked=$$('.pk').filter(c=>c.checked);
+  $('#cnt').textContent='已选 '+picked.length+' 项';
+  $$('.card').forEach(c=>{const p=c.querySelector('.pk');if(p)c.classList.toggle('picked',p.checked)});
+}
+$$('.pk').forEach(c=>c.addEventListener('change',refreshPick));
+$('#pickMust').addEventListener('click',()=>{$$('.card[data-must="1"] .pk').forEach(c=>c.checked=true);refreshPick()});
+$('#clearAll').addEventListener('click',()=>{$$('.pk').forEach(c=>c.checked=false);refreshPick();$('#outpre').textContent='（还没勾选）'});
+$('#gen').addEventListener('click',()=>{
+  const picked=$$('.pk').filter(c=>c.checked).map(c=>c.closest('.card').dataset.name);
+  $('#outpre').textContent=picked.length?'我要这些组件的动效：\n'+picked.map((n,i)=>(i+1)+'. '+n).join('\n')+'\n\n权重那列选：A删除 / B做实（请二选一）':'（还没勾选）';
+});
+
+/* ---------- 1 Voice note ----------
+   回放态：固定波形 + 逐格填充（DOM 柱）
+   录音态：实时音量驱动 + 从右往左连续流逝（Canvas 2D，仅录音时跑 rAF） */
+const VN={bars:30,small:true,playing:false,pos:0,dur:12,speed:1,rec:false,timer:null,
+  live:[],raf:0,last:0,acc:0,elapsed:0,mic:false,stream:null,ctx:null,analyser:null,buf:null,
+  syl:0,phrase:1,silence:0,level:0};
+const LIVE_MAX=120, STEP=1/30; /* 每秒推入30根，向左流逝 */
+const heights=Array.from({length:VN.bars},(_,i)=>0.25+Math.abs(Math.sin(i*1.7)*0.55)+Math.abs(Math.cos(i*0.6)*0.2));
+
+/* 模拟人声：音节 5~7Hz 包络 + 词组停顿 + 偶发重音 + 底噪 */
+function simVoice(dt){
+  if(VN.silence>0){VN.silence-=dt;VN.level+=(0.04-VN.level)*Math.min(1,dt*12);return VN.level}
+  VN.syl+=dt*(5.4+Math.sin(VN.elapsed*0.7)*1.3);
+  VN.phrase-=dt;
+  if(VN.phrase<=0){VN.silence=0.16+Math.random()*0.34;VN.phrase=0.7+Math.random()*1.5;return VN.level}
+  const env=Math.pow(Math.abs(Math.sin(VN.syl*Math.PI)),0.65);
+  const stress=0.62+0.38*Math.abs(Math.sin(VN.elapsed*1.9));
+  const jitter=0.86+Math.random()*0.28;
+  const target=Math.min(1,0.1+env*stress*jitter*0.95);
+  VN.level+=(target-VN.level)*Math.min(1,dt*22);
+  return VN.level;
+}
+/* 真麦克风 RMS */
+function micLevel(){
+  if(!VN.analyser)return 0;
+  VN.analyser.getByteTimeDomainData(VN.buf);
+  let sum=0;
+  for(let i=0;i<VN.buf.length;i++){const v=(VN.buf[i]-128)/128;sum+=v*v}
+  const rms=Math.sqrt(sum/VN.buf.length);
+  const target=Math.min(1,Math.pow(rms*3.4,0.72));
+  VN.level+=(target-VN.level)*0.35;
+  return VN.level;
+}
+function liveDraw(){
+  const cv=$('#vnlive'),box=$('#vnbars');
+  const w=box.clientWidth,h=box.clientHeight;
+  if(!w||!h)return;
+  const dpr=Math.min(2,devicePixelRatio||1);
+  if(cv.width!==Math.round(w*dpr)||cv.height!==Math.round(h*dpr)){cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr)}
+  const g=cv.getContext('2d');
+  g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
+  const bw=VN.small?1.5:2,gap=VN.small?0.5:1.5,unit=bw+gap;
+  const n=Math.min(VN.live.length,Math.floor(w/unit));
+  const start=w-n*unit; /* 右对齐：最新一根贴右边缘 */
+  for(let k=0;k<n;k++){
+    const v=VN.live[VN.live.length-n+k];
+    const bh=Math.max(2,v*(h-2));
+    const x=start+k*unit, y=(h-bh)/2;
+    const age=(n-1-k)/Math.max(1,n-1); /* 0=最新 1=最旧 */
+    g.fillStyle=age<0.12?'#dc2626':age<0.4?'rgba(220,38,38,'+(0.82-age*0.5)+')':'rgba(220,38,38,'+Math.max(0.16,0.5-age*0.42)+')';
+    if(g.roundRect){g.beginPath();g.roundRect(x,y,bw,bh,1);g.fill()}
+    else g.fillRect(x,y,bw,bh);
+  }
+}
+function liveLoop(ts){
+  if(!VN.rec){VN.raf=0;return}
+  if(!VN.last)VN.last=ts;
+  const dt=Math.min(0.1,(ts-VN.last)/1000);
+  VN.last=ts;VN.elapsed+=dt;VN.acc+=dt;
+  const lv=VN.mic?micLevel():simVoice(dt);
+  while(VN.acc>=STEP){VN.acc-=STEP;VN.live.push(lv);if(VN.live.length>LIVE_MAX)VN.live.shift()}
+  liveDraw();
+  const s=Math.floor(VN.elapsed);
+  $('#vntm').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+  VN.raf=requestAnimationFrame(liveLoop);
+}
+function liveStart(){
+  VN.live=[];VN.last=0;VN.acc=0;VN.elapsed=0;VN.syl=0;VN.phrase=0.9;VN.silence=0;VN.level=0;
+  /* 预填一段静音基线并立即绘首帧，避免刚点录音时条内空白 */
+  const box=$('#vnbars');
+  const cap=Math.max(8,Math.floor((box.clientWidth||160)/3.5));
+  for(let i=0;i<cap;i++)VN.live.push(0.035);
+  liveDraw();
+  $('#vntm').textContent='0:00';
+  cancelAnimationFrame(VN.raf);VN.raf=requestAnimationFrame(liveLoop);
+}
+function liveStop(){cancelAnimationFrame(VN.raf);VN.raf=0}
+function vnRender(){
+  const box=$('#vnbars');
+  /* 柱数随可用宽度自适应：小胶囊少柱、大胶囊多柱，始终填满不留白 */
+  const unit=VN.small?2:3.5;
+  const need=Math.max(8,Math.floor((box.clientWidth||90)/unit));
+  if(box.querySelectorAll('i').length!==need){
+    VN.bars=need;
+    box.querySelectorAll('i').forEach(n=>n.remove());
+    const cv=$('#vnlive');
+    for(let k=0;k<need;k++){
+      const h=0.25+Math.abs(Math.sin(k*1.7)*0.55)+Math.abs(Math.cos(k*0.6)*0.2);
+      const i=document.createElement('i');i.style.height=(h*100)+'%';box.insertBefore(i,cv);
+    }
+  }
+  const filled=Math.round(VN.pos/VN.dur*VN.bars);
+  box.querySelectorAll('i').forEach((b,i)=>b.classList.toggle('on',i<filled));
+  box.setAttribute('aria-valuenow',Math.round(VN.pos/VN.dur*100));
+  $('#vn1').classList.toggle('playing',VN.playing&&!VN.rec);
+  $('#vn1').classList.toggle('rec',VN.rec);
+  $('#vnico').innerHTML=(VN.playing||VN.rec)?I.pause:I.play;
+  $('#vnpp').setAttribute('aria-label',VN.rec?'停止录音':VN.playing?'暂停':'播放');
+  if(!VN.rec){
+    const s=Math.floor(VN.pos);
+    $('#vntm').textContent=(VN.speed!==1?VN.speed+'× ':'')+Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+    $('#vn1').style.setProperty('--gx',(VN.pos/VN.dur*100)+'%');
+  }
+}
+function vnTick(){
+  clearInterval(VN.timer);
+  if(!VN.playing||VN.rec)return;
+  VN.timer=setInterval(()=>{
+    VN.pos+=0.1*VN.speed;
+    if(VN.pos>=VN.dur){VN.pos=0;VN.playing=false;clearInterval(VN.timer)}
+    vnRender();
+  },100);
+}
+function stopMic(){
+  if(VN.stream){VN.stream.getTracks().forEach(t=>t.stop());VN.stream=null}
+  if(VN.ctx){VN.ctx.close().catch(()=>{});VN.ctx=null}
+  VN.analyser=null;VN.buf=null;VN.mic=false;
+  $('#vnmic').textContent='接真麦克风';
+}
+function recOn(){VN.rec=true;VN.playing=false;clearInterval(VN.timer);vnRender();liveStart();$('#vnrec').textContent='停止录音'}
+function recOff(){VN.rec=false;liveStop();stopMic();vnRender();$('#vnrec').textContent='开始录音（实时波形）'}
+$('#vnpp').addEventListener('click',()=>{
+  if(VN.rec){recOff();return}
+  VN.playing=!VN.playing;vnRender();vnTick();
+});
+$('#vnrec').addEventListener('click',()=>{VN.rec?recOff():recOn()});
+$('#vnmic').addEventListener('click',async e=>{
+  if(VN.mic){stopMic();if(VN.rec)liveStart();return}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){e.currentTarget.textContent='此环境不支持麦克风';return}
+  try{
+    const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    VN.stream=st;
+    const AC=window.AudioContext||window.webkitAudioContext;
+    VN.ctx=new AC();
+    const src=VN.ctx.createMediaStreamSource(st);
+    VN.analyser=VN.ctx.createAnalyser();VN.analyser.fftSize=1024;
+    VN.buf=new Uint8Array(VN.analyser.fftSize);
+    src.connect(VN.analyser);
+    VN.mic=true;e.currentTarget.textContent='断开麦克风';
+    if(!VN.rec)recOn();else liveStart();
+  }catch(err){e.currentTarget.textContent='麦克风被拒绝/不可用'}
+});
+$('#vnbars').addEventListener('pointerdown',e=>{
+  if(VN.rec)return;
+  const r=e.currentTarget.getBoundingClientRect();
+  const set=x=>{VN.pos=Math.max(0,Math.min(VN.dur,(x-r.left)/r.width*VN.dur));vnRender()};
+  set(e.clientX);
+  const mv=ev=>set(ev.clientX);
+  const up=()=>{document.removeEventListener('pointermove',mv);document.removeEventListener('pointerup',up)};
+  document.addEventListener('pointermove',mv);document.addEventListener('pointerup',up);
+});
+$('#vnbars').addEventListener('keydown',e=>{
+  if(VN.rec)return;
+  if(e.key==='ArrowRight'){VN.pos=Math.min(VN.dur,VN.pos+1);vnRender();e.preventDefault()}
+  if(e.key==='ArrowLeft'){VN.pos=Math.max(0,VN.pos-1);vnRender();e.preventDefault()}
+  if(e.key==='Home'){VN.pos=0;vnRender();e.preventDefault()}
+  if(e.key==='End'){VN.pos=VN.dur;vnRender();e.preventDefault()}
+});
+$('#vntm').addEventListener('click',()=>{if(VN.rec)return;const sp=[1,1.5,2];VN.speed=sp[(sp.indexOf(VN.speed)+1)%sp.length];vnRender();vnTick()});
+$$('#vnsz button').forEach(b=>b.addEventListener('click',()=>{
+  const sz=b.dataset.sz;
+  $('#vn1').classList.remove('sz-md','sz-lg');
+  if(sz)$('#vn1').classList.add(sz);
+  VN.small=!sz;
+  $$('#vnsz button').forEach(x=>x.setAttribute('aria-pressed',x===b));
+  /* 等宽度过渡结束再重算柱数 */
+  setTimeout(()=>{vnRender();if(VN.rec)liveDraw()},300);
+}));
+addEventListener('resize',()=>{vnRender();if(VN.rec)liveDraw()});
+vnRender();
+window.__vn=VN;
+
+/* ---------- 2 Model picker ---------- */
+const MODELS=[
+  {id:'sv',name:'SenseVoice-Small',desc:'中英混说 · 自带标点 · CPU 极速',speed:5,intel:3,size:'240MB'},
+  {id:'qw',name:'Qwen3-ASR-1.7B',desc:'千问语音 · 上下文热词 · 建议GPU',speed:3,intel:4,size:'1.2GB'},
+  {id:'fr',name:'FireRedASR-AED-L',desc:'中文准确率天花板 · 中英 · 建议GPU',speed:2,intel:5,size:'1.1GB'}
+];
+let mpSel='sv',mpOpen=false;
+function dots(n){let s='<span class="dots">';for(let i=1;i<=5;i++)s+='<b class="'+(i<=n?'f':'')+'"></b>';return s+'</span>'}
+function mpRender(){
+  const q=($('#mpq').value||'').trim().toLowerCase();
+  const box=$('#mprows');box.textContent='';
+  MODELS.filter(m=>!q||m.name.toLowerCase().includes(q)).forEach(m=>{
+    const b=document.createElement('button');b.className='row'+(m.id===mpSel?' sel':'');b.setAttribute('role','option');b.setAttribute('aria-selected',m.id===mpSel);
+    b.innerHTML='<span class="hl"></span><span class="nm">'+m.name+'</span><span class="rt"><span>快'+dots(m.speed)+'</span><span>准'+dots(m.intel)+'</span></span>';
+    b.addEventListener('mouseenter',()=>{$('#mpfoot').textContent=m.desc+' · '+m.size});
+    b.addEventListener('focus',()=>{$('#mpfoot').textContent=m.desc+' · '+m.size});
+    b.addEventListener('click',()=>{mpSel=m.id;$('#mpname').textContent=m.name;mpToggle(false);mpRender()});
+    box.append(b);
+  });
+  if(!box.children.length){const e=document.createElement('div');e.style.cssText='padding:14px;font-size:12px;color:var(--faint);text-align:center';e.textContent='没有匹配的模型';box.append(e)}
+}
+function mpToggle(v){
+  mpOpen=v===undefined?!mpOpen:v;
+  $('#mp').classList.toggle('open',mpOpen);
+  $('#mppill').setAttribute('aria-expanded',mpOpen);
+  /* 图层关系：展开时抬升所在卡片并解除裁切，收起后复原 */
+  const host=$('#mp').closest('.card');
+  if(host){host.classList.add('mp-host');host.classList.toggle('lift',mpOpen)}
+  if(mpOpen){mpRender();setTimeout(()=>$('#mpq').focus(),120)}
+  else{$('#mpfoot').textContent=MODELS.find(m=>m.id===mpSel).desc}
+}
+$('#mppill').addEventListener('click',()=>mpToggle());
+$('#mpq').addEventListener('input',mpRender);
+document.addEventListener('click',e=>{if(!e.target.closest('#mp')&&mpOpen)mpToggle(false)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&mpOpen)mpToggle(false)});
+mpRender();
+
+/* ---------- 3 Delete ---------- */
+function bindDb(root){
+  const bin=root.querySelector('.bin'),yes=root.querySelector('.yes'),no=root.querySelector('.no');
+  const reset=()=>{root.classList.remove('arm','done');bin.innerHTML='<svg class="ic" viewBox="0 0 24 24"><g class="lid"><path d="M3 6h18"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></g><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M10 11v6M14 11v6"/></svg>';bin.setAttribute('aria-label','删除该词条')};
+  bin.addEventListener('click',()=>{
+    if(root.classList.contains('done')){reset();return}
+    root.classList.toggle('arm');
+  });
+  yes.addEventListener('click',()=>{root.classList.remove('arm');root.classList.add('done');bin.innerHTML=svg('check');bin.setAttribute('aria-label','已删除，点击重置')});
+  no.addEventListener('click',()=>root.classList.remove('arm'));
+  root.addEventListener('keydown',e=>{if(e.key==='Escape')root.classList.remove('arm')});
+  return reset;
+}
+const dbReset=bindDb($('#db1'));
+$('#dbreset').addEventListener('click',dbReset);
+
+/* ---------- 4 AI status ---------- */
+const AIS_SEQ=[
+  {k:'listening',lb:'正在聆听',ico:'loader',spin:true,act:true,ms:900},
+  {k:'asr',lb:'本地识别中',ico:'brain',pulse:true,act:true,ms:900},
+  {k:'fix',lb:'热词纠错',ico:'search',pulse:true,act:true,dt:'2 处',ms:700},
+  {k:'out',lb:'打字上屏',ico:'pen',pulse:true,act:true,ms:800},
+  {k:'done',lb:'完成',ico:'check',done:true,dt:'耗时 112ms',ms:0}
+];
+let aisRun=false;
+function aisSet(s,elapsed){
+  const el=$('#ais');
+  el.className='ais'+(s.act?' act':'')+(s.done?' done':'')+(s.err?' err':'');
+  $('#aisico').innerHTML=svg(s.ico,s.spin?'spin':s.pulse?'pulse':'');
+  $('#aislb').textContent=s.lb;
+  $('#aisdt').textContent=(s.dt?s.dt+' · ':'')+(elapsed!==undefined?elapsed.toFixed(1)+'s':'');
+}
+aisSet({lb:'待机',ico:'cpu'});
+$('#aisgo').addEventListener('click',async()=>{
+  if(aisRun)return;aisRun=true;const t0=performance.now();
+  for(const s of AIS_SEQ){aisSet(s,(performance.now()-t0)/1000);if(s.ms)await sleep(reduce?60:s.ms)}
+  aisRun=false;
+});
+$('#aiserr').addEventListener('click',async()=>{
+  if(aisRun)return;aisRun=true;
+  aisSet({lb:'GPU 推理中',ico:'cpu',spin:true,act:true});await sleep(reduce?60:800);
+  aisSet({lb:'GPU 超时（TDR）',ico:'alert',err:true,dt:'自动降级'});await sleep(reduce?60:900);
+  aisSet({lb:'CPU 重试中',ico:'loader',spin:true,act:true,dt:'已降级'});await sleep(reduce?60:800);
+  aisSet({lb:'完成',ico:'check',done:true,dt:'CPU · 耗时 118ms'});
+  aisRun=false;
+});
+
+/* ---------- 5 Streaming ---------- */
+const SR_TEXT='弹簧动效比缓动曲线更自然，因为它携带速度。中途打断它，它会从当前位置接着走，不会跳变。';
+let srRun=false;
+async function srPlay(){
+  if(srRun)return;srRun=true;
+  const box=$('#srtext');box.textContent='';$('#sr').classList.remove('fin');$('#srcaret').style.display='';
+  const words=SR_TEXT.match(/[一-鿿]{1,3}|[，。、]|[A-Za-z]+|\s/g)||[];
+  for(const w of words){
+    const s=document.createElement('span');s.className='w';s.textContent=w;box.append(s);
+    requestAnimationFrame(()=>requestAnimationFrame(()=>s.classList.add('set')));
+    /* 官方真值：句末 240ms、逗号 90ms、词间交错 16ms（上限60）、平均8字/秒 */
+    const pause=/[。！？]/.test(w)?240:/[，、]/.test(w)?90:Math.min(60,16+Math.random()*44);
+    await sleep(reduce?10:pause);
+  }
+  $('#srcaret').style.display='none';$('#sr').classList.add('fin');srRun=false;
+}
+$('#srgo').addEventListener('click',srPlay);
+$('#sragain').addEventListener('click',srPlay);
+
+/* ---------- 6 Toast ---------- */
+let tid=0;const toasts=[];
+function tLayout(){
+  const hover=$('#tstack').matches(':hover');
+  toasts.forEach((t,i)=>{
+    const fromBottom=toasts.length-1-i;
+    if(hover){t.el.style.transform='translateY('+(-fromBottom*54)+'px) scale(1)';t.el.style.opacity='1'}
+    else{t.el.style.transform='translateY('+(-fromBottom*10)+'px) scale('+(1-fromBottom*0.05)+')';t.el.style.opacity=fromBottom>2?'0':String(1-fromBottom*0.25)}
+    t.el.style.zIndex=String(10+i);
+  });
+}
+function tPush(kind,title,sub){
+  const el=document.createElement('div');el.className='tst '+kind;
+  el.innerHTML='<span class="ti">'+svg(kind==='ok'?'check':kind==='err'?'x':'loader',kind==='load'?'spin':'')+'</span><span class="tx">'+title+(sub?'<div class="sub">'+sub+'</div>':'')+'</span>';
+  $('#tstack').append(el);
+  const t={id:++tid,el};toasts.push(t);tLayout();
+  return t;
+}
+function tMorph(t,kind,title,sub){
+  t.el.className='tst '+kind;
+  t.el.querySelector('.ti').innerHTML=svg(kind==='ok'?'check':'x');
+  t.el.querySelector('.tx').innerHTML=title+(sub?'<div class="sub">'+sub+'</div>':'');
+}
+function tDrop(t){const i=toasts.indexOf(t);if(i>=0)toasts.splice(i,1);t.el.style.opacity='0';t.el.style.transform+=' translateX(40px)';setTimeout(()=>t.el.remove(),300);tLayout()}
+$('#tstack').addEventListener('mouseenter',tLayout);
+$('#tstack').addEventListener('mouseleave',tLayout);
+$('#tp').addEventListener('click',async()=>{
+  const t=tPush('load','下载模型中…','FireRedASR-AED-L · 1.1GB');
+  await sleep(reduce?100:1500);
+  tMorph(t,'ok','模型下载完成','已存入 F:\\MiniVoco');
+  await sleep(reduce?200:2200);tDrop(t);
+});
+$('#ts').addEventListener('click',async()=>{
+  tPush('ok','已复制到剪贴板');await sleep(reduce?50:220);
+  tPush('ok','热词已添加','千问工作助理');await sleep(reduce?50:220);
+  const t=tPush('ok','识别完成','耗时 112ms · 纠错 2 处');
+  await sleep(reduce?200:2600);toasts.slice().forEach(tDrop);
+});
+
+/* ---------- 7 Counter ---------- */
+function ctRender(el,val,suffix){
+  const str=String(val);
+  if(el.dataset.v===str)return;
+  el.dataset.v=str;
+  const old=[...el.querySelectorAll('.dg')];
+  el.textContent='';
+  [...str].forEach((ch,idx)=>{
+    const dg=document.createElement('span');dg.className='dg';
+    const roll=document.createElement('span');roll.className='roll';
+    for(let i=0;i<=9;i++){const s=document.createElement('span');s.textContent=String(i);roll.append(s)}
+    dg.append(roll);el.append(dg);
+    const target=-Number(ch)*1.15;
+    const prev=old[idx];
+    if(prev&&!reduce){const pr=prev.querySelector('.roll').style.transform;roll.style.transition='none';roll.style.transform=pr||'translateY(0)';requestAnimationFrame(()=>{roll.style.transition='';roll.style.transform='translateY('+target+'em)'})}
+    else{roll.style.transform='translateY('+target+'em)'}
+  });
+  if(suffix){const s=document.createElement('span');s.className='suf';s.textContent=suffix;el.append(s)}
+}
+let C={n:23,chars:412,ms:108};
+function ctAll(){ctRender($('#ct1'),C.n);ctRender($('#ct2'),C.chars);ctRender($('#ct3'),C.ms,'ms')}
+ctAll();
+$('#ctgo').addEventListener('click',()=>{
+  C.n++;C.chars+=18+Math.floor(Math.random()*20);C.ms=95+Math.floor(Math.random()*40);ctAll();
+});
+/* ================= 其余 24 个组件 ================= */
+const REST=[
+{n:'密码输入',en:'password-input',d:'眼睛切换明暗文；一开始打字，强度条从下方滑入并随强度填充',use:'LLM API Key 字段（现在是我手写的普通显示/隐藏）',cost:'纯 DOM，零开销',body:`
+<div class="pw" id="pw"><div class="fld"><input type="password" id="pwi" placeholder="sk-… 仅存本地" aria-label="API Key"><button class="eye" id="pwe" aria-label="显示或隐藏">${svg('search')}</button></div>
+<div class="meter"><span class="segs"><b></b><b></b><b></b><b></b></span><span class="lb" id="pwl">—</span></div></div>`,
+init(){
+  const eyeOn='<svg class="ic" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const eyeOff='<svg class="ic" viewBox="0 0 24 24"><path d="M10.7 5.1A9.9 9.9 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.4 3.3M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a9.7 9.7 0 0 0 4.2-.9"/><path d="m2 2 20 20"/></svg>';
+  $('#pwe').innerHTML=eyeOff;
+  $('#pwe').onclick=()=>{const i=$('#pwi');const s=i.type==='password';i.type=s?'text':'password';$('#pwe').innerHTML=s?eyeOn:eyeOff};
+  $('#pwi').oninput=e=>{
+    const v=e.target.value;$('#pw').classList.toggle('has',v.length>0);
+    let s=0;if(v.length>=6)s++;if(v.length>=12)s++;if(/[A-Z]/.test(v)&&/[a-z]/.test(v))s++;if(/[0-9]/.test(v)&&/[^A-Za-z0-9]/.test(v))s++;
+    const cols=['#dc2626','#d97706','#2563eb','#16a34a'],lbs=['弱','一般','良','强'];
+    $$('#pw .segs b').forEach((b,i)=>b.style.background=i<s?cols[s-1]:'var(--border)');
+    $('#pwl').textContent=v?lbs[Math.max(0,s-1)]:'—';
+  };
+}},
+{n:'主题选择器',en:'theme-selector',d:'一排迷你界面预览，悬停淡环、选中实环；方向键移动即选中，Home/End 跳首尾',use:'关于页外观设置：浅色/深色/跟随系统。**点了会真的切换本预览页配色**',cost:'纯 CSS，零开销',body:`
+<div class="ts" id="ts" role="radiogroup" aria-label="界面主题"></div>`,
+init(){
+  const TH=[{v:'light',l:'浅色',bg:'#ffffff',side:'#f4f4f5',main:'#fafafa',bar:'#f4f4f5',ink:'#18181b',mut:'#d4d4d8'},
+            {v:'dark',l:'深色',bg:'#18181b',side:'#27272a',main:'#1f1f23',bar:'#27272a',ink:'#fafafa',mut:'#52525b'},
+            {v:'auto',l:'跟随系统',bg:'#ffffff',side:'#f4f4f5',main:'#1f1f23',bar:'#27272a',ink:'#18181b',mut:'#a1a1aa'}];
+  const box=$('#ts');
+  TH.forEach(t=>{
+    const b=document.createElement('button');b.className='opt';b.setAttribute('role','radio');b.setAttribute('aria-checked',t.v==='light');b.tabIndex=t.v==='light'?0:-1;
+    b.innerHTML=`<span class="prev" style="background:${t.bg}"><span class="bar" style="background:${t.bar}"><i style="background:${t.mut}"></i><i style="background:${t.mut}"></i></span><span class="body"><span class="side" style="background:${t.side}"><i style="background:${t.mut}"></i><i style="background:${t.mut}"></i><i style="background:${t.mut}"></i></span><span class="main" style="background:${t.main}"><i style="background:${t.ink};width:60%"></i><i style="background:${t.mut};width:85%"></i><i style="background:${t.mut};width:70%"></i></span></span></span><span class="lb">${t.l}</span>`;
+    b.onclick=()=>{[...box.children].forEach(c=>{c.setAttribute('aria-checked',c===b);c.tabIndex=c===b?0:-1});applyTheme(t.v)};
+    box.append(b);
+  });
+  box.onkeydown=e=>{const a=[...box.children];const i=a.indexOf(document.activeElement);if(i<0)return;let n=null;
+    if(e.key==='ArrowRight'||e.key==='ArrowDown')n=(i+1)%a.length;if(e.key==='ArrowLeft'||e.key==='ArrowUp')n=(i-1+a.length)%a.length;
+    if(e.key==='Home')n=0;if(e.key==='End')n=a.length-1;
+    if(n!==null){e.preventDefault();a[n].focus();a[n].click()}};
+}},
+{n:'代码块',en:'code-block',d:'整个主题由一个强调色推导；换色即整块重新着色，复制按钮弹成勾',use:'运行日志弹窗（现在是纯 pre 文本框），也可展示 config.toml',cost:'纯 DOM；官方版依赖 prism 高亮，这里用简易着色',body:`
+<div style="display:flex;flex-direction:column;gap:10px;align-items:center;width:100%">
+<div class="cb" id="cb"><div class="hd"><span class="fn">minivoco.log</span><span class="lang">log</span><button class="cp" id="cbcp" aria-label="复制日志">${svg('copy')}</button></div><pre id="cbpre"></pre></div>
+<div class="cb sw" id="cbsw"></div></div>`,
+init(){
+  const LOG=['[16:31:02] 引擎 SenseVoice-Small 已加载 (CPU)','[16:31:04] 音频设备 CABLE Output 就绪','[16:31:21] 热键 右Alt 按下 → 开始录音','[16:31:28] 识别完成 112ms 纠错2处','[16:31:28] 打字上屏 39 字'];
+  const shades=hex=>{const n=parseInt(hex.slice(1),16),r=n>>16,g=(n>>8)&255,b=n&255;
+    const mix=(t,k)=>Math.round(t+(255-t)*k);
+    return{bg:`rgb(${Math.round(r*.16)},${Math.round(g*.16)},${Math.round(b*.18)})`,t1:`rgb(${mix(r,.72)},${mix(g,.72)},${mix(b,.72)})`,t2:`rgb(${mix(r,.4)},${mix(g,.4)},${mix(b,.4)})`,hd:`rgb(${mix(r,.86)},${mix(g,.86)},${mix(b,.86)})`}};
+  const paint=hex=>{const s=shades(hex);const cb=$('#cb');cb.style.background=s.bg;cb.style.color=s.t1;
+    $('#cbpre').innerHTML=LOG.map((l,i)=>`<span class="ln">${i+1}</span><span style="color:${s.t2}">${l.slice(0,11)}</span><span style="color:${s.t1}">${l.slice(11).replace(/(引擎|热键|识别完成|纠错\d+处|上屏)/g,`<b style="color:${s.hd};font-weight:600">$1</b>`)}</span>`).join('\n')};
+  ['#F75001','#1A73F2','#34C759','#18181b'].forEach((c,i)=>{const b=document.createElement('button');b.style.background=c;b.setAttribute('aria-pressed',i===1);b.setAttribute('aria-label','强调色 '+c);
+    b.onclick=()=>{$$('#cbsw button').forEach(x=>x.setAttribute('aria-pressed',x===b));paint(c)};$('#cbsw').append(b)});
+  paint('#1A73F2');
+  $('#cbcp').onclick=async()=>{$('#cbcp').innerHTML=svg('check');await sleep(1200);$('#cbcp').innerHTML=svg('copy')};
+}},
+{n:'通知铃',en:'notification-bell',d:'新通知落地铃身摆动，连点摆得更狠；角标数字滚动，归零时缩没',use:'学习候选待采纳数量提醒（挂在托盘或历史页导航上）',cost:'纯 CSS 动画，零常驻',body:`
+<div style="display:flex;align-items:center;gap:14px">
+<button class="nb" id="nb" aria-label="待采纳学习候选"><span class="bell">${svg('alert')}</span><span class="bdg" id="nbb">0</span></button>
+<button class="btn sm ghost" id="nbp">+1 候选</button><button class="btn sm ghost" id="nbm">−1</button></div>`,
+init(){
+  let n=0,last=0;
+  const bell='<svg class="ic lg" viewBox="0 0 24 24"><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="M21 19H3l1.6-2.2a2 2 0 0 0 .4-1.2V11a7 7 0 0 1 14 0v4.6a2 2 0 0 0 .4 1.2Z"/></svg>';
+  $('#nb .bell').innerHTML=bell;
+  const set=v=>{n=Math.max(0,v);$('#nbb').textContent=n;$('#nb').classList.toggle('on',n>0);
+    const now=performance.now();const fast=now-last<450;last=now;
+    if(v>0){$('#nb').classList.remove('swing','hard');void $('#nb').offsetWidth;$('#nb').classList.add('swing');if(fast)$('#nb').classList.add('hard')}};
+  $('#nbp').onclick=()=>set(n+1);$('#nbm').onclick=()=>set(n-1);
+}},
+{n:'步骤播放器',en:'step-player',d:'当前步拉长成条并随播放填充，交接时缩成实心点；播放键裂成暂停双竖，末尾淡成重播箭头；点步可跳',use:'首次使用引导：装模型→设热键→选设备→试说一句',cost:'纯 DOM，仅播放时计时',body:`
+<div class="sp"><button class="ctl" id="spc" aria-label="播放引导">${svg('play')}</button><div class="track" id="spt"></div><span class="lb" id="spl">第 1 步 / 共 4 步</span></div>`,
+init(){
+  const LB=['下载模型','设置热键','选择输入设备','试说一句'];
+  let idx=0,playing=false,p=0,timer=null;
+  const draw=()=>{
+    const t=$('#spt');t.textContent='';
+    LB.forEach((l,i)=>{const b=document.createElement('button');b.className='dot'+(i<idx?' done':'')+(i===idx?' act':'');b.setAttribute('aria-label',l);
+      if(i===idx){const f=document.createElement('span');f.className='fill';f.style.width=(p*100)+'%';b.append(f)}
+      b.onclick=()=>{idx=i;p=0;draw()};t.append(b)});
+    $('#spl').textContent=LB[idx]+' · '+(idx+1)+'/4';
+    $('#spc').innerHTML=svg(idx>=LB.length-1&&p>=1?'loader':playing?'pause':'play');
+  };
+  const tick=()=>{clearInterval(timer);if(!playing)return;timer=setInterval(()=>{p+=0.02;
+    if(p>=1){if(idx<LB.length-1){idx++;p=0}else{p=1;playing=false;clearInterval(timer)}}draw()},40)};
+  $('#spc').onclick=()=>{if(idx>=LB.length-1&&p>=1){idx=0;p=0;playing=true}else playing=!playing;draw();tick()};
+  draw();
+}},
+{n:'流体球',en:'fluid-orb',d:'色块自行上下左右斜向漂移、融合重组，无需交互（官方为 WebGL 着色器）',use:'录音状态主视觉（替代波形）。**这里用 Canvas 2D 近似**，官方是 WebGL',cost:'⚠️ 常驻动画。原版 WebGL 占 GPU；此近似版仅演示时跑 rAF',body:`
+<div class="orbwrap"><canvas id="fo" width="150" height="150" style="width:150px;height:150px"></canvas><span class="cap">色块漂移融合（Canvas 近似）</span>
+<div class="orbctl"><button id="fog" aria-pressed="false">启动漂移</button></div></div>`,
+init(){
+  const cv=$('#fo'),g=cv.getContext('2d');let raf=0,t=0,on=false;
+  const blobs=[{h:210,r:.34,s:.7},{h:250,r:.3,s:1.1},{h:190,r:.26,s:.85}];
+  const draw=()=>{g.clearRect(0,0,150,150);g.save();g.beginPath();g.arc(75,75,73,0,7);g.clip();
+    g.fillStyle='#fff';g.fillRect(0,0,150,150);
+    blobs.forEach((b,i)=>{const x=75+Math.sin(t*b.s+i*2.1)*34,y=75+Math.cos(t*b.s*.8+i*1.3)*34;
+      const gr=g.createRadialGradient(x,y,0,x,y,73*b.r*2.1);
+      gr.addColorStop(0,`hsla(${b.h+Math.sin(t*.4+i)*22},78%,58%,.85)`);gr.addColorStop(1,'hsla(210,80%,70%,0)');
+      g.fillStyle=gr;g.fillRect(0,0,150,150)});
+    g.restore();g.strokeStyle='rgba(0,0,0,.08)';g.beginPath();g.arc(75,75,73,0,7);g.stroke()};
+  const loop=()=>{t+=0.016;draw();raf=requestAnimationFrame(loop)};
+  draw();
+  $('#fog').onclick=e=>{on=!on;e.currentTarget.setAttribute('aria-pressed',on);e.currentTarget.textContent=on?'停止漂移':'启动漂移';
+    if(on)raf=requestAnimationFrame(loop);else cancelAnimationFrame(raf)};
+}},
+{n:'点阵球',en:'matrix-orb',d:'点阵球在 待机 / 聆听 / 思考 三态间切换，可外部传入 0–1 音量驱动绽放',use:'录音状态主视觉。**这个比流体球更合适**：点阵轻量，且原生支持 level 音量输入',cost:'Canvas 2D，仅激活时跑 rAF',body:`
+<div class="orbwrap"><canvas id="mo" width="150" height="150" style="width:150px;height:150px"></canvas><span class="cap" id="moc">待机</span>
+<div class="orbctl" id="mos"><button data-s="idle" aria-pressed="true">待机</button><button data-s="listening" aria-pressed="false">聆听</button><button data-s="thinking" aria-pressed="false">思考</button></div></div>`,
+init(){
+  const cv=$('#mo'),g=cv.getContext('2d');let st='idle',raf=0,t=0;
+  const N=15,R=68;
+  const draw=()=>{g.clearRect(0,0,150,150);
+    const lv=st==='listening'?(0.45+Math.abs(Math.sin(t*4.2))*0.5):st==='thinking'?(0.5+Math.sin(t*1.6)*0.18):0.16;
+    for(let i=0;i<N;i++)for(let j=0;j<N;j++){
+      const x=(i-(N-1)/2)/((N-1)/2),y=(j-(N-1)/2)/((N-1)/2);const d=Math.hypot(x,y);if(d>1)continue;
+      const wave=st==='thinking'?Math.sin(d*7-t*3)*.5+.5:Math.sin(d*5-t*5)*.5+.5;
+      const amp=(1-d)*lv*(0.55+wave*0.65);
+      const px=75+x*R*(1+amp*.16),py=75+y*R*(1+amp*.16);
+      const rr=0.9+amp*2.1;
+      g.fillStyle=st==='listening'?`rgba(220,38,38,${.28+amp*.7})`:`rgba(24,24,27,${.2+amp*.72})`;
+      g.beginPath();g.arc(px,py,rr,0,7);g.fill()}};
+  const loop=()=>{t+=0.016;draw();raf=requestAnimationFrame(loop)};
+  draw();
+  $$('#mos button').forEach(b=>b.onclick=()=>{st=b.dataset.s;$$('#mos button').forEach(x=>x.setAttribute('aria-pressed',x===b));
+    $('#moc').textContent={idle:'待机',listening:'聆听（音量驱动绽放）',thinking:'思考'}[st];
+    cancelAnimationFrame(raf);if(st==='idle')draw();else raf=requestAnimationFrame(loop)});
+}},
+{n:'网格揭示',en:'grid-reveal',d:'四格起，不断把最大格一分为二直到成图；忙区先清晰，左下状态胶囊常驻',use:'模型下载/加载等待态（把"成图"换成"引擎就绪"）',cost:'纯 DOM 网格，仅等待时动画',body:`
+<div style="display:flex;flex-direction:column;gap:10px;align-items:center">
+<div class="gr" id="gr"><div class="cells" id="grc"></div><div class="pic">引擎已就绪</div><span class="pill" id="grp">正在加载模型…</span></div>
+<button class="btn sm ghost" id="grb">重新加载</button></div>`,
+init(){
+  let cells=[{x:0,y:0,w:1,h:1}],timer=null;
+  const render=()=>{const c=$('#grc');c.style.gridTemplateColumns='repeat(12,1fr)';c.style.gridTemplateRows='repeat(9,1fr)';c.textContent='';
+    cells.forEach(q=>{const b=document.createElement('b');b.style.gridColumn=`${Math.round(q.x*12)+1} / span ${Math.max(1,Math.round(q.w*12))}`;b.style.gridRow=`${Math.round(q.y*9)+1} / span ${Math.max(1,Math.round(q.h*9))}`;b.style.animationDelay=(Math.random()*1.4)+'s';c.append(b)})};
+  const run=()=>{clearInterval(timer);$('#gr').classList.remove('done');cells=[{x:0,y:0,w:1,h:1}];render();
+    let n=0;const MSG=['正在加载模型…','校验文件哈希…','初始化推理后端…','即将就绪…'];
+    timer=setInterval(()=>{
+      cells.sort((a,b)=>b.w*b.h-a.w*a.h);const q=cells.shift();
+      if(q.w>=q.h)cells.push({x:q.x,y:q.y,w:q.w/2,h:q.h},{x:q.x+q.w/2,y:q.y,w:q.w/2,h:q.h});
+      else cells.push({x:q.x,y:q.y,w:q.w,h:q.h/2},{x:q.x,y:q.y+q.h/2,w:q.w,h:q.h/2});
+      render();n++;$('#grp').textContent=MSG[Math.min(3,Math.floor(n/4))];
+      if(n>=15){clearInterval(timer);$('#gr').classList.add('done')}
+    },230)};
+  $('#grb').onclick=run;run();
+}},
+{n:'任务清单',en:'task-list',d:'点一行打勾划掉，然后自动沉到列表底部',use:'模型下载队列 / 首次配置检查清单',cost:'纯 DOM 重排',body:`<div class="tl" id="tl"></div>`,
+init(){
+  let items=[{id:1,t:'下载 SenseVoice-Small（240MB）',done:true},{id:2,t:'下载 FireRedASR-AED-L（1.1GB）',done:false},{id:3,t:'校验模型哈希',done:false},{id:4,t:'注册全局热键 右Alt',done:false}];
+  const draw=()=>{const box=$('#tl');box.textContent='';
+    items.forEach(it=>{const b=document.createElement('button');b.className='it'+(it.done?' done':'');b.setAttribute('aria-pressed',it.done);
+      b.innerHTML=`<span class="ci">${svg('check')}</span><span class="tx">${it.t}</span>`;
+      b.onclick=async()=>{it.done=!it.done;draw();await sleep(340);items.sort((a,b)=>(a.done?1:0)-(b.done?1:0));draw()};box.append(b)})};
+  draw();
+}},
+{n:'文件夹',en:'folder-component',d:'悬停卡片扇形展开，点击 folder 掀盖打开，盖板 3D 倾斜',use:'模型目录浏览入口（models\\ 里三个引擎文件夹）',cost:'纯 CSS transform',body:`
+<div style="display:flex;align-items:center;gap:18px"><div class="fd" id="fd" role="button" tabindex="0" aria-label="打开模型目录"><span class="fcard"></span><span class="fcard"></span><span class="fcard"></span><span class="tab"></span><span class="back"></span><span class="flap"></span></div>
+<span style="font-size:12px;color:var(--muted)">悬停扇开 · 点击掀盖<br><code style="font-size:11px">F:\\MiniVoco\\models</code></span></div>`,
+init(){const f=$('#fd');f.onclick=()=>f.classList.toggle('open');f.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();f.classList.toggle('open')}}}},
+{n:'时长选择',en:'duration-picker',d:'点笔把两段弹开进入编辑，超上限自动夹紧并抖动；点勾合回一颗胶囊',use:'静音自动停止时长 / 最短录音时长（目前无此设置项，要加才有意义）',cost:'纯 CSS + 少量 JS',body:`
+<div style="display:flex;align-items:center;gap:12px"><div class="dp" id="dp">
+<span class="seg2"><input id="dph" value="0" disabled aria-label="分钟"><span class="u">分</span></span>
+<span class="seg2"><input id="dpm" value="30" disabled aria-label="秒"><span class="u">秒</span></span>
+<button class="tg" id="dpt" aria-label="编辑时长">${svg('pen')}</button></div>
+<span style="font-size:11.5px;color:var(--faint)">上限 59分 / 59秒，超了会夹紧+抖动</span></div>`,
+init(){
+  let edit=false;
+  const clamp=(el,max)=>{let v=parseInt(el.value||'0',10);if(isNaN(v))v=0;if(v>max){v=max;el.classList.remove('shake');void el.offsetWidth;el.classList.add('shake')}if(v<0)v=0;el.value=v};
+  $('#dpt').onclick=()=>{edit=!edit;$('#dp').classList.toggle('edit',edit);
+    $('#dph').disabled=!edit;$('#dpm').disabled=!edit;$('#dpt').innerHTML=svg(edit?'check':'pen');
+    if(edit)$('#dph').focus()};
+  $('#dph').oninput=e=>clamp(e.target,59);$('#dpm').oninput=e=>clamp(e.target,59);
+}},
+{n:'弹跳侧栏',en:'bounce-sidebar',d:'⚠️ 官方页返回占位模板文字，无真实交互说明。此演示按名称推断：选中项弹一下',use:'主导航四项的选中反馈',cost:'纯 CSS 关键帧',warn:true,body:`
+<div class="sbv bounce" id="sb1"><div class="rail"></div><span style="font-size:11.5px;color:var(--faint)">点导航项看弹跳</span></div>`,
+init(){const r=$('#sb1 .rail');['通用设置','识别历史','热词纠错','关于'].forEach((t,i)=>{const b=document.createElement('button');b.className='it'+(i===0?' on':'');b.textContent=t;
+  b.onclick=()=>{[...r.children].forEach(c=>c.classList.remove('on'));b.classList.add('on')};r.append(b)})}},
+{n:'挂钩侧栏',en:'hook-sidebar',d:'⚠️ 官方页同样返回占位文字。按名称推断：高亮块像挂钩一样滑到选中项',use:'主导航高亮跟随（比逐项变色更连贯）',cost:'纯 CSS transform',warn:true,body:`
+<div class="sbv hook" id="sb2"><div class="rail"><span class="hook" id="hk"></span></div><span style="font-size:11.5px;color:var(--faint)">高亮块滑动跟随</span></div>`,
+init(){const r=$('#sb2 .rail');['通用设置','识别历史','热词纠错','关于'].forEach((t,i)=>{const b=document.createElement('button');b.className='it'+(i===0?' on':'');b.textContent=t;
+  b.onclick=()=>{[...r.querySelectorAll('.it')].forEach(c=>c.classList.remove('on'));b.classList.add('on');$('#hk').style.transform=`translateY(${i*35}px)`};r.append(b)})}},
+{n:'邻近缩略导航',en:'proximity-sidebar',d:'把标题与正文节奏变成小横线；指针靠近连续放大，滚动时对应线短暂脉冲；点击跳转',use:'识别历史长列表的位置缩略图（比目录更轻）',cost:'纯 transform，无布局重排',body:`
+<div class="sbv prox" id="sb3"><div class="rail" id="pxr"></div><div style="flex:1;height:120px;overflow:auto;border:1px solid var(--border);border-radius:9px;padding:9px 11px;font-size:11.5px;color:var(--muted);line-height:1.7" id="pxs"></div></div>`,
+init(){
+  const SEC=[{k:'t',l:'今天 16:31'},{k:'b',l:'帮我把这段代码重构一下…'},{k:'s',l:'今天 16:30'},{k:'b',l:'打开千问工作助理…'},{k:'t',l:'今天 11:52'},{k:'b',l:'明天上午十点提醒我…'},{k:'s',l:'昨天 22:29'},{k:'b',l:'把 SayAll 麦克风切换…'},{k:'b',l:'这个模型的中文理解…'},{k:'t',l:'昨天 20:09'},{k:'b',l:'前文说的那个方案…'}];
+  const r=$('#pxr'),s=$('#pxs');
+  SEC.forEach((x,i)=>{const b=document.createElement('button');b.className='dash '+x.k;b.setAttribute('aria-label',x.l);b.dataset.i=i;
+    b.onclick=()=>{const el=$('#px'+i);if(el)el.scrollIntoView({block:'start',behavior:reduce?'auto':'smooth'})};r.append(b);
+    const p=document.createElement('div');p.id='px'+i;p.textContent=x.l;p.style.marginBottom='7px';if(x.k!=='b'){p.style.color='var(--fg)';p.style.fontWeight='600'}s.append(p)});
+  r.onpointermove=e=>{const rect=r.getBoundingClientRect();[...r.children].forEach(b=>{const br=b.getBoundingClientRect();const d=Math.abs((br.top+br.height/2)-(e.clientY));const k=Math.max(0,1-d/48);b.style.transform=`scaleX(${1+k*1.1})`;b.style.opacity=String(Math.min(1,(b.classList.contains('b')?.32:b.classList.contains('s')?.6:1)+k*.5))})};
+  r.onpointerleave=()=>[...r.children].forEach(b=>{b.style.transform='';b.style.opacity=''});
+  s.onscroll=()=>{const i=Math.min(SEC.length-1,Math.round(s.scrollTop/22));const b=r.children[i];if(b){b.classList.remove('pulse');void b.offsetWidth;b.classList.add('pulse')}};
+}},
+{n:'黏性导航',en:'gooey-nav',d:'点一项把它从整条里"拔"出来，其余在背后合回一体（接缝圆角归零）',use:'历史页时间范围分段（今天/本周/全部），或输出方式切换',cost:'纯 CSS margin+radius 过渡',body:`<div class="gn" id="gn"></div>`,
+init(){const g=$('#gn');['今天','本周','本月','全部'].forEach((t,i)=>{const b=document.createElement('button');b.textContent=t;b.className=i===0?'on':'';b.setAttribute('aria-pressed',i===0);
+  b.onclick=()=>{[...g.children].forEach(c=>{c.classList.toggle('on',c===b);c.setAttribute('aria-pressed',c===b)})};g.append(b)})}},
+{n:'AI 输入框',en:'prompt-box',d:'按住发送键蓄力，Quick→Think→Think deeply 三档，松手即按该档发送；Esc 或拖出取消；发送时文字上浮出框',use:'**这个和我们"按住说话"是同一手势**：可做成"按住=录音，按住更久=启用LLM深度润色"',cost:'纯 DOM，蓄力时计时',body:`
+<div class="pb" id="pb"><textarea id="pbt" placeholder="说点什么，或按住右侧按钮蓄力…" aria-label="输入内容"></textarea><span class="fly" id="pbf"></span>
+<div class="row2"><span class="bars" id="pbb"><b></b><b></b><b></b></span><span class="lvl" id="pbl">快速</span><span class="hint2">按住蓄力 · Esc 取消</span>
+<button class="send" id="pbs" aria-label="发送，按住可蓄力"><span class="chg" id="pbc"></span>${svg('play')}</button></div></div>`,
+init(){
+  const LV=[{l:'快速',c:'#18181b'},{l:'思考',c:'#2563eb'},{l:'深度思考',c:'#7c3aed'}];
+  let charging=false,t0=0,raf=0,lvl=0,cancel=false;
+  const paint=k=>{lvl=Math.min(2,Math.floor(k/650));const pct=Math.min(1,k/1950);
+    $('#pbc').style.height=(pct*100)+'%';$('#pbc').style.background=LV[lvl].c;
+    $('#pbs').classList.toggle('hot',k>120);
+    $$('#pbb b').forEach((b,i)=>{b.classList.toggle('lit',i<=lvl&&k>120);b.style.background=i<=lvl&&k>120?LV[lvl].c:''});
+    $('#pbl').textContent=LV[lvl].l};
+  const loop=()=>{if(!charging)return;paint(performance.now()-t0);raf=requestAnimationFrame(loop)};
+  const start=()=>{charging=true;cancel=false;t0=performance.now();raf=requestAnimationFrame(loop)};
+  const end=()=>{if(!charging)return;charging=false;cancelAnimationFrame(raf);
+    if(!cancel){const v=$('#pbt').value.trim()||'（空内容）';const f=$('#pbf');f.textContent=v;f.classList.remove('go');void f.offsetWidth;f.classList.add('go');$('#pbt').value='';
+      $('#pbl').textContent='已发送 · '+LV[lvl].l}
+    paint(0);$('#pbl').textContent=cancel?'已取消':'快速'};
+  const b=$('#pbs');
+  b.addEventListener('pointerdown',e=>{e.preventDefault();start()});
+  b.addEventListener('pointerup',end);
+  b.addEventListener('pointerleave',()=>{if(charging){cancel=true;end()}});
+  $('#pbt').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();start();setTimeout(end,60)}if(e.key==='Escape'&&charging){cancel=true;end()}});
+}},
+{n:'重力文字',en:'gravity-letters',d:'点击掉落字符，长按持续倾倒；翻滚下落、落地轻弹、堆成圆丘',use:'纯装饰。**能落地的用法**：彩蛋——累计上屏字数里程碑时掉一批字庆祝',cost:'⚠️ 物理模拟 rAF；建议仅彩蛋时短暂运行',body:`
+<div class="gl" id="gl"><span class="ph">点击任意处掉落 · 长按持续倾倒</span></div>`,
+init(){
+  const box=$('#gl');const CH='千问工作助理语音输入MiniVoco0123456789'.split('');
+  let items=[],raf=0,pouring=null;
+  const drop=x=>{const s=document.createElement('span');s.textContent=CH[Math.floor(Math.random()*CH.length)];
+    s.style.left=(x-9)+'px';s.style.top='-24px';box.append(s);
+    items.push({el:s,x:x-9,y:-24,vx:(Math.random()-.5)*40,vy:0,rot:Math.random()*360,vr:(Math.random()-.5)*260,r:11});
+    if(items.length>70){const o=items.shift();o.el.remove()}};
+  let last=0;
+  const step=ts=>{const dt=Math.min(.033,(ts-last)/1000||.016);last=ts;const H=box.clientHeight,W=box.clientWidth;
+    items.forEach(o=>{o.vy+=760*dt;o.x+=o.vx*dt;o.y+=o.vy*dt;o.rot+=o.vr*dt;
+      let floor=H-22;
+      items.forEach(p=>{if(p!==o&&Math.abs(p.x-o.x)<17&&p.y>o.y&&p.y-o.y<24)floor=Math.min(floor,p.y-19)});
+      if(o.y>floor){o.y=floor;o.vy*=-0.26;o.vx*=.72;o.vr*=.5;if(Math.abs(o.vy)<12)o.vy=0}
+      if(o.x<0){o.x=0;o.vx*=-.5}if(o.x>W-20){o.x=W-20;o.vx*=-.5}
+      o.el.style.transform=`translate(${o.x-(parseFloat(o.el.style.left)||0)}px,${o.y+24}px) rotate(${o.rot}deg)`});
+    raf=requestAnimationFrame(step)};
+  const ensure=()=>{if(!raf){last=0;raf=requestAnimationFrame(step)}};
+  box.addEventListener('pointerdown',e=>{const r=box.getBoundingClientRect();drop(e.clientX-r.left);ensure();
+    pouring=setInterval(()=>drop(e.clientX-r.left+((Math.random()-.5)*30)),110)});
+  const stop=()=>{clearInterval(pouring);pouring=null};
+  box.addEventListener('pointerup',stop);box.addEventListener('pointerleave',stop);
+}},
+{n:'表情反馈',en:'emoji-reaction',d:'点开表情条，选一个就飞 5 个副本 upward 散开、缩小、虚化；长按持续喷；按钮变叉，再点/外部/Esc 关闭',use:'**能落地的用法**：识别结果对不对，一键 👍/👎 → 直接喂给学习闭环',cost:'纯 DOM 粒子，短暂运行',body:`
+<div class="er" id="er"><div class="bar" id="erb"></div><button class="trg" id="ert" aria-label="对识别结果反馈">🙂</button></div>`,
+init(){
+  const EM=['👍','👎','🎯','🔥','😅'];const er=$('#er'),bar=$('#erb'),trg=$('#ert');
+  EM.forEach(e=>{const b=document.createElement('button');b.textContent=e;b.setAttribute('aria-label','反馈 '+e);
+    b.onclick=()=>{fly(e);trg.textContent=e;er.classList.remove('open');trg.setAttribute('aria-label','已反馈 '+e+'，点击更改')};bar.append(b)});
+  const fly=e=>{for(let i=0;i<5;i++){const s=document.createElement('span');s.className='fly2';s.textContent=e;s.style.left=(8+i*3)+'px';er.append(s);
+    const dx=(Math.random()-.5)*70,dy=-90-Math.random()*50;
+    s.animate([{transform:'translate(0,0) scale(1)',opacity:1,filter:'blur(0)'},{transform:`translate(${dx}px,${dy}px) scale(.4)`,opacity:0,filter:'blur(3px)'}],{duration:900+i*90,easing:'cubic-bezier(.2,.7,.3,1)'}).onfinish=()=>s.remove()}};
+  trg.onclick=()=>{if(er.classList.contains('open')){er.classList.remove('open');trg.textContent='🙂'}else er.classList.add('open')};
+  document.addEventListener('click',e=>{if(!e.target.closest('#er'))er.classList.remove('open')});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')er.classList.remove('open')});
+}},
+{n:'分格验证码',en:'otp-input',d:'字符滚入格内，光标在格间滑动；退格先清本格再退位；粘贴整段落入；对/错分别绿环逐格描 / 红环抖一次',use:'**能落地的用法**：许可证激活码输入（VocoType 就有 License 体系，我们真实版可能也要）',cost:'纯 DOM',body:`
+<div style="display:flex;flex-direction:column;gap:9px;align-items:center"><div class="otp" id="otp"></div>
+<span style="font-size:11.5px;color:var(--faint)">输入 <b>123456</b> 通过，其它失败 · 支持粘贴</span></div>`,
+init(){
+  const N=6,box=$('#otp');let val=Array(N).fill(''),cur=0;
+  const car=document.createElement('span');car.className='car';
+  const draw=()=>{box.querySelectorAll('.sl').forEach(n=>n.remove());
+    val.forEach((c,i)=>{const d=document.createElement('div');d.className='sl';if(c)d.innerHTML='<span>'+c+'</span>';box.insertBefore(d,car)});
+    car.style.transform=`translateX(${cur*47+12}px)`;
+    box.classList.remove('ok','bad');
+    if(val.every(c=>c)){const code=val.join('');box.classList.add(code==='123456'?'ok':'bad')}};
+  box.tabIndex=0;box.append(car);draw();
+  box.addEventListener('keydown',e=>{
+    if(/^[0-9]$/.test(e.key)){val[cur]=e.key;if(cur<N-1)cur++;draw();e.preventDefault()}
+    else if(e.key==='Backspace'){if(val[cur])val[cur]='';else if(cur>0){cur--;val[cur]=''}draw();e.preventDefault()}
+    else if(e.key==='ArrowLeft'){cur=Math.max(0,cur-1);draw();e.preventDefault()}
+    else if(e.key==='ArrowRight'){cur=Math.min(N-1,cur+1);draw();e.preventDefault()}});
+  box.addEventListener('paste',e=>{const t=(e.clipboardData.getData('text')||'').replace(/\D/g,'').slice(0,N);
+    val=Array(N).fill('');[...t].forEach((c,i)=>val[i]=c);cur=Math.min(N-1,t.length);draw();e.preventDefault()});
+  box.onclick=()=>box.focus();
+}},
+{n:'联网搜索',en:'web-search',d:'搜索胶囊+来源卡+流式答案+行内引用；悬停 favicon 扇开，悬停引用预览来源',use:'⚠️ 联网违背离线隐私定位。**改造用法**：把"来源"换成<b>本地词库/历史命中来源</b>，展示纠错依据',cost:'纯 DOM；此演示不联网',body:`
+<div class="ws" id="ws"><span class="pill2" id="wsp"><span class="ring"></span><span id="wsl">正在检索本地词库…</span><span class="fav" id="wsf"></span></span>
+<div class="cards" id="wsc"></div><div class="ans" id="wsa"></div>
+<button class="btn sm ghost" id="wsb" style="margin-top:9px">重播</button></div>`,
+init(){
+  const SRC=[{t:'热词库',u:'hotwords.txt · 第3条',c:'#18181b',i:'词'},{t:'学习记录',u:'corrections.json · 已采纳',c:'#2563eb',i:'学'},{t:'识别历史',u:'history.jsonl · 2次命中',c:'#16a34a',i:'史'}];
+  const run=async()=>{const ws=$('#ws');ws.classList.remove('done');$('#wsl').textContent='正在检索本地词库…';
+    $('#wsf').textContent='';$('#wsc').textContent='';$('#wsa').textContent='';
+    SRC.forEach((s,i)=>{const b=document.createElement('b');b.textContent=s.i;b.style.background=s.c;b.style.setProperty('--fx',(i*7)+'px');$('#wsf').append(b)});
+    for(let i=0;i<SRC.length;i++){await sleep(reduce?30:420);const s=SRC[i];const d=document.createElement('div');d.className='cd';
+      d.innerHTML=`<div class="t">${s.t}</div><div class="u">${s.u}</div>`;$('#wsc').append(d);requestAnimationFrame(()=>d.classList.add('in'))}
+    ws.classList.add('done');$('#wsl').textContent='已检索 3 处本地来源';
+    const a=$('#wsa');a.innerHTML='';
+    const parts=[{t:'“前文”已纠正为“千问”，依据'},{c:0},{t:'；该纠正此前'},{c:2},{t:'，可信度高'},{c:1},{t:'。'}];
+    for(const p of parts){if(p.c!==undefined){const s=SRC[p.c];const c=document.createElement('span');c.className='cite';c.dataset.tip=s.t+' · '+s.u;c.textContent=s.i+(p.c+1);a.append(c)}
+      else{for(const ch of p.t){a.append(document.createTextNode(ch));await sleep(reduce?2:22)}}}
+  };
+  $('#wsb').onclick=run;run();
+}},
+{n:'问答气泡',en:'faq',d:'问题作为消息发出，答案以回复气泡展开；方向键在问题间移动',use:'关于页/首启帮助：为什么黑屏？为什么选CPU？热词怎么加？',cost:'纯 CSS max-height 过渡',body:`<div class="fq" id="fq"></div>`,
+init(){
+  const QA=[{q:'为什么不用 GPU 跑识别？',a:'你的 RTX 3060 上 ggml-Vulkan 推理触发过驱动 TDR 黑屏。CPU 跑 SenseVoice 约 0.1 秒/句已经够快，GPU 只走 CUDA 且失败自动降级。'},
+            {q:'热词是怎么越用越准的？',a:'你在历史里手动修正一处，程序提取「误→正」候选，采纳后进入词库并立刻参与后续纠错。'},
+            {q:'模型放哪？会不会占C盘？',a:'默认放软件安装根目录 F:\\MiniVoco，下载也落这里，可自定义任意路径，全程不写C盘。'}];
+  const box=$('#fq');
+  QA.forEach((x,i)=>{const q=document.createElement('button');q.className='q';q.textContent=x.q;q.setAttribute('aria-expanded','false');
+    const a=document.createElement('div');a.className='a';a.innerHTML=`<span class="av">M</span><span class="bub">${x.a}</span>`;
+    q.onclick=()=>{const open=a.classList.toggle('open');q.setAttribute('aria-expanded',open)};
+    box.append(q,a)});
+  box.onkeydown=e=>{const qs=[...box.querySelectorAll('.q')];const i=qs.indexOf(document.activeElement);if(i<0)return;
+    if(e.key==='ArrowDown'){e.preventDefault();qs[(i+1)%qs.length].focus()}if(e.key==='ArrowUp'){e.preventDefault();qs[(i-1+qs.length)%qs.length].focus()}};
+}},
+{n:'活跃热力图',en:'github-activity',d:'贡献热力格；点箭头把 Top 面板盖上来展开，悬停格看数量与日期',use:'**改造用法**：把"贡献"换成<b>每日语音输入字数热力图</b>，关于页展示"用了多久、省了多少打字"',cost:'纯 DOM 网格',body:`
+<div class="gh" id="gh"><div class="hd2"><span id="ghh">近 12 周语音输入</span><button class="chev" id="ghc" aria-label="展开排行">${svg('play')}</button></div>
+<div class="grid" id="ghg"></div><div class="panel" id="ghp"></div></div>`,
+init(){
+  const g=$('#ghg');let total=0;
+  for(let i=0;i<84;i++){const b=document.createElement('b');const v=Math.random()<.22?0:Math.floor(Math.random()*900);total+=v;
+    const lv=v===0?0:v<200?1:v<450?2:v<700?3:4;
+    b.style.background=['var(--accent)','#bbf7d0','#4ade80','#16a34a','#14532d'][lv];
+    const d=new Date(Date.now()-(83-i)*864e5);b.dataset.t=v+' 字 · '+(d.getMonth()+1)+'/'+d.getDate();g.append(b)}
+  $('#ghh').textContent='近 12 周共输入 '+total.toLocaleString()+' 字';
+  $('#ghc').innerHTML='<svg class="ic" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>';
+  const RP=[{n:'代码注释',v:412},{n:'聊天消息',v:286},{n:'文档正文',v:174}];
+  $('#ghp').innerHTML='<div style="font-size:11.5px;font-weight:600;margin-bottom:6px">输入最多的场景</div>'+RP.map(r=>`<div class="rp"><span style="min-width:56px">${r.n}</span><span class="bar2"><i style="width:${r.v/412*100}%"></i></span><span style="font-variant-numeric:tabular-nums;color:var(--muted)">${r.v}</span></div>`).join('');
+  $('#ghc').onclick=()=>$('#gh').classList.toggle('open');
+}},
+{n:'滚动进度',en:'scroll-progress',d:'贴顶细条，随滚动位置填充；用 scaleX 驱动不动布局，弹簧平滑',use:'识别历史长列表 / 日志弹窗的滚动位置指示',cost:'transform 驱动，零布局开销',body:`
+<div class="spx"><div class="bar3"><i id="spxi"></i></div><div class="scr" id="spxs"></div></div>`,
+init(){
+  const s=$('#spxs');
+  s.innerHTML=Array.from({length:9},(_,i)=>`<h4>今天 ${16-i}:3${i}</h4><div>识别结果第 ${i+1} 条：这是一段用于演示滚动进度的识别文本，实际会是你的真实语音内容。</div>`).join('');
+  const upd=()=>{const max=s.scrollHeight-s.clientHeight;const p=max>0?s.scrollTop/max:0;$('#spxi').style.transform=`scaleX(${p})`};
+  s.onscroll=upd;upd();
+}},
+{n:'纸飞机目录',en:'rail-toc',d:'纸飞机沿轨道飞到当前小节，转弯处转向；已过的轨道填实、其余虚线；点标题跳转',use:'日志/长历史/帮助文档的章节导航',cost:'纯 transform',body:`
+<div class="rt"><div class="rail2"><span class="line"></span><span class="plane" id="rtp"><svg class="ic" viewBox="0 0 24 24"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/></svg></span><div id="rti"></div></div>
+<div class="scr2" id="rts"></div></div>`,
+init(){
+  const SEC=['安装与模型','热键设置','音频链路','纠错机制','故障恢复'];
+  const i=$('#rti'),s=$('#rts');
+  SEC.forEach((t,k)=>{const b=document.createElement('button');b.className='it2'+(k===0?' on':'');b.textContent=t;
+    b.onclick=()=>{const el=$('#rt'+k);if(el)el.scrollIntoView({block:'start',behavior:reduce?'auto':'smooth'})};i.append(b);
+    const h=document.createElement('h4');h.id='rt'+k;h.textContent=t;s.append(h);
+    const p=document.createElement('div');p.textContent='这是「'+t+'」的说明正文，用于演示纸飞机沿轨道跟随阅读位置。'.repeat(2);s.append(p)});
+  const fly=()=>{const kids=[...s.querySelectorAll('h4')];let act=0;
+    kids.forEach((h,k)=>{if(h.getBoundingClientRect().top-s.getBoundingClientRect().top<=28)act=k});
+    [...i.children].forEach((b,k)=>b.classList.toggle('on',k<=act));
+    const btn=i.children[act];$('#rtp').style.transform=`translateY(${btn.offsetTop+2}px) rotate(${act>0?90:0}deg)`};
+  s.onscroll=fly;fly();
+}},
+{n:'热词权重仲裁',en:'（我们自己的机制）',own:true,d:'这不是 Rare UI 组件，是回答你"权重有什么用"：同一段误识别有多个候选词时，权重决定用哪个',use:'热词页权重列——**做实之后的样子**（方案B）',cost:'纯逻辑',body:`
+<div class="wt"><div style="font-size:12px;color:var(--muted);margin-bottom:7px">误识别文本：<b style="color:var(--fg)">"前文很厉害"</b> —— 三个热词都能匹配 "前文"</div>
+<div id="wtc"></div><div class="res" id="wtr"></div></div>`,
+init(){
+  const C=[{w:'千问',py:'qian wen',wt:'高'},{w:'前闻',py:'qian wen',wt:'低'},{w:'钱文',py:'qian wen',wt:'中'}];
+  const draw=()=>{const box=$('#wtc');box.textContent='';
+    const order={'高':3,'中':2,'低':1};
+    const win=C.reduce((best,c)=>order[c.wt]>order[best.wt]?c:best,C[0]);
+    C.forEach(c=>{const d=document.createElement('div');d.className='cand'+(c===win?' win':'');
+      d.innerHTML=`<span>${c===win?'✓ ':'　'}<b>${c.w}</b></span><span style="font-size:11px;color:var(--faint)">${c.py}</span><span class="w"></span>`;
+      const w=d.querySelector('.w');['高','中','低'].forEach(k=>{const b=document.createElement('button');b.textContent=k;b.setAttribute('aria-pressed',c.wt===k);
+        b.onclick=()=>{c.wt=k;draw()};w.append(b)});box.append(d)});
+    $('#wtr').innerHTML='纠错结果：<b>'+win.w+'</b>很厉害　<span style="font-size:11px;color:var(--muted)">（同音多候选 → 取权重最高者；改权重立刻见效）</span>'};
+  draw();
+}}
+];
+function applyTheme(v){
+  const dark=v==='dark'||(v==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches);
+  const r=document.documentElement.style;
+  if(dark){r.setProperty('--bg','#0c0c0e');r.setProperty('--card','#18181b');r.setProperty('--fg','#fafafa');r.setProperty('--muted','#a1a1aa');r.setProperty('--faint','#71717a');
+    r.setProperty('--border','#27272a');r.setProperty('--border-strong','#3f3f46');r.setProperty('--accent','#27272a');r.setProperty('--primary','#fafafa');r.setProperty('--primary-fg','#18181b');r.setProperty('--ring','#fafafa');
+    r.setProperty('--ok','#4ade80');r.setProperty('--ok-bg','#14301f');r.setProperty('--ok-border','#166534');
+    r.setProperty('--warn','#fbbf24');r.setProperty('--warn-bg','#332a17');r.setProperty('--warn-border','#78350f');
+    r.setProperty('--rec','#f87171');r.setProperty('--rec-bg','#3a1d1d');r.setProperty('--rec-border','#7f1d1d')}
+  else{['--bg','--card','--fg','--muted','--faint','--border','--border-strong','--accent','--primary','--primary-fg','--ring','--ok','--ok-bg','--ok-border','--warn','--warn-bg','--warn-border','--rec','--rec-bg','--rec-border'].forEach(k=>r.removeProperty(k))}
+}
+(function buildRest(){
+  const host=$('#rest');
+  const md=s=>String(s).replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>');
+  REST.forEach((c,idx)=>{
+    const card=document.createElement('div');card.className='card';card.dataset.name=c.n+' '+c.en;
+    const tag=c.own?'<span class="tag">自研机制·非RareUI</span>':c.warn?'<span class="tag opt">规格缺失·按名推断</span>':'<span class="tag">已核对官方规格</span>';
+    card.innerHTML=`<div class="chead">
+      <label class="pick"><input type="checkbox" class="pk" aria-label="选用 ${c.n}"><span class="box"><svg viewBox="0 0 24 24" fill="none" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></span></label>
+      <div class="ctitle"><h2>${c.n} <span class="en">${c.en}</span> ${tag}</h2><p>${md(c.d)}</p></div></div>
+      <div class="demo" id="rd${idx}">${c.body}</div>
+      <dl class="meta"><dt>用在哪</dt><dd>${md(c.use)}</dd><dt>代价</dt><dd>${md(c.cost)}</dd></dl>`;
+    host.append(card);
+    try{c.init()}catch(e){const d=document.createElement('div');d.style.cssText='color:#dc2626;font-size:12px';d.textContent='演示初始化失败：'+e.message;$('#rd'+idx).append(d)}
+  });
+  $$('#rest .pk').forEach(c=>c.addEventListener('change',refreshPick));
+})();
+refreshPick();
+window.__rest=REST;
+</script>
+</body>
+</html>

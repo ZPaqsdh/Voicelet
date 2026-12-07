@@ -1,0 +1,6 @@
+warning: in the working copy of 'AGENTS.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Cargo.lock', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'docs/完整对话记录.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/asr.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/output.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '操作规范.md', LF will be replaced by CRLF the next time Git touches it
