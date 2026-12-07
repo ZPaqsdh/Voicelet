@@ -42,6 +42,7 @@
 
 ### Changed
 
+- **0.2.0-beta.3**：按用户要求移除“纯数字/符号/过短内容待确认”整套门禁与 UI；识别结果直接按正常流程上屏，不再弹确认按钮、不再写待确认历史标记。
 - **仓库治理（2026-12-08）**：仓库重建为干净历史，旧 `.git` 已打包留档；`verify/` 的 Edge profile、截图、一次性实验页移出，保留门禁脚本与最小夹具；`docs/evidence` 只保留被文档引用的 104 个文件，完整证据归档到项目外；`对抗测试/`、`app/backup/`、重复根 `runtime/` 移出仓库。新增 [`docs/03-研究/已知问题与根因.md`](docs/03-研究/已知问题与根因.md)，把已修/未决问题按根因与防回归整理成可查询索引。
 - **主窗图标/Alt+Tab 自动检查**：`window-icon-check.ps1` 验证主窗图标句柄、APPWINDOW、非 TOOLWINDOW；检查后恢复隐藏。图标图形仍人工看。证据 `docs/evidence/2026-12-07-window-icon/`。
 - **安装器取消 UI 验证**：190MB 假载荷复制中按左箭头取消，程序根清理、未写卸载键；`--no-desktop/--no-startmenu` 测试参数已接。证据 `docs/evidence/2026-12-07-install-cancel/`。

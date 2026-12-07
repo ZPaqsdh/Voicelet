@@ -91,7 +91,7 @@
 | BUG-082 | 麦克风来源分段按钮样式不统一、选中态不清 | Normal | CLOSED | 0.2.0 | always | AI | T40 |
 | BUG-083 | 流式预览框多行文字压住“正在听…”状态行 | Normal | CLOSED | 0.2.0 | always | AI | — |
 | BUG-084 | 单字千/百/万/亿被误转阿拉伯数字（千问→1000问） | Major | CLOSED | 0.2.0-beta.1 | always | AI | beta2 |
-| BUG-085 | 纯数字待确认只有预览文字，没有确认/复制/丢弃操作 | Major | CLOSED | 0.2.0-beta.1 | always | AI | beta2 |
+| BUG-085 | 纯数字待确认只有预览文字，没有确认/复制/丢弃操作 | Major | WONTFIX | 0.2.0-beta.1 | always | AI | beta3 移除功能 |
 | BUG-086 | 长句后短句预览已出字，离线 VAD 误判“没收到声音” | Major | CLOSED（预览兜底；根因待更多样本） | 0.2.0-beta.1 | 偶发 | AI | beta2 |
 
 > 严重度参考：Blocker=完全不可用；Critical=主功能坏无绕行；Major=主功能坏有绕行；Normal=一般；Minor=体验/文案。
@@ -1472,7 +1472,9 @@
 
 **根因**：`preview.html __pvHold()` 只渲染文字和 meta；可操作的 `heldbar` 只在主窗历史页，预览窗没有 IPC 动作。
 
-**处置**：预览框 hold 态新增“确认上屏/复制/丢弃”三个按钮，通过 `pvConfirm/pvCopy/pvDiscard` 转到后端；新增 `Cmd::DiscardHeld`，确认/丢弃后推送配置刷新主窗。
+**处置（beta 2）**：预览框 hold 态新增“确认上屏/复制/丢弃”三个按钮，通过 `pvConfirm/pvCopy/pvDiscard` 转到后端；新增 `Cmd::DiscardHeld`，确认/丢弃后推送配置刷新主窗。
+
+**处置（beta 3，最终）**：用户认为整套“纯数字待确认”没必要、太复杂；已移除门禁、设置项、预览按钮、主窗待确认横幅和历史标记。纯数字/符号/过短内容直接按识别结果上屏；本条目按 WONTFIX 关闭（功能取消，不再需要确认反馈）。
 
 **验证**：Edge headless 真实 DOM 点击，3 个按钮可见、分别发出 `pvConfirm/pvCopy/pvDiscard`，meta 正确显示“已确认，正在上屏…/已复制/已丢弃”；证据 `docs/evidence/2026-12-08-beta2/preview-hold.json`。
 
