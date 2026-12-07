@@ -31,7 +31,10 @@ jobs:
         run: ./packaging/sign.ps1 -PfxBase64 $env:WINDOWS_CERT_BASE64 -Password $env:WINDOWS_CERT_PASSWORD -Targets "target/release/voicelet.exe","target/release/voicelet-uninstall.exe"
       - name: Build assets
         shell: pwsh
-        run: ./packaging/build.ps1 -Repo "${{ github.repository }}" -SkipAppBuild
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $channel = if ($tag -match '-beta\.') { 'beta' } elseif ($tag -match '-dev\.') { 'dev' } else { 'stable' }
+          ./packaging/build.ps1 -Repo "${{ github.repository }}" -SkipAppBuild -Tag $tag -Channel $channel
       - name: Sign installers
         if: ${{ env.WINDOWS_CERT_BASE64 != '' }}
         shell: pwsh
@@ -51,4 +54,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:GITHUB_REF -replace '^refs/tags/', ''
-          gh release create $tag dist/* --draft --title "Voicelet $tag" --notes-file packaging/release-notes.md
+          $extra = @()
+          if ($tag -match '-beta\.') { $extra += '--prerelease' }
+          gh release create $tag dist/* --draft --title "Voicelet $tag" --notes-file packaging/release-notes.md @extra

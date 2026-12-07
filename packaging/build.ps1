@@ -2,6 +2,8 @@
   [string]$Configuration = "Release",
   [string]$Out = "dist",
   [string]$Repo = "OWNER/REPO",
+  [string]$Tag = "",
+  [string]$Channel = "stable",
   [switch]$SkipAppBuild
 )
 
@@ -12,6 +14,7 @@ $version = (& cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).pa
   Where-Object { $_.name -eq "voicelet" } |
   Select-Object -First 1 -ExpandProperty version
 if (-not $version) { throw "cannot read voicelet version" }
+if (-not $Tag) { $Tag = "v$version" }
 $bin = Join-Path $root ("target\" + $Configuration.ToLower())
 $dist = Join-Path $root $Out
 $stage = Join-Path $dist "stage"
@@ -43,7 +46,7 @@ function Copy-App([string]$dst, [switch]$WithUninstaller) {
   Copy-Item (Join-Path $root "app\runtime") $dst -Recurse
   Copy-Item (Join-Path $root "app\ui") $dst -Recurse
   if ($WithUninstaller) { Copy-Item $uninstaller (Join-Path $dst "uninstall.exe") }
-  foreach ($n in @("THIRD_PARTY_NOTICES.txt", "README.txt")) {
+  foreach ($n in @("LICENSE", "THIRD_PARTY_NOTICES.txt", "README.txt")) {
     $p = Join-Path $root $n
     if (Test-Path $p) { Copy-Item $p $dst }
   }
@@ -92,13 +95,13 @@ $portableSize = (Get-Item $portableZip).Length
 $manifest = [ordered]@{
   schema_version = 1
   version = $version
-  channel = "stable"
+  channel = $Channel
   min_webview2 = "100.0.0"
   assets = @(
     [ordered]@{
       name = "Voicelet-$version-win-x64-portable.zip"
       kind = "payload"
-      url = "https://github.com/$Repo/releases/download/v$version/Voicelet-$version-win-x64-portable.zip"
+      url = "https://github.com/$Repo/releases/download/$Tag/Voicelet-$version-win-x64-portable.zip"
       bytes = $portableSize
       sha256 = $portableHash
     }
