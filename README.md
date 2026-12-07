@@ -6,9 +6,9 @@ Voicelet 是 Windows 上的本地语音输入工具。按住热键说话，松�
 
 ## 为什么做这个
 
-我之前用 VocoType。2026-11-19 有两次，在我这台机器上，它开着 GPU（Vulkan）推理时出现了 RTX 3060 驱动 TDR 超时、屏幕黑闪、DWM 崩溃。
+我之前用过一个同类语音输入工具。2026-11-19 有两次，在我这台机器上，它开着 GPU（Vulkan）推理时出现了 RTX 3060 驱动 TDR 超时、屏幕黑闪、DWM 崩溃。
 
-这里只记录我遇到的现象，不是给 VocoType 下结论。它是别人的开源项目，可能上游已经修了，也可能是我本机的驱动、设置或硬件组合问题。我没有说它不能用，也没有把问题怪到作者头上；只是在我这台机器上，我不想再赌 Vulkan 这条路，所以自己做一个只走 CPU 的版本：识别用 ONNX Runtime，显卡完全不参与。
+这里只记录我遇到的现象，不针对任何具体项目：同类工具可能已经修复了，也可能是我本机的驱动、设置或硬件组合问题。我没有说它们不能用，也没有把问题怪到作者头上；只是在我这台机器上，我不想再赌 Vulkan 这条路，所以自己做一个只走 CPU 的版本：识别用 ONNX Runtime，显卡完全不参与。
 
 现在这套东西还在测试阶段。能用的部分已经能日常打字，不能用的部分我在下面写清楚，不藏着。
 
@@ -19,25 +19,25 @@ Voicelet 是 Windows 上的本地语音输入工具。按住热键说话，松�
 - 模型在设置里下载，支持断点续传、换源、取消和重试。
 - 桌面语音条、文字预览框二选一；预览框默认关闭，只走剪贴板。
 - 热词精确替换、拼音同音/近音纠正，识别历史里改过的词可以手动采纳进词库。
-- 自动标点/断句、中文数字转阿拉伯数字、英文首字母大写，都能单独关。
-- 纯数字、纯符号、太短的内容不会直接上屏，先进“待确认”，由你决定确认、复制还是丢掉。
+- 自动标点/断句、中文数字转阿拉伯数字、英文首字母大写，都能单独关；千问、百度、千米这类词不会被误转成数字。
+- 纯数字、纯符号、太短的内容不会直接上屏，先进“待确认”；预览框里可以直接确认上屏、复制或丢弃。
 - 便携版不写注册表；安装版有卸载器，卸载时可以选择保留或删除用户数据。
 
 ## 现在还不能做什么
 
 - GPU（CUDA）和“自动”档还没做，目前只有 CPU。
 - AI 润色只有研究文档，没有接进产品。
-- 流式预览框还是第一版，默认关闭；粘贴落点和光标跟随还需要更多实机验证。
+- 流式预览框还是第一版，默认关闭；粘贴落点和光标跟随还需要更多实机验证。长句后接短句偶尔会被 VAD 误判，beta 2 已加预览结果兜底，仍需继续观察。
 - 当前测试版没有代码签名，Windows SmartScreen 可能弹提示。
 - 只在 Windows 10/11 x64 上验证过，别的系统没测。
 
 ## 下载
 
-当前测试版：**v0.2.0-beta.1**
+当前测试版：**v0.2.0-beta.2**
 
-- [在线安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.0-beta.1/Voicelet-0.2.0-win-x64-setup-online.exe)：安装时下载程序主体，需要联网。
-- [完整安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.0-beta.1/Voicelet-0.2.0-win-x64-setup-full.exe)：内置 WebView2，离线也能装，不含模型。
-- [便携 ZIP](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.0-beta.1/Voicelet-0.2.0-win-x64-portable.zip)：解压即用，不写注册表，不含模型。
+- [在线安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.0-beta.2/Voicelet-0.2.0-win-x64-setup-online.exe)：安装时下载程序主体，需要联网。
+- [完整安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.0-beta.2/Voicelet-0.2.0-win-x64-setup-full.exe)：内置 WebView2，离线也能装，不含模型。
+- [便携 ZIP](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.0-beta.2/Voicelet-0.2.0-win-x64-portable.zip)：解压即用，不写注册表，不含模型。
 
 安装版和便携版都不带模型。第一次打开会引导你选麦克风、下载模型、录热键，最后试说一句。模型下载会访问 GitHub 官方 release 或镜像，识别和历史都在本机。
 
@@ -54,7 +54,7 @@ Voicelet 是 Windows 上的本地语音输入工具。按住热键说话，松�
 
 1. 先选麦克风来源：SayAll + CABLE，或者系统麦克风。
 2. 选一个模型下载，或者指向已经下好的模型目录。
-3. 录一个热键。默认右 Alt；如果 VocoType 也开着，两个软件会抢同一个键，先退出它或换键。这不是谁的问题，就是热键冲突。
+3. 录一个热键。默认右 Alt；如果另一个语音输入工具也占用右 Alt，两个软件会抢同一个键，先换键或退出其中一个。这不是谁的问题，就是热键冲突。
 4. 在测试框里说一句话，确认文字真的进去了，再进主界面。
 
 ## 数据放在哪
@@ -85,7 +85,7 @@ cargo test --workspace
 构建出来的 exe 不是完整运行目录。运行前要把 `app\ui`、`app\runtime`、`WebView2Loader.dll` 放到 exe 同级；打包脚本会处理这些：
 
 ```powershell
-.\packaging\build.ps1 -Repo ZPaqsdh/Voicelet -Tag v0.2.0-beta.1 -Channel beta
+.\packaging\build.ps1 -Repo ZPaqsdh/Voicelet -Tag v0.2.0-beta.2 -Channel beta
 ```
 
 ## 反馈

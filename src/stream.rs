@@ -84,6 +84,20 @@ impl StreamOverlay {
                             let _ = ipc_tx.send(crate::Cmd::PreviewHeight(h as u32));
                         }
                     }
+                    "pvConfirm" | "pvCopy" | "pvDiscard" => {
+                        let text = v
+                            .get("text")
+                            .and_then(|x| x.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        let cmd = match v.get("cmd").and_then(|x| x.as_str()).unwrap_or("") {
+                            "pvConfirm" => crate::Cmd::ConfirmHeld(text),
+                            "pvCopy" => crate::Cmd::Copy(text),
+                            "pvDiscard" => crate::Cmd::DiscardHeld(text),
+                            _ => return,
+                        };
+                        let _ = ipc_tx.send(cmd);
+                    }
                     "pvSendDone" => {
                         let anim = v
                             .get("anim")

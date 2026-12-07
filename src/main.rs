@@ -54,6 +54,7 @@ enum Cmd {
     ReregisterHotkey,
     Output(String),
     ConfirmHeld(String),
+    DiscardHeld(String),
     Copy(String),
     StreamStart(String),
     StreamProgress {
@@ -1511,7 +1512,21 @@ impl ApplicationHandler<Cmd> for App {
                         log_cfg_error(&root, "确认待上屏文本", &e);
                     }
                 }
+                self.push_cfg();
                 let _ = self.tx.send(Cmd::Output(text));
+            }
+            Cmd::DiscardHeld(text) => {
+                let root = self.shared.root.clone();
+                {
+                    let mut g = self.shared.cfg.lock().unwrap();
+                    if let Some(pos) = g.history.iter().position(|h| h.held && h.text == text) {
+                        g.history.remove(pos);
+                    }
+                    if let Err(e) = g.save(&root) {
+                        log_cfg_error(&root, "丢弃待上屏文本", &e);
+                    }
+                }
+                self.push_cfg();
             }
             Cmd::Output(text) => {
                 let root_confirm = self.shared.root.clone();
@@ -2219,6 +2234,7 @@ impl App {
                     "hideWindow" => Cmd::HideWindow,
                     "output" => Cmd::Output(g("text")),
                     "confirmHeld" => Cmd::ConfirmHeld(g("text")),
+                    "discardHeld" => Cmd::DiscardHeld(g("text")),
                     "copy" => Cmd::Copy(g("text")),
                     "exportHistory" => Cmd::ExportHistory,
                     "download" => Cmd::Download(
@@ -4063,22 +4079,44 @@ fn process_utterance(
     // 人声门禁：不再用“整段峰值 > 0.003”放行底噪/键盘敲击。
     // 噪声底 + 过零率 + 自相关浊音，没人声就不进 ASR（也就不会编出「嗯」）。
     let gate = vad::analyze(&s16_full, 16000);
+    let preview_chars = preview_text
+        .trim()
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .count();
     let _ = append_log(
         &root,
         &format!(
-            "[{}] [gate] peak={:.4} floor={:.4} active={}ms voiced={}ms accepted={}",
+            "[{}] [gate] peak={:.4} floor={:.4} active={}ms voiced={}ms accepted={} preview={}字",
             now_cn().0,
             gate.peak,
             gate.floor,
             gate.active_ms,
             gate.voiced_ms,
-            gate.accepted
+            gate.accepted,
+            preview_chars
         ),
     );
-    if !gate.accepted {
+    let rescue = vad::preview_rescue(preview_text, gate.peak);
+    if !gate.accepted && !rescue {
         anyhow::bail!("没收到声音 · 说话时间太短");
     }
-    let s16 = gate.trim(&s16_full);
+    if !gate.accepted {
+        let _ = append_log(
+            &root,
+            &format!(
+                "[{}] [gate] preview rescue preview={}字 peak={:.4}",
+                now_cn().0,
+                preview_chars,
+                gate.peak
+            ),
+        );
+    }
+    let s16 = if gate.accepted {
+        gate.trim(&s16_full)
+    } else {
+        s16_full.as_slice()
+    };
     if s16.is_empty() {
         anyhow::bail!("没收到声音 · 说话时间太短");
     }

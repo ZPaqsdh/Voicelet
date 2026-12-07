@@ -31,6 +31,18 @@ impl Gate {
     }
 }
 
+/// 流式预览已经出了至少两个字，但离线 VAD 没判出浊音时，允许用整段音频再试一次。
+/// 只救“预览确实听到、门禁过严”的情况，不救空音频/纯噪声。
+pub fn preview_rescue(preview_text: &str, peak: f32) -> bool {
+    peak >= 0.005
+        && preview_text
+            .trim()
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .count()
+            >= 2
+}
+
 /// 分析一段 16k（或任意采样率）单声道音频。
 pub fn analyze(samples: &[f32], rate: u32) -> Gate {
     let peak = samples.iter().fold(0f32, |m, v| m.max(v.abs()));
@@ -407,5 +419,14 @@ mod tests {
             .collect();
         let g = analyze(&mixed, rate);
         assert!(g.accepted, "voiced_ms={}", g.voiced_ms);
+    }
+
+    #[test]
+    fn preview_rescue_only_for_real_text_and_peak() {
+        assert!(preview_rescue("你好", 0.02));
+        assert!(preview_rescue("300", 0.02));
+        assert!(!preview_rescue("", 0.02));
+        assert!(!preview_rescue("嗯", 0.02));
+        assert!(!preview_rescue("你好", 0.001));
     }
 }

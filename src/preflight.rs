@@ -26,7 +26,6 @@ pub struct Report {
     pub free_gb: f64,
     pub devices: Vec<String>,
     pub sayall: bool,
-    pub vocotype: bool,
     pub checks: Vec<Check>,
 }
 
@@ -48,7 +47,6 @@ pub fn run(paths: &Paths, exe_root: &Path) -> Report {
     let free_gb = disk_free_gb(data_root);
     let devices = crate::audio::list_input_devices();
     let sayall = process_running(&["sayall.exe", "sayall"]);
-    let vocotype = process_running(&["vocotype.exe", "vocotype"]);
 
     // 1. 程序根
     let root_ok = root.join("runtime").is_dir() && root.join("ui").is_dir();
@@ -162,17 +160,6 @@ pub fn run(paths: &Paths, exe_root: &Path) -> Report {
         },
     });
 
-    checks.push(Check {
-        id: "vocotype",
-        label: "热键冲突提示",
-        state: if vocotype { "warn" } else { "pass" },
-        detail: if vocotype {
-            "VocoType 正在运行；右 Alt 可能同时触发".into()
-        } else {
-            "未检测到 VocoType".into()
-        },
-    });
-
     let ok = checks.iter().all(|c| c.state != "fail");
     Report {
         ok,
@@ -186,7 +173,6 @@ pub fn run(paths: &Paths, exe_root: &Path) -> Report {
         free_gb,
         devices,
         sayall,
-        vocotype,
         checks,
     }
 }

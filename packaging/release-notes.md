@@ -1,14 +1,20 @@
-# Voicelet 0.2.0 beta 1
+# Voicelet 0.2.0 beta 2
 
-这是第一个对外测试版。能日常打字，但还没到“闭眼推荐给所有人”的程度，先把已知问题写在前面。
+这是第二个测试版，修了 beta 1 暴露的几个小问题。能日常打字，但还没到“闭眼推荐给所有人”的程度，先把已知问题写在前面。
 
 ## 下载哪个
 
-- [在线安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.0-beta.1/Voicelet-0.2.0-win-x64-setup-online.exe)：安装时下载程序主体，需要联网。
-- [完整安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.0-beta.1/Voicelet-0.2.0-win-x64-setup-full.exe)：内置 WebView2，离线也能装，不含模型。
-- [便携 ZIP](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.0-beta.1/Voicelet-0.2.0-win-x64-portable.zip)：解压即用，不写注册表，不含模型。
+- [在线安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.0-beta.2/Voicelet-0.2.0-win-x64-setup-online.exe)：安装时下载程序主体，需要联网。
+- [完整安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.0-beta.2/Voicelet-0.2.0-win-x64-setup-full.exe)：内置 WebView2，离线也能装，不含模型。
+- [便携 ZIP](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.0-beta.2/Voicelet-0.2.0-win-x64-portable.zip)：解压即用，不写注册表，不含模型。
 
 三个包都不带模型。第一次打开会引导下载。
+
+## beta 2 修了什么
+
+- 千问、百度、千米、千克、十字、百姓、万能这类词不再被误转成数字；第十、十年、百分之百仍然正常。
+- 纯数字/符号的“待确认”在预览框里直接可点“确认上屏 / 复制 / 丢弃”。
+- 长句后接短句时，预览已出字但 VAD 误判“没收到声音”的情况，会用预览结果兜底再识别一次。
 
 ## 这次能用什么
 
@@ -32,7 +38,7 @@
 ## 安装提醒
 
 - 不要只拿 exe；同目录的 `runtime\`、`ui\`、`WebView2Loader.dll` 都要在。
-- 如果 VocoType 也开着，两个软件会抢右 Alt，先退出它或换键；这是热键冲突，不是哪一方的问题。
+- 如果另一个语音输入工具也占用右 Alt，两个软件会抢键，先换键或退出其中一个；这是热键冲突，不是哪一方的问题。
 - 安装版把配置/历史/模型放在 `%LOCALAPPDATA%\Voicelet`；便携版放在程序目录。
 
 ## 校验

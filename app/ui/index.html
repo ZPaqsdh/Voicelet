@@ -735,7 +735,7 @@ html.dark .app{box-shadow:none}
           <div class="row"><span class="lbl">当前热键</span><span class="keycap" id="keycap">右Alt</span>
             <button class="btn ghost" id="recbtn">录制新热键</button>
             <span style="font-size:12px;color:var(--faint)" id="rechint">点击后按下任意键或组合键，Esc 取消</span></div>
-          <div class="note">VocoType 也使用右 Alt；两者同时运行会同时触发，测试或日常使用前建议先退出 VocoType。</div>
+          <div class="note">另一个语音输入工具也可能使用右 Alt；同时运行会抢键，测试或日常使用前建议先退出其中一个。</div>
           <div class="row"><span class="lbl">触发模式</span>
             <div class="seg" role="radiogroup">
               <label><input type="radio" name="mode" value="hold" checked><span>按住说话</span></label>
@@ -1513,11 +1513,6 @@ function obRenderSide(){
     var m=document.createElement('div'); var b=document.createElement('b'); b.textContent=r[0];
     var sp=document.createElement('span'); sp.textContent=r[2]; m.append(b,sp); d.append(m); box.append(d);
   });
-  if(PF&&PF.vocotype){
-    var w=document.createElement('div'); w.className='side-item warn';
-    w.innerHTML=icon('alert')+'<div><b>热键冲突</b><span>VocoType 正在运行，右 Alt 可能同时触发；测试前先退出它或换键。</span></div>';
-    box.append(w);
-  }
 }
 function obRenderFoot(){
   var back=$('#ob-back'),next=$('#ob-next'),g=$('#obGate');
