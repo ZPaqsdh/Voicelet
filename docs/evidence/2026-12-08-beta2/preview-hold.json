@@ -1,0 +1,33 @@
+{
+  "before": {
+    "state": "hold",
+    "hold": true,
+    "acts": "flex",
+    "buttons": 3,
+    "cardH": 476,
+    "actsH": 23.2,
+    "meta": "纯数字 · 待确认 · 未上屏"
+  },
+  "confirmMeta": "已确认，正在上屏…",
+  "copyMeta": "已复制",
+  "discardMeta": "已丢弃",
+  "sent": [
+    {
+      "cmd": "pvH",
+      "h": 104
+    },
+    {
+      "cmd": "pvConfirm",
+      "text": "300"
+    },
+    {
+      "cmd": "pvCopy",
+      "text": "300"
+    },
+    {
+      "cmd": "pvDiscard",
+      "text": "300"
+    }
+  ],
+  "ok": true
+}

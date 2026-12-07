@@ -22,9 +22,9 @@
 
 ## 背景
 
-现有语音输入法 VocoType 开启 GPU（Vulkan）推理时，在我这台机器上出现过 RTX 3060 驱动 TDR 超时（LiveKernelEvent 117），导致 DWM 崩溃、屏幕黑闪（2026-11-19 两次，见 `docs/evidence/`）。
+现有同类语音输入工具开启 GPU（Vulkan）推理时，在我这台机器上出现过 RTX 3060 驱动 TDR 超时（LiveKernelEvent 117），导致 DWM 崩溃、屏幕黑闪（2026-11-19 两次，见 `docs/evidence/`）。
 
-这里只记录本机现象，不是给 VocoType 下结论：它是别人的开源项目，可能上游已经修复，也可能是我本机驱动/设置/硬件组合的问题。Voicelet 选择只走 CPU（ONNX Runtime，后续可选 CUDA 且失败自动降级），只是避开本机这条 Vulkan 路径，不表示其他项目有同样问题。
+这里只记录本机现象，不针对任何具体项目：同类工具可能已经修复，也可能是我本机驱动/设置/硬件组合的问题。Voicelet 选择只走 CPU（ONNX Runtime，后续可选 CUDA 且失败自动降级），只是避开本机这条 Vulkan 路径，不表示其他项目有同样问题。
 
 音频链路沿用现有硬件：SayAll 无线麦 → VB-Cable 虚拟声卡 → 本程序从 CABLE Output 取声，SayAll 与 VB-Cable 保持不动。模型与下载默认存软件根目录（不写 C 盘），可自定义路径。
 

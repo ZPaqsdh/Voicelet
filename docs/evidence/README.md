@@ -36,6 +36,7 @@
 - [`2026-11-27-onboarding-prototype/`](2026-11-27-onboarding-prototype/)：首启交互样板
 - [`2026-11-27-onboarding-v1/`](2026-11-27-onboarding-v1/)：首启 v1 落 app
 - [`2026-12-04-installer-ui-prototype/`](2026-12-04-installer-ui-prototype/)：安装器 UI 原型
+- [`2026-12-08-beta2/`](2026-12-08-beta2/)：beta 2 数字单位词、预览待确认按钮、VAD 兜底
 
 ## 已归档（不在仓库）
 

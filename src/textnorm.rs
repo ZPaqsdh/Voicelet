@@ -150,6 +150,47 @@ fn is_unit_after_number(c: char) -> bool {
     )
 }
 
+/// 单字“十/百/千/万/亿”只有在明确的数字语境里才转阿拉伯数字。
+/// “千问、百度、千米、千克、十字、百姓、万能”里的单位字不是数字，必须原样保留。
+fn standalone_unit_allowed(chars: &[char], start: usize, end: usize) -> bool {
+    if end != start + 1 || !is_cn_unit(chars[start]) {
+        return true;
+    }
+    if start > 0 && chars[start - 1] == '第' {
+        return true;
+    }
+    matches!(
+        chars.get(end),
+        Some(
+            '年' | '月'
+                | '日'
+                | '天'
+                | '岁'
+                | '点'
+                | '时'
+                | '分'
+                | '秒'
+                | '个'
+                | '次'
+                | '元'
+                | '块'
+                | '人'
+                | '位'
+                | '名'
+                | '件'
+                | '台'
+                | '套'
+                | '本'
+                | '页'
+                | '楼'
+                | '层'
+                | '斤'
+                | '周'
+                | '期'
+        )
+    )
+}
+
 fn is_function_word(c: char) -> bool {
     matches!(
         c,
@@ -596,6 +637,13 @@ pub fn arabic_numbers(text: &str) -> String {
         }
         let end = j;
         if is_protected(&chars, start, end) {
+            out.extend(&chars[start..end]);
+            i = end;
+            continue;
+        }
+        // “千问/百度/千米/千克/十字/百姓/万能”这类词里的单位字不是数字；
+        // 只有“第十”“十年”“百分之百”这类明确的数字语境才继续转换。
+        if !standalone_unit_allowed(&chars, start, end) && !out.ends_with("百分之") {
             out.extend(&chars[start..end]);
             i = end;
             continue;
@@ -1315,6 +1363,16 @@ mod tests {
         assert_eq!(run("百分之五十"), "50%");
         assert_eq!(run("三点五"), "3.5");
         assert_eq!(run("三块五"), "3块5");
+        assert_eq!(run("百分之百"), "100%");
+        assert_eq!(run("第十"), "第10");
+        assert_eq!(run("十年"), "10年");
+        assert_eq!(run("千问"), "千问");
+        assert_eq!(run("百度"), "百度");
+        assert_eq!(run("千米"), "千米");
+        assert_eq!(run("千克"), "千克");
+        assert_eq!(run("十字"), "十字");
+        assert_eq!(run("百姓"), "百姓");
+        assert_eq!(run("万能"), "万能");
     }
 
     #[test]

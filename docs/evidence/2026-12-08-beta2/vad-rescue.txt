@@ -1,0 +1,16 @@
+beta 2 VAD 预览兜底证据
+日期：2026-12-08
+
+日志摘录（app/data/logs/voicelet.log）：
+[02:17:53] [preview] finished seq=123 27字
+[02:17:53] [gate] peak=0.0288 floor=0.0081 active=0ms voiced=0ms accepted=false
+[02:17:54] [utterance] error: 没收到声音 · 说话时间太短
+[02:17:54] [preview] error seq=123 没收到声音 · 说话时间太短
+
+[02:51:01] [preview] finished seq=170 7字
+[02:51:01] [gate] peak=0.0263 floor=0.0051 active=10ms voiced=10ms accepted=false
+[02:51:01] [utterance] error: 没收到声音 · 说话时间太短
+
+修复：src/vad.rs `preview_rescue()`：预览文本非空（>=2 非空白字符）且 peak >= 0.005 时，不再直接报“没收到声音”，用整段 16k 音频继续走离线 ASR；日志会写 `[gate] preview rescue`。
+单测：cargo test -p voicelet vad::tests::preview_rescue_only_for_real_text_and_peak -- --nocapture（通过）。
+说明：这是兜底，不是已坐实根因；后续继续观察并补 samples.len / RMS / tap-vs-buffer 日志。

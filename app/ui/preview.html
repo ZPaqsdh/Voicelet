@@ -28,13 +28,15 @@
   @keyframes recbreathe{0%,100%{transform:scale(.86);opacity:.28}50%{transform:scale(1);opacity:.5}}
   .card[data-state="listening"] .rec-shape,
   .card[data-state="finalizing"] .rec-shape,
-  .card[data-state="correcting"] .rec-shape{width:11px;height:11px;border-radius:3px;opacity:1;
+  .card[data-state="correcting"] .rec-shape,
+  .card[data-state="hold"] .rec-shape{width:11px;height:11px;border-radius:3px;opacity:1;
     background:var(--rec);box-shadow:0 0 0 4px color-mix(in srgb,var(--rec) 12%,transparent)}
   .card[data-state="listening"] .rec-shape{animation:recpulse 1.15s ease-in-out infinite}
   @keyframes recpulse{0%,100%{transform:scale(1);box-shadow:0 0 0 4px color-mix(in srgb,var(--rec) 14%,transparent)}
     50%{transform:scale(.8);box-shadow:0 0 0 7px color-mix(in srgb,var(--rec) 5%,transparent)}}
   .card[data-state="finalizing"] .rec-shape{animation:none}
-  .card[data-state="correcting"] .rec-shape{background:var(--amber);
+  .card[data-state="correcting"] .rec-shape,
+  .card[data-state="hold"] .rec-shape{background:var(--amber);
     box-shadow:0 0 0 3px color-mix(in srgb,var(--amber) 12%,transparent);animation:none}
   .card[data-state="sending"] .rec-shape,.card[data-state="done"] .rec-shape,
   .card[data-state="error"] .rec-shape{display:none}
@@ -75,6 +77,13 @@
   .card.no-text .rail{grid-row:1;margin-top:0}
   .card.no-text .meta{grid-row:1;margin-top:0;display:flex;align-items:center;
     white-space:normal;line-height:var(--preview-line);overflow:visible;text-overflow:clip}
+  .acts{grid-column:2;grid-row:3;display:none;gap:6px;margin-top:6px;flex-wrap:wrap;pointer-events:auto}
+  .card.hold .acts{display:flex}
+  .acts button{pointer-events:auto;border:1px solid var(--line);background:var(--bg);color:var(--fg);
+    border-radius:7px;padding:4px 9px;font:inherit;font-size:11px;line-height:1.2;cursor:pointer}
+  .acts button[data-act="confirm"]{font-weight:600;border-color:var(--fg)}
+  .acts button:hover{background:color-mix(in srgb,var(--fg) 8%,var(--bg))}
+  .acts button:active{transform:translateY(1px)}
   .card[data-state="error"] .meta{color:var(--rec)}
   .meta b{font-weight:500;color:var(--fg)}
   .card[data-state="error"]{border-color:color-mix(in srgb,var(--rec) 42%,var(--line));background:color-mix(in srgb,var(--bg) 90%,var(--rec) 10%)}
@@ -122,14 +131,19 @@
   <div class="main">
     <div class="txt" id="txt" aria-live="polite"></div>
     <div class="meta" id="meta">正在听…</div>
+    <div class="acts" id="acts" role="group" aria-label="待确认操作">
+      <button type="button" data-act="confirm">确认上屏</button>
+      <button type="button" data-act="copy">复制</button>
+      <button type="button" data-act="discard">丢弃</button>
+    </div>
   </div>
 </div>
 <script>
 'use strict';
 (function(){
-  var card=document.getElementById('card'), txt=document.getElementById('txt'), meta=document.getElementById('meta');
+  var card=document.getElementById('card'), txt=document.getElementById('txt'), meta=document.getElementById('meta'), acts=document.getElementById('acts');
   var ipc=function(o){ try{ window.ipc.postMessage(JSON.stringify(o)); }catch(e){} };
-  var S={state:'hidden',text:'',final:'',spans:[],caret:null,anim:'float',theme:'light',sent:false};
+  var S={state:'hidden',text:'',final:'',spans:[],caret:null,anim:'float',theme:'light',sent:false,holdText:''};
   var reduce=matchMedia('(prefers-reduced-motion: reduce)');
   var heightTimer=null, lastH=0;
   function cpLen(s){return Array.from(String(s==null?'':s)).length;}
@@ -145,6 +159,7 @@
     return out;
   }
   function setMeta(s){ meta.textContent=s||''; }
+  function setHold(on){ card.classList.toggle('hold',!!on); if(!on) S.holdText=''; }
   function updateNoText(){ card.classList.toggle('no-text', !txt.textContent.trim()); }
   function reportHeight(){
     updateNoText();
@@ -155,7 +170,8 @@
       var cs=getComputedStyle(txt), maxH=parseFloat(cs.maxHeight)||Infinity;
       var txtH=Math.min(txt.scrollHeight,maxH);
       var metaH=meta.offsetHeight||0;
-      var content=10+9+txtH+(metaH?4+metaH:0);
+      var actsH=card.classList.contains('hold') ? (acts.offsetHeight||0)+6 : 0;
+      var content=10+9+txtH+(metaH?4+metaH:0)+actsH;
       var h=Math.ceil(Math.max(74,content)+16);
       if(Math.abs(h-lastH)<2) return;
       lastH=h; ipc({cmd:'pvH',h:h});
@@ -219,7 +235,7 @@
     card.removeAttribute('data-send');
   }
   window.__pvArm=function(cfg){
-    cfg=cfg||{}; clearSendClass(); setState('armed'); setVoice('0'); setMeta(cfg.msg||'正在听…');
+    cfg=cfg||{}; clearSendClass(); setHold(false); setState('armed'); setVoice('0'); setMeta(cfg.msg||'正在听…');
     clearText(); S.sent=false; S.text=''; S.final='';
     var ck=card.querySelector('.check');
     if(ck) ck.style.display='';
@@ -228,7 +244,7 @@
     card.classList.remove('pvout'); reportHeight();
   };
   window.__pvState=function(st,msg){
-    clearSendClass(); setState(st||'listening');
+    clearSendClass(); setHold(false); setState(st||'listening');
     if(msg) setMeta(msg);
     if(st==='armed'||st==='listening'){ if(!S.spans.length) setMeta(msg||'正在听…'); }
     reportHeight();
@@ -241,18 +257,20 @@
     if(on && S.state==='armed'){ setState('listening'); setMeta('正在听…'); }
   };
   window.__pvPartial=function(text){
+    setHold(false);
     if(S.state==='armed'){ setState('listening'); setMeta('正在听…'); }
     if(S.state==='listening'||S.state==='armed') renderPartial(text);
   };
-  window.__pvFinalizing=function(msg){ clearSendClass(); setState('finalizing'); setMeta(msg||'识别中…'); reportHeight(); };
+  window.__pvFinalizing=function(msg){ clearSendClass(); setHold(false); setState('finalizing'); setMeta(msg||'识别中…'); reportHeight(); };
   window.__pvHold=function(p){
-    p=p||{}; clearSendClass(); setState('correcting');
+    p=p||{}; clearSendClass(); setState('hold'); setHold(true);
+    S.holdText=p.text||'';
     renderFinal(p.text||'',[],[]);
     setMeta(p.reason||'待确认 · 未上屏');
     reportHeight();
   };
   window.__pvFinal=function(p){
-    p=p||{}; clearSendClass(); setState('correcting');
+    p=p||{}; clearSendClass(); setHold(false); setState('correcting');
     renderFinal(p.text||'',p.hot||[],p.weak||[]);
     var n=(p.hot||[]).length;
     setMeta(n?('已校正 '+n+' 处 · 正在发送…'):'已定稿 · 正在发送…');
@@ -260,6 +278,7 @@
   };
   window.__pvSend=function(anim){
     anim=anim||S.anim||'float';
+    setHold(false);
     setState('sending'); card.classList.add('sending','send-'+anim); card.setAttribute('data-send',anim);
     setMeta(anim==='delayed'?'延迟发送…':'发送中…');
     setVoice('0');
@@ -276,17 +295,36 @@
     },dur);
   };
   window.__pvDone=function(ok,msg){
-    clearSendClass(); setState(ok?'done':'error'); setMeta(msg||(ok?'已发送':'发送失败'));
+    clearSendClass(); setHold(false); setState(ok?'done':'error'); setMeta(msg||(ok?'已发送':'发送失败'));
     if(!ok) setVoice('0');
     reportHeight();
   };
   window.__pvError=function(msg){
-    clearSendClass(); setState('error'); setMeta(msg||'出错了'); clearText(); setVoice('0');
+    clearSendClass(); setHold(false); setState('error'); setMeta(msg||'出错了'); clearText(); setVoice('0');
     var ck=card.querySelector('.check');
     if(ck) ck.style.display='';
     reportHeight();
   };
-  window.__pvHide=function(){ card.classList.add('pvout'); setTimeout(function(){ setState('hidden'); },180); };
+  window.__pvHide=function(){ setHold(false); card.classList.add('pvout'); setTimeout(function(){ setState('hidden'); },180); };
+  acts.addEventListener('click',function(e){
+    var b=e.target&&e.target.closest?e.target.closest('button'):null;
+    if(!b) return;
+    var text=S.holdText||'';
+    if(!text) return;
+    var act=b.getAttribute('data-act');
+    if(act==='confirm'){
+      ipc({cmd:'pvConfirm',text:text});
+      setMeta('已确认，正在上屏…');
+    }else if(act==='copy'){
+      ipc({cmd:'pvCopy',text:text});
+      setMeta('已复制');
+      setTimeout(function(){ window.__pvHide(); },900);
+    }else if(act==='discard'){
+      ipc({cmd:'pvDiscard',text:text});
+      setMeta('已丢弃');
+      setTimeout(function(){ window.__pvHide(); },900);
+    }
+  });
   window.__pvTheme=function(t){ S.theme=t==='dark'?'dark':'light'; document.documentElement.dataset.theme=S.theme; };
   window.__pvAnim=function(a){ S.anim=a||'float'; };
   document.documentElement.dataset.theme='light';

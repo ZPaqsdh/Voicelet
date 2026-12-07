@@ -22,9 +22,9 @@
 | BUG-013 | "已下载"状态写死，不校验模型文件是否存在 | Critical | CLOSED | 0.1.0-dev | always | AI | BUG-014 |
 | BUG-014 | 模型下载功能未实现（只翻标志位+toast） | Blocker | CLOSED | 0.1.0-dev | always | AI | BUG-013 |
 | BUG-015 | 模型加载无预检/无状态，每次识别重开进程 | Major | CLOSED（UX 门禁；常驻模型另立性能项） | 0.1.0-dev | always | AI | BUG-012 |
-| BUG-016 | 计算设备只有 CPU，GPU(CUDA)/自动两档缺失 | Major | OPEN | 0.1.0-dev | always | AI | ADR-001 |
-| BUG-017 | LLM 润色整块未实现（UI 与后端都没有） | Major | OPEN | 0.1.0-dev | always | AI | — |
-| BUG-018 | 界面与定稿样板不符（导航/卡片无图标等 6 处） | Major | OPEN（仅剩计算设备 GPU 档，随 BUG-016/M6） | 0.1.0-dev | always | AI | ADR-003 |
+| BUG-016 | 计算设备只有 CPU，GPU(CUDA)/自动两档缺失 | Major | CONFIRMED | 0.1.0-dev | always | AI | ADR-001 |
+| BUG-017 | LLM 润色整块未实现（UI 与后端都没有） | Major | CONFIRMED | 0.1.0-dev | always | AI | — |
+| BUG-018 | 界面与定稿样板不符（导航/卡片无图标等 6 处） | Major | CONFIRMED | 0.1.0-dev | always | AI | ADR-003 |
 | BUG-019 | 自定义模型路径不校验、不即时生效 | Major | CLOSED | 0.1.0-dev | always | AI | BUG-015 |
 | BUG-020 | 热键失效：裸右Alt不触发 + 普通键被吞（RegisterHotKey） | Blocker | CLOSED | 0.1.0-dev | always | AI | — |
 | BUG-021 | 无单实例保护，双开抢热键与 config.json | Major | CLOSED | 0.1.0-dev | always | AI | BUG-054 |
@@ -85,11 +85,14 @@
 | BUG-076 | 首启可跳过，跳过即写 onboarded，门禁形同虚设 | Major | CLOSED | 0.2.0 | always | AI | T40 |
 | BUG-077 | 首启未证明文字进入测试框，缺真实输出对话框 | Critical | CLOSED | 0.2.0 | always | AI | T39/T40 |
 | BUG-078 | 首启文案称“进度自动保存”，实际关掉回第 1 步 | Minor | CLOSED | 0.2.0 | always | AI | T40 |
-| BUG-079 | 缺 WebView2/系统/目录/磁盘预检，缺运行时会直接崩 | Major | OPEN（模拟/单测已过；真 VM 待办） | 0.2.0 | 缺 WebView2 时 | AI | T36/T42 |
+| BUG-079 | 缺 WebView2/系统/目录/磁盘预检，缺运行时会直接崩 | Major | CONFIRMED | 0.2.0 | 缺 WebView2 时 | AI | T36/T42 |
 | BUG-080 | 热键无保留组合/冲突拒绝，可设 Win+*/Alt+Tab | Major | CLOSED | 0.2.0 | always | AI | T41 |
 | BUG-081 | 首启全窗覆盖标题栏，窗口无法拖动 | Normal | CLOSED | 0.2.0 | always | AI | T40 |
 | BUG-082 | 麦克风来源分段按钮样式不统一、选中态不清 | Normal | CLOSED | 0.2.0 | always | AI | T40 |
 | BUG-083 | 流式预览框多行文字压住“正在听…”状态行 | Normal | CLOSED | 0.2.0 | always | AI | — |
+| BUG-084 | 单字千/百/万/亿被误转阿拉伯数字（千问→1000问） | Major | CLOSED | 0.2.0-beta.1 | always | AI | beta2 |
+| BUG-085 | 纯数字待确认只有预览文字，没有确认/复制/丢弃操作 | Major | CLOSED | 0.2.0-beta.1 | always | AI | beta2 |
+| BUG-086 | 长句后短句预览已出字，离线 VAD 误判“没收到声音” | Major | CLOSED（预览兜底；根因待更多样本） | 0.2.0-beta.1 | 偶发 | AI | beta2 |
 
 > 严重度参考：Blocker=完全不可用；Critical=主功能坏无绕行；Major=主功能坏有绕行；Normal=一般；Minor=体验/文案。
 
@@ -1452,6 +1455,36 @@
 **处置**：改为 `grid-template-rows: minmax(var(--preview-line), auto) auto`。单行仍保持一行高度；多行由 `auto` 跟内容长高，`.meta` 正常下移；超过 6 行仍在 `.txt` 内滚动。
 
 **验证**：同一 Chromium 内核（Edge headless，520×330）矩形断言：旧 CSS 两行/六行 `overlap=true`，新 CSS 一行/两行/六行 `overlap=false`；六行 `scrollH 160 > clientH 134`，内部滚动正常。`verify/preview-prod-check.js` 已加入两行/六行不重叠断言。证据 `docs/evidence/2026-12-07-preview-multiline-overlap/`（含用户实拍、前后截图、`metrics.json`）。修复时生产实例仍在运行，重启 Voicelet 后加载新 `preview.html`；真实 exe 最终目检待重启补做。
+
+### BUG-084 · 单字千/百/万/亿被误转阿拉伯数字
+
+**Overview**：用户说“千问”时输出“1000问”；“百度”“千米”“千克”“十字”“百姓”“万能”同样会被拆成数字+汉字。
+
+**根因**：`arabic_numbers()` 把单字 `十/百/千/万/亿` 视为独立数字，`parse_place()` 对无系数单位按 1 处理；没有判断它是不是词的一部分。
+
+**处置**：新增 `standalone_unit_allowed()`：单字单位只有在“第”“百分之”后，或后面跟年/月/日/天/岁/点/时/分/秒/个/次/元/块/人/位/名/件/台/套/本/页/楼/层/斤/周/期时才转换；`千问/百度/千米/千克/十字/百姓/万能` 保持原样。
+
+**验证**：`cargo test -p voicelet textnorm::tests::number_context` 通过；新增 11 个断言。证据 `docs/evidence/2026-12-08-beta2/number-unit.txt`。
+
+### BUG-085 · 纯数字待确认没有可操作反馈
+
+**Overview**：识别“300”被正确 Hold，但预览框只显示“300 · 纯数字 · 待确认 · 未上屏”，没有确认/复制/丢弃按钮；用户在主窗历史页之外无法操作。
+
+**根因**：`preview.html __pvHold()` 只渲染文字和 meta；可操作的 `heldbar` 只在主窗历史页，预览窗没有 IPC 动作。
+
+**处置**：预览框 hold 态新增“确认上屏/复制/丢弃”三个按钮，通过 `pvConfirm/pvCopy/pvDiscard` 转到后端；新增 `Cmd::DiscardHeld`，确认/丢弃后推送配置刷新主窗。
+
+**验证**：Edge headless 真实 DOM 点击，3 个按钮可见、分别发出 `pvConfirm/pvCopy/pvDiscard`，meta 正确显示“已确认，正在上屏…/已复制/已丢弃”；证据 `docs/evidence/2026-12-08-beta2/preview-hold.json`。
+
+### BUG-086 · 长句后短句被 VAD 误判“没收到声音”
+
+**Overview**：长句输出后接短句，流式预览已经出字，但离线 VAD 报 `active=0ms/voiced=0ms`，预览被“没收到声音 · 说话时间太短”覆盖。
+
+**根因**：`process_utterance()` 只要 `gate.accepted=false` 就直接报错，没有利用预览已经识别出的文本；VAD 阈值/录音尾段仍可能有独立问题。
+
+**处置**：新增 `vad::preview_rescue()`：预览文本 >=2 个非空白字符且 peak >=0.005 时，保留整段 16k 音频继续走离线 ASR，并在日志写 `[gate] preview rescue`；空音频/纯噪声仍拒绝。
+
+**验证**：`cargo test -p voicelet vad::tests::preview_rescue_only_for_real_text_and_peak` 通过；日志样本见 `docs/evidence/2026-12-08-beta2/vad-rescue.txt`。根因尚未完全坐实，后续继续补 samples/tap 对比日志。
 
 ## 三、已修复记录
 > 根因/修复/验证详见上文各条「处置」；证据统一存 `docs/evidence/2026-11-21-*/`。此处不重复列表，避免编号重号。
