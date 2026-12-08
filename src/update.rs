@@ -2,9 +2,12 @@
 
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
+use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Release {
@@ -144,6 +147,7 @@ fn fetch(url: &str, data_root: &Path) -> Option<Vec<Release>> {
     let tmp = data_root.join("update-check.json.tmp");
     let _ = std::fs::create_dir_all(data_root);
     let status = Command::new("curl.exe")
+        .creation_flags(CREATE_NO_WINDOW)
         .args([
             "-fsSL",
             "--max-time",

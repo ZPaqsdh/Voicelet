@@ -1,0 +1,13 @@
+问题：
+点击“打开下载页”会弹出 cmd 控制台窗口；启动时更新检查调用 curl.exe 也可能闪窗。
+
+修复：
+- Cmd::OpenUrl 的 cmd /C start 加 CREATE_NO_WINDOW。
+- update::fetch 的 curl.exe 加 CREATE_NO_WINDOW。
+- 与 asr/download/autostart 现有子进程写法保持一致。
+
+验证：
+- cargo test --release 102/102。
+- verify/run-all.ps1 RUN_ALL_PASS。
+- 新版已部署运行：PID 25816，启动日志 [update] current，预览预热正常。
+- 控制台窗口由 Windows CREATE_NO_WINDOW 标志隐藏；点击路径需人工点一次确认观感。

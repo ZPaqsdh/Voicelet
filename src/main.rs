@@ -18,6 +18,7 @@ mod textnorm;
 mod update;
 mod vad;
 
+use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering as AO};
 use std::sync::mpsc::{self, Sender};
@@ -31,6 +32,8 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 use wry::http::Request;
 use wry::WebViewBuilder;
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Clone)]
 enum Cmd {
@@ -1629,6 +1632,7 @@ impl ApplicationHandler<Cmd> for App {
             Cmd::OpenUrl(url) => {
                 if url.starts_with("https://github.com/") {
                     let _ = std::process::Command::new("cmd")
+                        .creation_flags(CREATE_NO_WINDOW)
                         .args(["/C", "start", "", &url])
                         .spawn();
                 }
