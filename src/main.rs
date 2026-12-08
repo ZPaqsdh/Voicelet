@@ -15,8 +15,10 @@ mod preflight;
 mod preview_diff;
 mod stream;
 mod textnorm;
+mod update;
 mod vad;
 
+use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering as AO};
 use std::sync::mpsc::{self, Sender};
@@ -30,6 +32,8 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 use wry::http::Request;
 use wry::WebViewBuilder;
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Clone)]
 enum Cmd {
@@ -54,6 +58,12 @@ enum Cmd {
     ReregisterHotkey,
     Output(String),
     Copy(String),
+    OpenUrl(String),
+    UpdateAvailable {
+        version: String,
+        url: String,
+    },
+    UpdateStatus(String),
     StreamStart(String),
     StreamProgress {
         done: usize,
@@ -213,12 +223,20 @@ impl App {
     fn push_cfg(&self) {
         let c = self.shared.cfg.lock().unwrap().clone();
         let pf = serde_json::to_string(&self.shared.preflight).unwrap();
+        let release = option_env!("VOICELET_RELEASE_TAG").unwrap_or(env!("CARGO_PKG_VERSION"));
+        let channel = option_env!("VOICELET_CHANNEL").unwrap_or("stable");
+        let repo = option_env!("VOICELET_REPO").unwrap_or("ZPaqsdh/Voicelet");
+        let installed = self.shared.preflight.installed;
         // 预检先到，首启欢迎页打开时就能读到；配置随后触发路由/渲染。
         self.eval(&format!(
-            "window.__preflight && __preflight({}); window.__realConfig && __realConfig({}); window.__appVersion && __appVersion('{}')",
+            "window.__preflight && __preflight({}); window.__realConfig && __realConfig({}); window.__appVersion && __appVersion({}, {}, {}, {}, {})",
             pf,
             serde_json::to_string(&c).unwrap(),
-            env!("CARGO_PKG_VERSION")
+            serde_json::to_string(env!("CARGO_PKG_VERSION")).unwrap(),
+            serde_json::to_string(release).unwrap(),
+            serde_json::to_string(channel).unwrap(),
+            installed,
+            serde_json::to_string(repo).unwrap()
         ));
     }
     fn push_preview_model(&self) {
@@ -239,6 +257,54 @@ impl App {
         self.eval(&format!(
             "window.__previewModel&&window.__previewModel({payload})"
         ));
+    }
+
+    fn prewarm_preview(&mut self) {
+        let cfg = self.shared.cfg.lock().unwrap().clone();
+        if !cfg.settings.desktop_preview {
+            return;
+        }
+        let model_dir = cfg.model_dir(&self.shared.root);
+        if live_asr::find_preview_model(&model_dir).is_none() || self.live.is_some() {
+            return;
+        }
+        self.live = Some(live_asr::LivePreview::spawn(
+            self.shared.program_root.clone(),
+            model_dir,
+            self.tx.clone(),
+        ));
+        let _ = append_log(
+            &self.shared.root,
+            &format!("[{}] [preview] engine prewarm started", now_cn().0),
+        );
+    }
+
+    fn start_update_check(&self) {
+        let root = self.shared.root.join("data");
+        let tx = self.tx.clone();
+        let current = option_env!("VOICELET_RELEASE_TAG")
+            .unwrap_or(env!("CARGO_PKG_VERSION"))
+            .to_string();
+        let channel = option_env!("VOICELET_CHANNEL")
+            .unwrap_or("stable")
+            .to_string();
+        let repo = option_env!("VOICELET_REPO")
+            .unwrap_or("ZPaqsdh/Voicelet")
+            .to_string();
+        let url_override = std::env::var("VOICELET_UPDATE_URL").ok();
+        std::thread::spawn(move || {
+            match update::check(&root, &current, &channel, &repo, url_override.as_deref()) {
+                update::Outcome::Update(u) => {
+                    let _ = tx.send(Cmd::UpdateAvailable {
+                        version: u.version,
+                        url: u.url,
+                    });
+                }
+                other => {
+                    let _ = tx.send(Cmd::UpdateStatus(other.as_str().to_string()));
+                }
+            }
+        });
     }
 
     fn push_model(&self) {
@@ -615,7 +681,11 @@ impl ApplicationHandler<Cmd> for App {
         self.push_cfg();
         self.push_model();
         self.push_preview_model();
+        self.prewarm_preview();
         self.push_mem();
+        if !self.bar_test && self.overlay_test.is_none() && !self.preview_demo {
+            self.start_update_check();
+        }
         if self.preview_demo {
             self.start_preview_demo();
         }
@@ -1559,6 +1629,34 @@ impl ApplicationHandler<Cmd> for App {
                     }
                 });
             }
+            Cmd::OpenUrl(url) => {
+                if url.starts_with("https://github.com/") {
+                    let _ = std::process::Command::new("cmd")
+                        .creation_flags(CREATE_NO_WINDOW)
+                        .args(["/C", "start", "", &url])
+                        .spawn();
+                }
+            }
+            Cmd::UpdateAvailable { version, url } => {
+                let _ = append_log(
+                    &self.shared.root,
+                    &format!("[{}] [update] available {}", now_cn().0, version),
+                );
+                self.eval(&format!(
+                    "window.__updateAvailable&&window.__updateAvailable({})",
+                    serde_json::json!({"version": version, "url": url})
+                ));
+            }
+            Cmd::UpdateStatus(status) => {
+                let _ = append_log(
+                    &self.shared.root,
+                    &format!("[{}] [update] {}", now_cn().0, status),
+                );
+                self.eval(&format!(
+                    "window.__updateStatus&&window.__updateStatus({})",
+                    serde_json::to_string(&status).unwrap()
+                ));
+            }
             Cmd::ExportHistory => {
                 let g = self.shared.cfg.lock().unwrap().clone();
                 let root = self.shared.root.clone();
@@ -2177,6 +2275,7 @@ impl App {
                     "hideWindow" => Cmd::HideWindow,
                     "output" => Cmd::Output(g("text")),
                     "copy" => Cmd::Copy(g("text")),
+                    "openUrl" => Cmd::OpenUrl(g("url")),
                     "exportHistory" => Cmd::ExportHistory,
                     "download" => Cmd::Download(
                         g("engine"),

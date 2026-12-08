@@ -93,6 +93,26 @@ const ACRONYMS: &[&str] = &[
     "VPN", "WAV", "XML",
 ];
 
+/// 小写输入时也能安全还原的缩写；去掉 IT/OK/ID/IP/PC/OS/CEO/CTO 这类普通词。
+const LOWER_SAFE_ACRONYMS: &[&str] = &[
+    "AI", "API", "ASR", "CLI", "CPU", "CSS", "DLL", "DNS", "EXE", "GPU", "GUI", "HTML", "HTTP",
+    "HTTPS", "JPG", "JS", "JSON", "LLM", "OCR", "PDF", "PNG", "PPT", "SDK", "SQL", "TTS", "TXT",
+    "UI", "URI", "URL", "USB", "UX", "VPN", "WAV", "XML",
+];
+
+fn lower_acronym(word: &str) -> Option<String> {
+    let key = word.to_ascii_uppercase();
+    let base = key.strip_suffix("'S").unwrap_or(&key);
+    if !LOWER_SAFE_ACRONYMS.contains(&base) {
+        return None;
+    }
+    let mut out = base.to_string();
+    if key.len() > base.len() {
+        out.push_str("'s");
+    }
+    Some(out)
+}
+
 /// 英文 Title Case：全小写词首字母大写；全大写词转 Title Case（缩写白名单除外）；
 /// 混合大小写词（GitHub/iPhone）保持。跳过 URL/邮箱/代码/路径/数字/下划线/连字符。
 pub fn capitalize_english_words(text: &str) -> String {
@@ -158,9 +178,13 @@ pub fn capitalize_english_words(text: &str) -> String {
                     }
                 }
             } else if all_lower {
-                out.push(chars[start].to_ascii_uppercase());
-                for ch in &chars[start + 1..end] {
-                    out.push(*ch);
+                if let Some(acronym) = lower_acronym(&word) {
+                    out.push_str(&acronym);
+                } else {
+                    out.push(chars[start].to_ascii_uppercase());
+                    for ch in &chars[start + 1..end] {
+                        out.push(*ch);
+                    }
                 }
             } else {
                 // 已混合大小写（GitHub/iPhone）保持
@@ -429,6 +453,16 @@ mod tests {
             "你好 Hello，World。Hello."
         );
         assert_eq!(capitalize_english_words("i am here"), "I Am Here");
+    }
+
+    #[test]
+    fn english_lower_acronyms_canonicalize() {
+        assert_eq!(capitalize_english_words("ppt"), "PPT");
+        assert_eq!(capitalize_english_words("api html pdf"), "API HTML PDF");
+        assert_eq!(capitalize_english_words("ppt's"), "PPT's");
+        assert_eq!(capitalize_english_words("it ok"), "It Ok");
+        assert_eq!(capitalize_english_words("hello"), "Hello");
+        assert_eq!(capitalize_english_words("GitHub iPhone"), "GitHub iPhone");
     }
 
     #[test]

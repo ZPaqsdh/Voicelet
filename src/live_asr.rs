@@ -497,7 +497,6 @@ fn live_worker(
                     let text = asr.finish(&old);
                     let _ = tx.send(crate::Cmd::PreviewFinished { seq, text });
                 }
-                while audio_rx.try_recv().is_ok() {}
                 match asr.start() {
                     Ok(st) => {
                         stream = Some(st);

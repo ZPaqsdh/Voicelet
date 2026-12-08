@@ -16,8 +16,9 @@ use winit::window::{Window, WindowLevel};
 use wry::WebViewBuilder;
 
 pub const PREVIEW_W: f64 = 520.0;
+/// 正文从 1 行起步，最多长到 3 行；到顶后内部滚动。
 pub const PREVIEW_MIN_H: f64 = 90.0;
-pub const PREVIEW_MAX_H: f64 = 240.0;
+pub const PREVIEW_MAX_H: f64 = 120.0;
 
 #[derive(Clone, Debug, Default)]
 pub struct ArmCfg {
