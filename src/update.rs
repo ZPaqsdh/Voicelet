@@ -26,6 +26,25 @@ pub struct Update {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Update(Update),
+    Current,
+    Throttled,
+    Failed,
+}
+
+impl Outcome {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Outcome::Update(_) => "update",
+            Outcome::Current => "current",
+            Outcome::Throttled => "throttled",
+            Outcome::Failed => "failed",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Ver {
     core: (u32, u32, u32),
     pre: Option<(String, u32)>,
@@ -146,14 +165,14 @@ fn fetch(url: &str, data_root: &Path) -> Option<Vec<Release>> {
     serde_json::from_str::<Vec<Release>>(&text).ok()
 }
 
-/// 检查更新。失败/被节流返回 None；不抛错、不阻塞 UI。
+/// 检查更新。不抛错、不阻塞 UI；结果用于关于页状态提示。
 pub fn check(
     data_root: &Path,
     current: &str,
     channel: &str,
     repo: &str,
     url_override: Option<&str>,
-) -> Option<Update> {
+) -> Outcome {
     let state_path = data_root.join("update-check.json");
     let mut state = std::fs::read_to_string(&state_path)
         .ok()
@@ -162,12 +181,14 @@ pub fn check(
     let now = now_secs();
     let force = std::env::var("VOICELET_UPDATE_FORCE").ok().as_deref() == Some("1");
     if !force && now.saturating_sub(state.last_check) < 86_400 {
-        return None;
+        return Outcome::Throttled;
     }
     let url = url_override
         .map(|s| s.to_string())
         .unwrap_or_else(|| format!("https://api.github.com/repos/{repo}/releases?per_page=20"));
-    let releases = fetch(&url, data_root)?;
+    let Some(releases) = fetch(&url, data_root) else {
+        return Outcome::Failed;
+    };
     state.last_check = now;
     if let Ok(text) = serde_json::to_string(&state) {
         let tmp = data_root.join("update-check.json.tmp");
@@ -176,6 +197,8 @@ pub fn check(
         }
     }
     pick_update(current, channel, &releases)
+        .map(Outcome::Update)
+        .unwrap_or(Outcome::Current)
 }
 
 #[cfg(test)]
@@ -247,15 +270,62 @@ mod tests {
             "ZPaqsdh/Voicelet",
             Some(&url),
         );
-        assert_eq!(first.map(|u| u.version).as_deref(), Some("0.2.0-beta.5"));
-        assert!(check(
-            &data,
-            "0.2.0-beta.4",
-            "beta",
-            "ZPaqsdh/Voicelet",
-            Some(&url)
+        match &first {
+            Outcome::Update(u) => assert_eq!(u.version, "0.2.0-beta.5"),
+            other => panic!("expected update, got {other:?}"),
+        }
+        assert_eq!(
+            check(
+                &data,
+                "0.2.0-beta.4",
+                "beta",
+                "ZPaqsdh/Voicelet",
+                Some(&url)
+            ),
+            Outcome::Throttled
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn outcome_current_and_failed() {
+        let root = std::env::temp_dir().join(format!("voicelet-update-cur-{}", std::process::id()));
+        let data = root.join("data");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&data).unwrap();
+        let fixture = root.join("releases.json");
+        std::fs::write(
+            &fixture,
+            r#"[{"tag_name":"v0.2.0-beta.3","prerelease":true,"html_url":"https://github.com/ZPaqsdh/Voicelet/releases/tag/v0.2.0-beta.3","body":""}]"#,
         )
-        .is_none());
+        .unwrap();
+        let url = format!("file:///{}", fixture.to_string_lossy().replace('\\', "/"));
+        let missing = format!(
+            "file:///{}",
+            root.join("missing.json")
+                .to_string_lossy()
+                .replace('\\', "/")
+        );
+        assert_eq!(
+            check(
+                &data,
+                "0.2.0-beta.4",
+                "beta",
+                "ZPaqsdh/Voicelet",
+                Some(&missing)
+            ),
+            Outcome::Failed
+        );
+        assert_eq!(
+            check(
+                &data,
+                "0.2.0-beta.4",
+                "beta",
+                "ZPaqsdh/Voicelet",
+                Some(&url)
+            ),
+            Outcome::Current
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 }

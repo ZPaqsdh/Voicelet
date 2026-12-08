@@ -60,6 +60,7 @@ enum Cmd {
         version: String,
         url: String,
     },
+    UpdateStatus(String),
     StreamStart(String),
     StreamProgress {
         done: usize,
@@ -221,16 +222,18 @@ impl App {
         let pf = serde_json::to_string(&self.shared.preflight).unwrap();
         let release = option_env!("VOICELET_RELEASE_TAG").unwrap_or(env!("CARGO_PKG_VERSION"));
         let channel = option_env!("VOICELET_CHANNEL").unwrap_or("stable");
+        let repo = option_env!("VOICELET_REPO").unwrap_or("ZPaqsdh/Voicelet");
         let installed = self.shared.preflight.installed;
         // 预检先到，首启欢迎页打开时就能读到；配置随后触发路由/渲染。
         self.eval(&format!(
-            "window.__preflight && __preflight({}); window.__realConfig && __realConfig({}); window.__appVersion && __appVersion({}, {}, {}, {})",
+            "window.__preflight && __preflight({}); window.__realConfig && __realConfig({}); window.__appVersion && __appVersion({}, {}, {}, {}, {})",
             pf,
             serde_json::to_string(&c).unwrap(),
             serde_json::to_string(env!("CARGO_PKG_VERSION")).unwrap(),
             serde_json::to_string(release).unwrap(),
             serde_json::to_string(channel).unwrap(),
-            installed
+            installed,
+            serde_json::to_string(repo).unwrap()
         ));
     }
     fn push_preview_model(&self) {
@@ -287,13 +290,16 @@ impl App {
             .to_string();
         let url_override = std::env::var("VOICELET_UPDATE_URL").ok();
         std::thread::spawn(move || {
-            if let Some(u) =
-                update::check(&root, &current, &channel, &repo, url_override.as_deref())
-            {
-                let _ = tx.send(Cmd::UpdateAvailable {
-                    version: u.version,
-                    url: u.url,
-                });
+            match update::check(&root, &current, &channel, &repo, url_override.as_deref()) {
+                update::Outcome::Update(u) => {
+                    let _ = tx.send(Cmd::UpdateAvailable {
+                        version: u.version,
+                        url: u.url,
+                    });
+                }
+                other => {
+                    let _ = tx.send(Cmd::UpdateStatus(other.as_str().to_string()));
+                }
             }
         });
     }
@@ -1635,6 +1641,16 @@ impl ApplicationHandler<Cmd> for App {
                 self.eval(&format!(
                     "window.__updateAvailable&&window.__updateAvailable({})",
                     serde_json::json!({"version": version, "url": url})
+                ));
+            }
+            Cmd::UpdateStatus(status) => {
+                let _ = append_log(
+                    &self.shared.root,
+                    &format!("[{}] [update] {}", now_cn().0, status),
+                );
+                self.eval(&format!(
+                    "window.__updateStatus&&window.__updateStatus({})",
+                    serde_json::to_string(&status).unwrap()
                 ));
             }
             Cmd::ExportHistory => {

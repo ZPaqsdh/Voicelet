@@ -1,0 +1,15 @@
+问题：
+1) 开发构建关于页显示 v0.2.0，因为只有打包时才注入 Release 标签。
+2) 更新行只有一个默认 disabled 的“打开下载页”，检查无更新/失败时没有任何反馈，看起来像坏了。
+
+修复：
+- 构建时注入 VOICELET_RELEASE_TAG=v0.2.0-beta.4、VOICELET_CHANNEL=beta、VOICELET_REPO=ZPaqsdh/Voicelet。
+- update::check 返回 Update / Current / Throttled / Failed，主程序把状态发给关于页。
+- 关于页显示“已是最新版本 / 今天已检查过 / 检查失败”；下载页按钮常开，未命中打开 releases 列表，命中打开对应 tag。
+
+验证：
+- cargo test --release update:: 5/5。
+- _tmp/update-ui-check.js ok=true（按钮常开、三种状态文案、两种跳转地址）。
+- _tmp/version-ui-check.js ok=true（便携/安装/回退）。
+- verify/run-all.ps1 RUN_ALL_PASS。
+- 生产日志 [update] current；新实例 PID 32752，二进制 SHA256 3DFF2A0F…94790B。

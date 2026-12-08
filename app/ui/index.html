@@ -859,7 +859,7 @@ html.dark .app{box-shadow:none}
         <h2 class="sec">关于</h2><p class="sub">Voicelet · 本地离线语音输入</p>
         <div class="group">
           <div class="row"><span class="lbl">版本</span><span id="about-version">v0.2.0 · Rust 原生 · 便携版</span></div>
-          <div class="row"><span class="lbl">更新</span><span id="update-state" style="font-size:12px;color:var(--muted)">启动后自动检查</span><button class="mini" id="update-open" disabled>打开下载页</button></div>
+          <div class="row"><span class="lbl">更新</span><span id="update-state" style="font-size:12px;color:var(--muted)">启动后自动检查</span><button class="mini" id="update-open">打开下载页</button></div>
           <div class="row"><span class="lbl">程序目录</span><span id="about-root" class="mono">读取中…</span></div>
           <div class="row"><span class="lbl">模型目录</span><span id="about-models" class="mono">读取中…</span></div>
           <div class="row"><span class="lbl">配置文件</span><span id="about-config" class="mono">读取中…</span></div>
@@ -1376,6 +1376,10 @@ var logLastFocus=null;
 function openLogModal(){ logLastFocus=document.activeElement; renderLog(); $('#logmodal').classList.add('open'); $('#app').setAttribute('inert',''); $('#tstack').setAttribute('inert',''); $('#logclose').focus(); }
 function closeLogModal(){ if(!$('#logmodal').classList.contains('open'))return; $('#logmodal').classList.remove('open'); $('#app').removeAttribute('inert'); $('#tstack').removeAttribute('inert'); var f=logLastFocus; if(!f||!document.contains(f))f=$('#logbtn'); try{f.focus();}catch(_){} }
 $('#logbtn').addEventListener('click',openLogModal);
+$('#update-open').addEventListener('click',function(){
+  var url=window.__updateUrl||('https://github.com/'+(window.__updateRepo||'ZPaqsdh/Voicelet')+'/releases');
+  send({cmd:'openUrl',url:url});
+});
 $('#logclose').addEventListener('click',closeLogModal);
 $('#logexport').addEventListener('click',function(){ var blob=new Blob([S.logs.join('\n')],{type:'text/plain'}); var a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='voicelet.log'; a.click(); });
 $('#resetbtn').addEventListener('click',function(){ if(confirm('重置全部数据？将清空设置/词库/历史/候选。')){ send({cmd:'reset'}); } });
@@ -1841,19 +1845,25 @@ window.__previewEngineError=function(msg){
   var st=$('#pv-model-state');
   if(st) st.textContent=msg||'预览引擎启动失败';
 };
-window.__appVersion=function(v,release,channel,installed){
+window.__appVersion=function(v,release,channel,installed,repo){
+  if(repo) window.__updateRepo=repo;
   var el=document.getElementById('about-version');
   if(!el)return;
   var shown=String(release||v||'').replace(/^v/,'');
   var mode=installed?'安装版':'便携版';
   el.textContent='v'+shown+' · Rust 原生 · '+mode;
 };
+window.__updateStatus=function(s){
+  var st=document.getElementById('update-state');
+  if(!st)return;
+  var text={current:'已是最新版本',throttled:'今天已检查过，明天自动再查',failed:'检查失败，可手动打开下载页'}[s];
+  if(text) st.textContent=text;
+};
 window.__updateAvailable=function(u){
   u=u||{};
+  window.__updateUrl=u.url||null;
   var st=document.getElementById('update-state');
-  var b=document.getElementById('update-open');
   if(st) st.textContent='发现新版本 '+String(u.version||'');
-  if(b){ b.disabled=false; b.onclick=function(){ if(u.url) send({cmd:'openUrl',url:u.url}); }; }
   if(window.__realToast) window.__realToast('发现新版本 '+String(u.version||''),'ok');
 };
 window.__realConfig=function(c){
