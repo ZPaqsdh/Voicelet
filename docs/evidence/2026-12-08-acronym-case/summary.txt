@@ -1,0 +1,5 @@
+beta next 英文缩写大小写
+日期：2026-12-08
+命令：cargo test --release correct::
+新增断言：ppt→PPT、api html pdf→API HTML PDF、ppt's→PPT's、it ok→It Ok、hello→Hello、GitHub/iPhone 不变。
+结果：15/15 通过；cargo test --workspace 97+3+6 通过；run-all G0 PASS。
