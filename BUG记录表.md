@@ -1496,7 +1496,7 @@
 
 **根因**：Chromium 把裸 Alt 当菜单键，松键后焦点移到 `BrowserAppMenuButton`；预览粘贴时 Ctrl+V 发给了浏览器 UI。另有 `paste_to_control` 对 Chrome 顶层窗口发 `WM_PASTE`，Chrome 返回成功但没插入，导致不再回退 Ctrl+V。
 
-**处置**：`output.rs` 只对标准 Edit/RichEdit/Scintilla 发 WM_PASTE，其余走 Ctrl+V；Alt-only 热键在粘贴前补发 Alt 抬起 + Esc（40ms），关闭 Chromium 菜单并把焦点还给网页。`main.rs` 预览粘贴识别 Alt-only 热键并传 `dismiss_menu`。
+**处置**：`output.rs` 只对标准 Edit/RichEdit/Scintilla 发 WM_PASTE，其余走 Ctrl+V；Alt-only 热键在 StopRec 松键时和粘贴前都补发 Alt 抬起 + Esc（40ms），关闭 Chromium 菜单并把焦点还给网页。`main.rs` 预览粘贴和停止录音都识别 Alt-only 热键。
 
 **验证**：记事本与 Edge 文本框两路真机通过；Edge 粘贴后焦点回到 `ControlType.Edit`，取值为 `PREFIX_ABCDE + 识别文本`；日志 `paste target/fg=Edge ok=true`。证据 `docs/evidence/2026-12-08-preview-caret/`。
 

@@ -1123,6 +1123,16 @@ impl ApplicationHandler<Cmd> for App {
                 } // 去重
                   // 从停下这一刻就进入 busy，堵住“停下→开线程”之间再起一段的竞态。
                 self.shared.rec_busy.store(true, Ordering::SeqCst);
+                let alt_only = {
+                    let c = self.shared.cfg.lock().unwrap();
+                    let hk = &c.settings.hotkey;
+                    (hk.code == "AltLeft" || hk.code == "AltRight")
+                        && hk.mods.iter().all(|m| m == "Alt" || m.starts_with("Alt"))
+                };
+                if alt_only {
+                    // 裸 Alt 松键会把 Chrome/Edge 焦点移到“设置及更多”；松键即还焦点。
+                    output::dismiss_alt_menu();
+                }
                 // 先切圆圈/停波形，再复制音频 buffer；否则松键后还会看到波形残留
                 self.eval("__realState('busy')");
                 self.show_bar("busy", "识别中…");

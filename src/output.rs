@@ -284,7 +284,7 @@ fn is_edit_like(hwnd: isize) -> bool {
     class == "edit" || class.starts_with("richedit") || class.contains("scintilla")
 }
 
-fn dismiss_alt_menu() {
+pub fn dismiss_alt_menu() {
     for vk in [0x12u16, 0xA4, 0xA5] {
         let _ = send_vk_checked(vk, true);
     }
