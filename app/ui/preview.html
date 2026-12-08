@@ -107,10 +107,9 @@
     .card{animation:none!important;transition:opacity .12s linear}
     .card::after{display:none}
   }
-  html.reduce-motion .rec-shape,html.reduce-motion .rec-ring,html.reduce-motion .scaret{animation:none!important}
-  html.reduce-motion .sw{opacity:1;transform:none;filter:none;transition:none!important}
-  html.reduce-motion .card{animation:none!important;transition:none!important}
-  html.reduce-motion .card::after{display:none}
+  html.reduce-motion .rec-shape,html.reduce-motion .scaret{animation:none!important}
+  html.reduce-motion .rec-shape{opacity:.35;transform:none}
+  html.reduce-motion .scaret{opacity:1}
 </style></head>
 <body>
 <div class="card" id="card" data-state="hidden">
@@ -262,7 +261,7 @@
     setMeta(anim==='delayed'?'延迟发送…':'发送中…');
     setVoice('0');
     var dur= anim==='float'?420: anim==='delayed'?420:320;
-    if(reduce.matches||S.reduceMotion) dur=60;
+    if(reduce.matches) dur=60;
     setTimeout(function(){
       clearSendClass();
       txt.textContent='';

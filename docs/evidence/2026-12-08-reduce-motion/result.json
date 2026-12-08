@@ -4,7 +4,7 @@
     "cls": true,
     "checked": true,
     "rm": true,
-    "navTransition": "0s",
+    "navTransition": "0.2s, 0.2s, 0.18s",
     "rollText": "42"
   },
   "indexNavTransitionBefore": "0.2s, 0.2s, 0.18s",
@@ -15,6 +15,7 @@
   "previewOn": {
     "anims": 0,
     "name": "none",
-    "cls": true
+    "cls": true,
+    "swTrans": "0.28s, 0.28s, 0.35s, 0.2s, 0.2s"
   }
 }

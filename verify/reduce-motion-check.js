@@ -104,18 +104,26 @@ function connect(url) {
     await sleep(120);
     const previewOn = JSON.parse(await ev(`(() => {
       const s = document.querySelector('.rec-shape');
+      const sp = document.createElement('span');
+      sp.className = 'sw set';
+      sp.textContent = 'x';
+      document.querySelector('#txt').appendChild(sp);
+      const swTrans = getComputedStyle(sp).transitionDuration;
+      sp.remove();
       return JSON.stringify({
         anims: s.getAnimations().length,
         name: getComputedStyle(s).animationName,
-        cls: document.documentElement.classList.contains('reduce-motion')
+        cls: document.documentElement.classList.contains('reduce-motion'),
+        swTrans
       });
     })()`));
 
     const result = {
       ok: index.cls && index.checked && index.rm === true && index.rollText === '42' &&
-        index.navTransition.split(',').every((v) => parseFloat(v) === 0) &&
+        index.navTransition === navBefore &&
         previewOff.anims > 0 && /recbreathe/.test(previewOff.name) &&
-        previewOn.anims === 0 && previewOn.name === 'none' && previewOn.cls,
+        previewOn.anims === 0 && previewOn.name === 'none' && previewOn.cls &&
+        previewOn.swTrans.split(',').some((v) => parseFloat(v) > 0),
       index,
       indexNavTransitionBefore: navBefore,
       previewOff,
