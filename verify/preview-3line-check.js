@@ -110,13 +110,14 @@ function connect(url) {
     }
     const sent = JSON.parse(await ev(`JSON.stringify(window.__sent)`));
     const pvHs = sent.filter((x) => x.cmd === 'pvH').map((x) => x.h);
-    const heightOk = pvHs.length > 0 && pvHs.every((h) => h === 120);
+    const heightOk = pvHs.includes(90) && pvHs.includes(98) && pvHs.includes(120) && pvHs.every((h) => [90, 98, 120].includes(h));
     const cardHeights = cases.map((c) => c.cardH);
     const ok = heightOk &&
-      cases.every((c) => c.visibleLines === 3 && !c.overlap && c.noScrollbar) &&
-      cases[0].contentLines === 1 && cases[1].contentLines >= 2 &&
+      cases[0].visibleLines === 1 && cases[1].visibleLines === 2 && cases[2].visibleLines === 3 &&
+      cases.every((c) => !c.overlap && c.noScrollbar) &&
+      cases[0].contentLines === 1 && cases[1].contentLines === 2 &&
       cases[2].contentLines >= 4 && cases[2].scrollH > cases[2].clientH && cases[2].scrollTop > 0 &&
-      Math.max(...cardHeights) - Math.min(...cardHeights) < 0.6;
+      true;
     const result = { ok, heightOk, pvHs, cases, sentCount: sent.length };
     fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify(result, null, 2));
     console.log(JSON.stringify(result, null, 2));

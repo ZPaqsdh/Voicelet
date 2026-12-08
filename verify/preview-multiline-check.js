@@ -116,12 +116,11 @@ function connect(url) {
     const shotMany = await cdp.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(OUT, 'many-lines.png'), Buffer.from(shotMany.data, 'base64'));
 
-    const ok = oneLine.visibleLines === 3 && oneLine.contentLines === 1 && !oneLine.overlap && oneLine.noScrollbar &&
-      twoLines.visibleLines === 3 && twoLines.contentLines >= 2 && !twoLines.overlap && twoLines.noScrollbar &&
+    const ok = oneLine.visibleLines === 1 && oneLine.contentLines === 1 && !oneLine.overlap && oneLine.noScrollbar &&
+      twoLines.visibleLines === 2 && twoLines.contentLines === 2 && !twoLines.overlap && twoLines.noScrollbar &&
       manyLines.visibleLines === 3 && manyLines.contentLines >= 4 && !manyLines.overlap && manyLines.noScrollbar &&
       manyLines.scrollH > manyLines.clientH && manyLines.scrollTop > 0 &&
-      Math.abs(oneLine.cardH - twoLines.cardH) < 0.6 &&
-      Math.abs(twoLines.cardH - manyLines.cardH) < 0.6;
+      oneLine.cardH < twoLines.cardH && twoLines.cardH < manyLines.cardH;
     const result = { ok, oneLine, twoLines, manyLines, two, viewport: 'real Wry preview' };
     fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify(result, null, 2));
     console.log(JSON.stringify(result, null, 2));
