@@ -464,7 +464,14 @@ impl App {
                 self.hide_bar();
                 match st {
                     "rec" => self.show_preview_arm(msg),
-                    "busy" => self.show_preview_finalizing(msg),
+                    "busy" => {
+                        let m = if self.last_preview.trim().is_empty() {
+                            "正在识别…"
+                        } else {
+                            "快速结果 · 正在校对…"
+                        };
+                        self.show_preview_finalizing(m);
+                    }
                     "err" => self.show_preview_error(msg),
                     _ => {}
                 }

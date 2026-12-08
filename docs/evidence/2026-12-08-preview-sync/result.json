@@ -1,0 +1,25 @@
+{
+  "ok": true,
+  "metaDuring": "快速结果 · 正在校对…",
+  "swapA": {
+    "oldCount": 1,
+    "oldText": "前文很好，今天天气不错",
+    "finalText": "千问很好，今天天气不错。",
+    "finalNew": true,
+    "meta": "已定稿 · 正在发送…"
+  },
+  "swapACleared": {
+    "oldCount": 0,
+    "finalNew": false
+  },
+  "swapB": {
+    "oldCount": 1,
+    "finalText": "新文字",
+    "cls": true
+  },
+  "swapBCleared": 0,
+  "swapC": {
+    "oldCount": 0,
+    "finalText": "只有定稿"
+  }
+}
