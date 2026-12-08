@@ -15,7 +15,7 @@
   html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;
     pointer-events:none;user-select:none;font-family:"Microsoft YaHei UI","Segoe UI",system-ui,sans-serif}
   .card{position:absolute;inset:8px;display:grid;grid-template-columns:18px 1fr;
-    grid-template-rows:minmax(var(--preview-line),auto) auto;column-gap:10px;row-gap:0;align-content:center;
+    grid-template-rows:calc(var(--preview-line) * 3) auto;column-gap:10px;row-gap:0;align-content:center;
     padding:10px 13px 9px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:14px;
     box-shadow:var(--shadow);overflow:hidden;transform-origin:50% 100%;
     transition:opacity .18s ease,transform .22s cubic-bezier(.34,1.2,.64,1),filter .22s ease}
@@ -49,10 +49,11 @@
   .card[data-state="error"] .x{display:block;color:var(--rec)}
   .card[data-state="sending"] .check{display:block;color:var(--ok)}
   .main{display:contents}
-  .txt{grid-column:2;grid-row:1;min-width:0;align-self:start;font-size:13.5px;line-height:1.65;
-    white-space:pre-wrap;overflow-wrap:anywhere;max-height:calc(var(--preview-line)*6);
+  .txt-window{grid-column:2;grid-row:1;min-width:0;height:calc(var(--preview-line)*3);
     overflow:hidden;scrollbar-width:none}
-  .txt::-webkit-scrollbar{display:none}
+  .txt-window::-webkit-scrollbar{display:none}
+  .txt{font-size:13.5px;line-height:1.65;
+    white-space:pre-wrap;overflow-wrap:anywhere}
   .sw{display:inline-block;opacity:0;transform:translateY(4px);
     transition:opacity .28s cubic-bezier(.34,1.2,.64,1),transform .28s cubic-bezier(.34,1.2,.64,1),
       filter .35s cubic-bezier(.34,1.2,.64,1),color .2s ease,background-color .2s ease}
@@ -71,10 +72,6 @@
   .meta{grid-column:2;grid-row:2;min-width:0;align-self:start;
     font-size:10.5px;line-height:1.35;color:var(--muted);margin-top:4px;
     display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex-shrink:0}
-  .card.no-text{grid-template-rows:auto}
-  .card.no-text .rail{grid-row:1;margin-top:0}
-  .card.no-text .meta{grid-row:1;margin-top:0;display:flex;align-items:center;
-    white-space:normal;line-height:var(--preview-line);overflow:visible;text-overflow:clip}
   .card[data-state="error"] .meta{color:var(--rec)}
   .meta b{font-weight:500;color:var(--fg)}
   .card[data-state="error"]{border-color:color-mix(in srgb,var(--rec) 42%,var(--line));background:color-mix(in srgb,var(--bg) 90%,var(--rec) 10%)}
@@ -120,14 +117,14 @@
     <svg class="x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
   </div>
   <div class="main">
-    <div class="txt" id="txt" aria-live="polite"></div>
+    <div class="txt-window" id="txtWindow"><div class="txt" id="txt" aria-live="polite"></div></div>
     <div class="meta" id="meta">正在听…</div>
   </div>
 </div>
 <script>
 'use strict';
 (function(){
-  var card=document.getElementById('card'), txt=document.getElementById('txt'), meta=document.getElementById('meta');
+  var card=document.getElementById('card'), txt=document.getElementById('txt'), meta=document.getElementById('meta'), txtWindow=document.getElementById('txtWindow');
   var ipc=function(o){ try{ window.ipc.postMessage(JSON.stringify(o)); }catch(e){} };
   var S={state:'hidden',text:'',final:'',spans:[],caret:null,anim:'float',theme:'light',sent:false};
   var reduce=matchMedia('(prefers-reduced-motion: reduce)');
@@ -152,8 +149,8 @@
     heightTimer=setTimeout(function(){
       updateNoText();
       heightTimer=null;
-      var cs=getComputedStyle(txt), maxH=parseFloat(cs.maxHeight)||Infinity;
-      var txtH=Math.min(txt.scrollHeight,maxH);
+      var lineH=parseFloat(getComputedStyle(txt).lineHeight)||22.275;
+      var txtH=lineH*3;
       var metaH=meta.offsetHeight||0;
       var content=10+9+txtH+(metaH?4+metaH:0);
       var h=Math.ceil(Math.max(74,content)+16);
@@ -190,7 +187,7 @@
     if(frag.childNodes.length) txt.insertBefore(frag, S.caret||null);
     S.spans=spans; S.text=text;
     ensureCaret(); S.caret.style.display='';
-    txt.scrollTop=txt.scrollHeight;
+    txtWindow.scrollTop=txtWindow.scrollHeight;
     reportHeight();
   }
   function inRange(arr, a, b){
@@ -211,7 +208,7 @@
     });
     S.spans=Array.prototype.slice.call(txt.children);
     S.text=text; S.caret=null;
-    txt.scrollTop=txt.scrollHeight;
+    txtWindow.scrollTop=txtWindow.scrollHeight;
     reportHeight();
   }
   function clearSendClass(){

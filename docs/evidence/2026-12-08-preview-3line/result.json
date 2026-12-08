@@ -1,0 +1,44 @@
+{
+  "ok": true,
+  "oneLine": {
+    "state": "listening",
+    "visibleLines": 3,
+    "contentLines": 1,
+    "txtBottom": 85.81,
+    "metaTop": 89.81,
+    "cardH": 104,
+    "scrollH": 67,
+    "clientH": 67,
+    "scrollTop": 0,
+    "noScrollbar": true,
+    "overlap": false
+  },
+  "twoLines": {
+    "state": "listening",
+    "visibleLines": 3,
+    "contentLines": 2,
+    "txtBottom": 85.81,
+    "metaTop": 89.81,
+    "cardH": 104,
+    "scrollH": 67,
+    "clientH": 67,
+    "scrollTop": 0,
+    "noScrollbar": true,
+    "overlap": false
+  },
+  "manyLines": {
+    "state": "listening",
+    "visibleLines": 3,
+    "contentLines": 7,
+    "txtBottom": 85.81,
+    "metaTop": 89.81,
+    "cardH": 104,
+    "scrollH": 156,
+    "clientH": 67,
+    "scrollTop": 89,
+    "noScrollbar": true,
+    "overlap": false
+  },
+  "two": "12345671234567123456712345671234567123456712345678912345789112345678911234567891123456789",
+  "viewport": "real Wry preview"
+}

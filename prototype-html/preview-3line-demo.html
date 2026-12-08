@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Voicelet · 预览三行演示</title>
+<style>
+  :root{
+    --bg:#f4f4f5;--card:#fff;--fg:#18181b;--muted:#71717a;--faint:#a1a1aa;--line:#e4e4e7;
+    --rec:#dc2626;--ok:#16a34a;--ring:rgb(24 24 27 / .08);
+    --line-h:22.275px;--lines:3;
+  }
+  html[data-theme="dark"]{
+    --bg:#111113;--card:#18181b;--fg:#f4f4f5;--muted:#a1a1aa;--faint:#71717a;--line:#3f3f46;
+    --rec:#f87171;--ok:#4ade80;--ring:rgb(255 255 255 / .10);
+  }
+  *{box-sizing:border-box}
+  html,body{min-height:100%}
+  body{margin:0;background:var(--bg);color:var(--fg);
+    font-family:"Microsoft YaHei UI","Segoe UI",system-ui,sans-serif;
+    display:flex;flex-direction:column;align-items:center;gap:18px;padding:38px 18px 60px}
+  .title{text-align:center;max-width:640px}
+  .title h1{margin:0 0 8px;font-size:20px;letter-spacing:.2px}
+  .title p{margin:0;color:var(--muted);font-size:13px;line-height:1.7}
+  .toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center}
+  button,select{font:inherit;font-size:12px;border:1px solid var(--line);border-radius:8px;
+    padding:7px 12px;background:var(--card);color:var(--fg);cursor:pointer}
+  button.primary{background:var(--fg);color:var(--bg);border-color:var(--fg);font-weight:600}
+  button:hover{filter:brightness(.97)}
+  .stage{width:min(560px,100%);padding:22px;border:1px dashed var(--line);border-radius:16px;
+    background:color-mix(in srgb,var(--card) 55%,transparent)}
+  .caption{text-align:center;color:var(--faint);font-size:11px;margin:0 0 12px}
+  .card{width:100%;display:grid;grid-template-columns:18px 1fr;column-gap:10px;
+    padding:10px 13px 9px;background:var(--card);color:var(--fg);
+    border:1px solid var(--line);border-radius:14px;
+    box-shadow:0 14px 38px -16px rgb(0 0 0 / .24),0 2px 10px rgb(0 0 0 / .06)}
+  .rail{grid-column:1;grid-row:1;width:18px;height:var(--line-h);align-self:start;
+    margin-top:1px;display:grid;place-items:center;position:relative}
+  .rec-shape{width:11px;height:11px;border-radius:3px;background:var(--rec);
+    box-shadow:0 0 0 4px color-mix(in srgb,var(--rec) 13%,transparent);
+    animation:recpulse 1.15s ease-in-out infinite}
+  @keyframes recpulse{0%,100%{transform:scale(1)}50%{transform:scale(.82)}}
+  .rec-ring{display:none;width:16px;height:16px;border-radius:50%;
+    border:1.5px solid var(--line);border-top-color:var(--fg);animation:spin .8s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .main{grid-column:2;min-width:0}
+  .text-window{height:calc(var(--line-h) * var(--lines));overflow:hidden;
+    scrollbar-width:none;position:relative}
+  .text-window::-webkit-scrollbar{display:none}
+  .text-flow{font-size:13.5px;line-height:var(--line-h);white-space:pre-wrap;
+    overflow-wrap:anywhere;will-change:transform}
+  .text-flow .cursor{display:inline-block;width:2px;height:1.05em;border-radius:1px;
+    background:var(--fg);vertical-align:-.16em;margin-left:2px;animation:blink 1.05s step-end infinite}
+  @keyframes blink{0%,49%{opacity:1}50%,100%{opacity:0}}
+  .meta{font-size:10.5px;line-height:1.35;color:var(--muted);margin-top:4px;
+    display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .meta b{font-weight:500;color:var(--fg)}
+  .metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:16px}
+  .metric{border:1px solid var(--line);border-radius:10px;padding:9px 10px;background:var(--card)}
+  .metric span{display:block;color:var(--faint);font-size:10px;margin-bottom:4px}
+  .metric strong{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+  .note{max-width:560px;color:var(--muted);font-size:12px;line-height:1.8;text-align:left;
+    border-left:2px solid var(--line);padding-left:12px}
+  .note b{color:var(--fg)}
+  .finished .rec-shape{display:none}
+  .finished .rec-ring{display:none}
+  .finished .check{display:block}
+  .check{display:none;width:16px;height:16px;stroke:var(--ok);fill:none;
+    stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+  .dark-toggle{margin-left:auto}
+  @media (max-width:520px){
+    .stage{padding:12px}.metrics{grid-template-columns:1fr 1fr}
+    .title h1{font-size:18px}
+  }
+</style>
+</head>
+<body>
+  <div class="title">
+    <h1>流式预览：正文固定 3 行</h1>
+    <p>只看输入的文字。下面的“正在识别…”只是状态提示，不算一行。<br>文字变多时旧字从上面走掉，卡片高度不变，没有滚动条。</p>
+  </div>
+
+  <div class="toolbar">
+    <button id="start" class="primary">开始演示</button>
+    <button id="reset">重置</button>
+    <label>正文行数
+      <select id="lines">
+        <option value="3" selected>3 行</option>
+        <option value="4">4 行</option>
+      </select>
+    </label>
+    <label>速度
+      <select id="speed">
+        <option value="90">慢</option>
+        <option value="55" selected>正常</option>
+        <option value="25">快</option>
+      </select>
+    </label>
+    <button id="theme" class="dark-toggle">深色</button>
+  </div>
+
+  <div class="stage">
+    <p class="caption">预览窗（演示）</p>
+    <div class="card" id="card">
+      <div class="rail" aria-hidden="true">
+        <span class="rec-shape"></span>
+        <span class="rec-ring"></span>
+        <svg class="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>
+      </div>
+      <div class="main">
+        <div class="text-window" id="textWindow">
+          <div class="text-flow" id="textFlow"></div>
+        </div>
+        <div class="meta" id="meta"><b>正在识别…</b></div>
+      </div>
+    </div>
+
+    <div class="metrics">
+      <div class="metric"><span>正文可视高度</span><strong id="mClient">—</strong></div>
+      <div class="metric"><span>正文内容高度</span><strong id="mScroll">—</strong></div>
+      <div class="metric"><span>卡片高度</span><strong id="mCard">—</strong></div>
+    </div>
+  </div>
+
+  <div class="note">
+    <b>看这三个数：</b>“正文可视高度”和“卡片高度”从头到尾不变；“正文内容高度”会变大，说明字确实在增加，只是被固定窗口裁掉并从底部自动跟随。切换到 4 行只是把窗口变高，仍然不会跟着内容无限长。
+  </div>
+
+<script>
+'use strict';
+(function(){
+  var textFlow=document.getElementById('textFlow');
+  var textWindow=document.getElementById('textWindow');
+  var card=document.getElementById('card');
+  var meta=document.getElementById('meta');
+  var startBtn=document.getElementById('start');
+  var resetBtn=document.getElementById('reset');
+  var linesSel=document.getElementById('lines');
+  var speedSel=document.getElementById('speed');
+  var themeBtn=document.getElementById('theme');
+  var mClient=document.getElementById('mClient');
+  var mScroll=document.getElementById('mScroll');
+  var mCard=document.getElementById('mCard');
+
+  var SAMPLE='这是一段流式语音输入的演示文字。你说话的时候，新的字会不断从下面出现，旧的字会自然往上走。窗口只保留三行，卡片本身不会因为字越来越多而变高。下面的“正在识别”只是一个状态提示，不占正文行数。说完之后，文字停在这里，你可以重置再跑一遍。';
+  var timer=null;
+  var index=0;
+  var running=false;
+
+  function lineHeight(){
+    return parseFloat(getComputedStyle(textFlow).lineHeight) || 22.275;
+  }
+  function setLines(n){
+    document.documentElement.style.setProperty('--lines', String(n));
+    // 让 CSS 先应用，再重新贴到底部
+    requestAnimationFrame(followBottom);
+  }
+  function followBottom(){
+    textWindow.scrollTop=textWindow.scrollHeight;
+    updateMetrics();
+  }
+  function updateMetrics(){
+    var lh=lineHeight();
+    var lines=parseInt(linesSel.value,10)||3;
+    mClient.textContent=(textWindow.clientHeight)+'px ('+lines+' 行)';
+    mScroll.textContent=(textFlow.scrollHeight)+'px';
+    mCard.textContent=(card.getBoundingClientRect().height)+'px';
+  }
+  function render(){
+    textFlow.textContent=SAMPLE.slice(0,index);
+    if(running){
+      var cursor=document.createElement('span');
+      cursor.className='cursor';
+      textFlow.append(cursor);
+    }
+    followBottom();
+  }
+  function start(){
+    if(running) { pause(); return; }
+    if(index>=SAMPLE.length) index=0;
+    running=true;
+    card.classList.remove('finished');
+    meta.innerHTML='<b>正在识别…</b>';
+    startBtn.textContent='暂停';
+    tick();
+  }
+  function pause(){
+    running=false;
+    if(timer){ clearTimeout(timer); timer=null; }
+    startBtn.textContent='继续';
+    render();
+  }
+  function tick(){
+    if(!running) return;
+    var step=1+Math.floor(Math.random()*2);
+    index=Math.min(SAMPLE.length,index+step);
+    render();
+    if(index>=SAMPLE.length){
+      running=false;
+      startBtn.textContent='重新播放';
+      card.classList.add('finished');
+      meta.innerHTML='<b>已完成</b> · 文字停在最后';
+      updateMetrics();
+      return;
+    }
+    timer=setTimeout(tick, parseInt(speedSel.value,10)||55);
+  }
+  function reset(){
+    running=false;
+    if(timer){ clearTimeout(timer); timer=null; }
+    index=0;
+    card.classList.remove('finished');
+    startBtn.textContent='开始演示';
+    meta.innerHTML='<b>正在识别…</b>';
+    render();
+  }
+
+  startBtn.addEventListener('click',start);
+  resetBtn.addEventListener('click',reset);
+  linesSel.addEventListener('change',function(){ setLines(parseInt(this.value,10)||3); });
+  speedSel.addEventListener('change',function(){ if(running){ clearTimeout(timer); tick(); } });
+  themeBtn.addEventListener('click',function(){
+    var dark=document.documentElement.dataset.theme!=='dark';
+    document.documentElement.dataset.theme=dark?'dark':'light';
+    this.textContent=dark?'浅色':'深色';
+    updateMetrics();
+  });
+
+  setLines(3);
+  render();
+  updateMetrics();
+  window.addEventListener('resize',function(){ updateMetrics(); });
+})();
+</script>
+</body>
+</html>

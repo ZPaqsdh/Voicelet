@@ -74,20 +74,24 @@ function connect(url) {
     }
     const measure = async () => JSON.parse(await ev(`(() => {
       const txt = document.querySelector('#txt');
+      const win = document.querySelector('#txtWindow');
       const meta = document.querySelector('#meta');
       const card = document.querySelector('.card');
-      const tr = txt.getBoundingClientRect();
+      const tr = win.getBoundingClientRect();
       const mr = meta.getBoundingClientRect();
       const cr = card.getBoundingClientRect();
       const lh = parseFloat(getComputedStyle(txt).lineHeight) || 1;
       return JSON.stringify({
         state: card.dataset.state,
-        lines: Math.round(tr.height / lh),
+        visibleLines: Math.round(tr.height / lh),
+        contentLines: Math.round(txt.getBoundingClientRect().height / lh),
         txtBottom: +tr.bottom.toFixed(2),
         metaTop: +mr.top.toFixed(2),
         cardH: +cr.height.toFixed(2),
-        scrollH: txt.scrollHeight,
-        clientH: txt.clientHeight,
+        scrollH: win.scrollHeight,
+        clientH: win.clientHeight,
+        scrollTop: win.scrollTop,
+        noScrollbar: win.offsetWidth === win.clientWidth,
         overlap: tr.bottom > mr.top + 0.5
       });
     })()`));
@@ -112,10 +116,12 @@ function connect(url) {
     const shotMany = await cdp.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(OUT, 'many-lines.png'), Buffer.from(shotMany.data, 'base64'));
 
-    const ok = oneLine.lines === 1 && !oneLine.overlap &&
-      twoLines.lines >= 2 && !twoLines.overlap &&
-      manyLines.lines >= 2 && manyLines.lines <= 6 && !manyLines.overlap &&
-      manyLines.scrollH > manyLines.clientH;
+    const ok = oneLine.visibleLines === 3 && oneLine.contentLines === 1 && !oneLine.overlap && oneLine.noScrollbar &&
+      twoLines.visibleLines === 3 && twoLines.contentLines >= 2 && !twoLines.overlap && twoLines.noScrollbar &&
+      manyLines.visibleLines === 3 && manyLines.contentLines >= 4 && !manyLines.overlap && manyLines.noScrollbar &&
+      manyLines.scrollH > manyLines.clientH && manyLines.scrollTop > 0 &&
+      Math.abs(oneLine.cardH - twoLines.cardH) < 0.6 &&
+      Math.abs(twoLines.cardH - manyLines.cardH) < 0.6;
     const result = { ok, oneLine, twoLines, manyLines, two, viewport: 'real Wry preview' };
     fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify(result, null, 2));
     console.log(JSON.stringify(result, null, 2));

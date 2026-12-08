@@ -16,8 +16,9 @@ use winit::window::{Window, WindowLevel};
 use wry::WebViewBuilder;
 
 pub const PREVIEW_W: f64 = 520.0;
-pub const PREVIEW_MIN_H: f64 = 90.0;
-pub const PREVIEW_MAX_H: f64 = 240.0;
+/// 正文固定 3 行后的窗口高度；不随内容增长。
+pub const PREVIEW_MIN_H: f64 = 120.0;
+pub const PREVIEW_MAX_H: f64 = 120.0;
 
 #[derive(Clone, Debug, Default)]
 pub struct ArmCfg {
