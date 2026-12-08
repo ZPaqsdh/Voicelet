@@ -1,0 +1,8 @@
+C 启动预览预加载
+日期：2026-12-08
+改动：resumed 后若 desktop_preview 且预览模型存在，提前 spawn LivePreview；StartRec 复用；live_worker Start 不再无条件清空 audio_rx。
+真实 stage 日志：
+[18:14:35] [preview] engine prewarm started
+[18:14:36] [preview] 流式引擎就绪
+验证：preview-multiline-check ok:true（真实 Wry）；cargo test --workspace 97+3+6；run-all G0 PASS。
+说明：首帧不丢的实际热键音频测试仍需真实 CABLE/热键场景，当前以预加载日志与代码路径验证。

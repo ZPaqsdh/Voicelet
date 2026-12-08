@@ -241,6 +241,26 @@ impl App {
         ));
     }
 
+    fn prewarm_preview(&mut self) {
+        let cfg = self.shared.cfg.lock().unwrap().clone();
+        if !cfg.settings.desktop_preview {
+            return;
+        }
+        let model_dir = cfg.model_dir(&self.shared.root);
+        if live_asr::find_preview_model(&model_dir).is_none() || self.live.is_some() {
+            return;
+        }
+        self.live = Some(live_asr::LivePreview::spawn(
+            self.shared.program_root.clone(),
+            model_dir,
+            self.tx.clone(),
+        ));
+        let _ = append_log(
+            &self.shared.root,
+            &format!("[{}] [preview] engine prewarm started", now_cn().0),
+        );
+    }
+
     fn push_model(&self) {
         let (dir, mdir, engine) = {
             let g = self.shared.cfg.lock().unwrap();
@@ -615,6 +635,7 @@ impl ApplicationHandler<Cmd> for App {
         self.push_cfg();
         self.push_model();
         self.push_preview_model();
+        self.prewarm_preview();
         self.push_mem();
         if self.preview_demo {
             self.start_preview_demo();

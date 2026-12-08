@@ -38,6 +38,7 @@
 - [`2026-12-04-installer-ui-prototype/`](2026-12-04-installer-ui-prototype/)：安装器 UI 原型
 - [`2026-12-08-beta2/`](2026-12-08-beta2/)：beta 2 数字单位词、预览待确认按钮、VAD 兜底
 - [`2026-12-08-preview-3line/`](2026-12-08-preview-3line/)：预览正文固定 3 行、状态行独立、无滚动条
+- [`2026-12-08-preview-prewarm/`](2026-12-08-preview-prewarm/)：启动预加载预览引擎，首键前引擎就绪
 
 ## 已归档（不在仓库）
 
