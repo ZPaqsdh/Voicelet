@@ -17,6 +17,7 @@ if (-not $version) { throw "cannot read voicelet version" }
 if (-not $Tag) { $Tag = "v$version" }
 $env:VOICELET_RELEASE_TAG = $Tag
 $env:VOICELET_CHANNEL = $Channel
+$env:VOICELET_REPO = $Repo
 $bin = Join-Path $root ("target\" + $Configuration.ToLower())
 $dist = Join-Path $root $Out
 $stage = Join-Path $dist "stage"

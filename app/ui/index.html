@@ -859,6 +859,7 @@ html.dark .app{box-shadow:none}
         <h2 class="sec">关于</h2><p class="sub">Voicelet · 本地离线语音输入</p>
         <div class="group">
           <div class="row"><span class="lbl">版本</span><span id="about-version">v0.2.0 · Rust 原生 · 便携版</span></div>
+          <div class="row"><span class="lbl">更新</span><span id="update-state" style="font-size:12px;color:var(--muted)">启动后自动检查</span><button class="mini" id="update-open" disabled>打开下载页</button></div>
           <div class="row"><span class="lbl">程序目录</span><span id="about-root" class="mono">读取中…</span></div>
           <div class="row"><span class="lbl">模型目录</span><span id="about-models" class="mono">读取中…</span></div>
           <div class="row"><span class="lbl">配置文件</span><span id="about-config" class="mono">读取中…</span></div>
@@ -1846,6 +1847,14 @@ window.__appVersion=function(v,release,channel,installed){
   var shown=String(release||v||'').replace(/^v/,'');
   var mode=installed?'安装版':'便携版';
   el.textContent='v'+shown+' · Rust 原生 · '+mode;
+};
+window.__updateAvailable=function(u){
+  u=u||{};
+  var st=document.getElementById('update-state');
+  var b=document.getElementById('update-open');
+  if(st) st.textContent='发现新版本 '+String(u.version||'');
+  if(b){ b.disabled=false; b.onclick=function(){ if(u.url) send({cmd:'openUrl',url:u.url}); }; }
+  if(window.__realToast) window.__realToast('发现新版本 '+String(u.version||''),'ok');
 };
 window.__realConfig=function(c){
   if(c.settings)S.settings=Object.assign(S.settings,c.settings);

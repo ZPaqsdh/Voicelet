@@ -1,0 +1,26 @@
+{
+  "state": "发现新版本 0.2.0-beta.5",
+  "disabled": false,
+  "sent": [
+    {
+      "cmd": "getConfig"
+    },
+    {
+      "cmd": "getModel"
+    },
+    {
+      "cmd": "listDevices"
+    },
+    {
+      "cmd": "mem"
+    },
+    {
+      "cmd": "getAutostart"
+    },
+    {
+      "cmd": "openUrl",
+      "url": "https://github.com/ZPaqsdh/Voicelet/releases/tag/v0.2.0-beta.5"
+    }
+  ],
+  "ok": true
+}

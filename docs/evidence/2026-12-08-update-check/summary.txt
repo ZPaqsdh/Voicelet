@@ -1,0 +1,5 @@
+内置更新检查器（下一版）
+日期：2026-12-08
+范围：src/update.rs、启动后台检查、关于页提示、打开下载页。
+行为：一天一次；beta/stable 通道过滤；失败静默；只提示+打开 GitHub Release，不自动安装。
+测试：cargo test --release update:: 4/4；fixture file:// 检查与 24h 节流通过；关于页 __updateAvailable UI 测试 ok:true；cargo test --workspace 101+3+6；run-all G0 PASS。

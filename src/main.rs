@@ -15,6 +15,7 @@ mod preflight;
 mod preview_diff;
 mod stream;
 mod textnorm;
+mod update;
 mod vad;
 
 use std::path::PathBuf;
@@ -54,6 +55,11 @@ enum Cmd {
     ReregisterHotkey,
     Output(String),
     Copy(String),
+    OpenUrl(String),
+    UpdateAvailable {
+        version: String,
+        url: String,
+    },
     StreamStart(String),
     StreamProgress {
         done: usize,
@@ -265,6 +271,31 @@ impl App {
             &self.shared.root,
             &format!("[{}] [preview] engine prewarm started", now_cn().0),
         );
+    }
+
+    fn start_update_check(&self) {
+        let root = self.shared.root.clone();
+        let tx = self.tx.clone();
+        let current = option_env!("VOICELET_RELEASE_TAG")
+            .unwrap_or(env!("CARGO_PKG_VERSION"))
+            .to_string();
+        let channel = option_env!("VOICELET_CHANNEL")
+            .unwrap_or("stable")
+            .to_string();
+        let repo = option_env!("VOICELET_REPO")
+            .unwrap_or("ZPaqsdh/Voicelet")
+            .to_string();
+        let url_override = std::env::var("VOICELET_UPDATE_URL").ok();
+        std::thread::spawn(move || {
+            if let Some(u) =
+                update::check(&root, &current, &channel, &repo, url_override.as_deref())
+            {
+                let _ = tx.send(Cmd::UpdateAvailable {
+                    version: u.version,
+                    url: u.url,
+                });
+            }
+        });
     }
 
     fn push_model(&self) {
@@ -643,6 +674,9 @@ impl ApplicationHandler<Cmd> for App {
         self.push_preview_model();
         self.prewarm_preview();
         self.push_mem();
+        if !self.bar_test && self.overlay_test.is_none() && !self.preview_demo {
+            self.start_update_check();
+        }
         if self.preview_demo {
             self.start_preview_demo();
         }
@@ -1586,6 +1620,23 @@ impl ApplicationHandler<Cmd> for App {
                     }
                 });
             }
+            Cmd::OpenUrl(url) => {
+                if url.starts_with("https://github.com/") {
+                    let _ = std::process::Command::new("cmd")
+                        .args(["/C", "start", "", &url])
+                        .spawn();
+                }
+            }
+            Cmd::UpdateAvailable { version, url } => {
+                let _ = append_log(
+                    &self.shared.root,
+                    &format!("[{}] [update] available {}", now_cn().0, version),
+                );
+                self.eval(&format!(
+                    "window.__updateAvailable&&window.__updateAvailable({})",
+                    serde_json::json!({"version": version, "url": url})
+                ));
+            }
             Cmd::ExportHistory => {
                 let g = self.shared.cfg.lock().unwrap().clone();
                 let root = self.shared.root.clone();
@@ -2204,6 +2255,7 @@ impl App {
                     "hideWindow" => Cmd::HideWindow,
                     "output" => Cmd::Output(g("text")),
                     "copy" => Cmd::Copy(g("text")),
+                    "openUrl" => Cmd::OpenUrl(g("url")),
                     "exportHistory" => Cmd::ExportHistory,
                     "download" => Cmd::Download(
                         g("engine"),
