@@ -1,0 +1,12 @@
+问题：历史修正旧提取按字符差异切，英文专名/缩写可能只学到单个字母；大小写不同的同一条修正会重复成多条候选。
+
+实现：
+- diffCandidate：ASCII 差异扩到整词（含数字/下划线/撇号），最长 32 字符；拒绝纯标点、纯数字、纯空白差异；中文候选保持原来的上下文规则。
+- 候选按小写合并，同一学习项累计次数，最新修正覆盖显示形态。
+- Hotword 新增 ci 字段（旧配置默认 false）；只有 wrong/right 纯大小写差异时，采纳候选会置 ci=true。
+- correct::replace_ci：ASCII、整词边界、大小写不敏感替换；不会把 said 里的 ai 改掉。
+
+验证：
+- cargo test --workspace --release：107 + 3 + 6 全过。
+- verify/learn-candidate-check.js ok=true：qwen/qwem/voicelet/openai 整词提取，标点/第1版→第2版拒绝，前文→千问，20 字符专名通过，33 字符拒绝，候选合并 count=2，ci 采纳 true、拼写差异 false、配置负载带 ci。
+- verify/run-all.ps1：RUN_ALL_PASS。

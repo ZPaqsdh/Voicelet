@@ -3354,6 +3354,7 @@ fn main() -> anyhow::Result<()> {
             wrong: "放时间".into(),
             py: String::new(),
             src: "自测".into(),
+            ci: false,
         }];
         let (text, changes) = correct::apply(&raw, &hw, true);
         let logp = root.join("data").join("hotword-selftest.log");

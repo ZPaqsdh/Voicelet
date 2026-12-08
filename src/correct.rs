@@ -36,7 +36,22 @@ pub fn apply(text: &str, hotwords: &[Hotword], fuzzy: bool) -> (String, Vec<Chan
     let mut t = text.to_string();
     let mut changes = vec![];
     for h in hotwords {
-        if !h.wrong.is_empty() && t.contains(&h.wrong) {
+        if h.wrong.is_empty() {
+            continue;
+        }
+        if h.ci && h.wrong.is_ascii() {
+            let (next, hits) = replace_ci(&t, &h.wrong, &h.word);
+            if !hits.is_empty() {
+                t = next;
+                for from in hits {
+                    changes.push(Change {
+                        from,
+                        to: h.word.clone(),
+                        layer: "词库".into(),
+                    });
+                }
+            }
+        } else if t.contains(&h.wrong) {
             t = t.replace(&h.wrong, &h.word);
             changes.push(Change {
                 from: h.wrong.clone(),
@@ -245,6 +260,44 @@ fn is_han(c: char) -> bool {
     matches!(c, '\u{4e00}'..='\u{9fff}')
 }
 
+/// 大小写不敏感替换只用于纯 ASCII 热词，并要求整词边界，避免命中 said 里的 ai。
+fn replace_ci(text: &str, wrong: &str, word: &str) -> (String, Vec<String>) {
+    let lower = text.to_ascii_lowercase();
+    let needle = wrong.to_ascii_lowercase();
+    if needle.is_empty() {
+        return (text.to_string(), vec![]);
+    }
+    let is_word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let mut out = String::with_capacity(text.len() + 8);
+    let mut last = 0usize;
+    let mut hits = vec![];
+    for (idx, _) in lower.match_indices(&needle) {
+        let end = idx + wrong.len();
+        if end > text.len() {
+            break;
+        }
+        if idx > 0 && is_word(text.as_bytes()[idx - 1]) {
+            continue;
+        }
+        if end < text.len() && is_word(text.as_bytes()[end]) {
+            continue;
+        }
+        let matched = &text[idx..end];
+        if matched == word {
+            continue;
+        }
+        out.push_str(&text[last..idx]);
+        out.push_str(word);
+        hits.push(matched.to_string());
+        last = end;
+    }
+    if hits.is_empty() {
+        return (text.to_string(), vec![]);
+    }
+    out.push_str(&text[last..]);
+    (out, hits)
+}
+
 fn pinyin_options(c: char) -> Vec<String> {
     c.to_pinyin_multi()
         .map(|m| {
@@ -370,6 +423,7 @@ mod tests {
             wrong: wrong.into(),
             py: String::new(),
             src: "test".into(),
+            ci: false,
         }
     }
 
@@ -378,6 +432,44 @@ mod tests {
         let (t, ch) = apply("前文很好", &[hw("千问", "前文")], false);
         assert_eq!(t, "千问很好");
         assert_eq!(ch.len(), 1);
+    }
+
+    fn hw_ci(word: &str, wrong: &str) -> Hotword {
+        let mut h = hw(word, wrong);
+        h.ci = true;
+        h
+    }
+
+    #[test]
+    fn ci_hotword_replaces_case_variants() {
+        let (t, ch) = apply("qwen QWEN Qwen", &[hw_ci("Qwen", "qwen")], false);
+        assert_eq!(t, "Qwen Qwen Qwen");
+        assert_eq!(ch.len(), 2);
+    }
+
+    #[test]
+    fn ci_hotword_respects_word_boundaries() {
+        let (t, ch) = apply(
+            "said qwenx qwen and qwen's",
+            &[hw_ci("Qwen", "qwen")],
+            false,
+        );
+        assert_eq!(t, "said qwenx Qwen and Qwen's");
+        assert_eq!(ch.len(), 2);
+    }
+
+    #[test]
+    fn ci_off_keeps_case_variant() {
+        let (t, ch) = apply("QWEN qwen", &[hw("Qwen", "qwen")], false);
+        assert_eq!(t, "QWEN Qwen");
+        assert_eq!(ch.len(), 1);
+    }
+
+    #[test]
+    fn ci_does_not_rewrite_exact_form() {
+        let (t, ch) = apply("Qwen", &[hw_ci("Qwen", "qwen")], false);
+        assert_eq!(t, "Qwen");
+        assert!(ch.is_empty());
     }
 
     #[test]

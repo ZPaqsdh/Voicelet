@@ -1,0 +1,59 @@
+{
+  "ok": true,
+  "cases": {
+    "qwen": {
+      "wrong": "qwen",
+      "right": "Qwen",
+      "count": 1
+    },
+    "qwem": {
+      "wrong": "qwem",
+      "right": "Qwen",
+      "count": 1
+    },
+    "voicelet": {
+      "wrong": "voicelet",
+      "right": "Voicelet",
+      "count": 1
+    },
+    "openai": {
+      "wrong": "openai",
+      "right": "OpenAI",
+      "count": 1
+    },
+    "punct": null,
+    "digits": null,
+    "han": {
+      "wrong": "前文",
+      "right": "千问",
+      "count": 1
+    },
+    "long20": {
+      "wrong": "abcdefghijklmnopqrst",
+      "right": "Abcdefghijklmnopqrst",
+      "count": 1
+    },
+    "long33": null
+  },
+  "merge": {
+    "len": 1,
+    "count": 2,
+    "wrong": "QWEN",
+    "right": "QWEN"
+  },
+  "ciAdopt": {
+    "word": "OpenAI",
+    "wrong": "openai",
+    "py": "",
+    "src": "自动学习",
+    "ci": true
+  },
+  "nonCi": {
+    "word": "Qwen",
+    "wrong": "qwem",
+    "py": "",
+    "src": "自动学习",
+    "ci": false
+  },
+  "payloadCi": true
+}

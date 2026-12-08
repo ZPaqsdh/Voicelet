@@ -146,6 +146,9 @@ pub struct Hotword {
     pub py: String,
     #[serde(default = "d_src")]
     pub src: String,
+    /// 仅大小写差异的专名/缩写：匹配时不区分大小写
+    #[serde(default)]
+    pub ci: bool,
 }
 fn d_src() -> String {
     "手动".into()
@@ -717,6 +720,7 @@ mod tests {
             wrong: "get hub".into(),
             py: String::new(),
             src: "手动".into(),
+            ci: false,
         });
         c.candidates.push(Candidate {
             wrong: "get hub".into(),
@@ -753,6 +757,7 @@ mod tests {
             wrong: String::new(),
             py: String::new(),
             src: "手动".into(),
+            ci: false,
         });
         good.save(&root).unwrap();
         std::fs::copy(root.join("config.json"), root.join("config.json.bak")).unwrap();
@@ -777,6 +782,7 @@ mod tests {
         let mut c: Config = serde_json::from_str(json).unwrap();
         let _ = c.normalize();
         assert_eq!(c.hotwords.len(), 1);
+        assert!(!c.hotwords[0].ci); // 旧配置没有 ci 字段时回落 false
         assert_eq!(c.candidates.len(), 0); // 空候选丢弃
         assert_eq!(c.history.len(), 1); // 有正文的历史保留，字段用默认值补齐
         c.save(&root).unwrap();
@@ -794,24 +800,28 @@ mod tests {
                 wrong: String::new(),
                 py: String::new(),
                 src: "手动".into(),
+                ci: false,
             },
             Hotword {
                 word: "GitHub".into(),
                 wrong: "get hub".into(),
                 py: String::new(),
                 src: "手动".into(),
+                ci: false,
             },
             Hotword {
                 word: "GitHub".into(),
                 wrong: "get hub".into(),
                 py: String::new(),
                 src: "导入".into(),
+                ci: false,
             },
             Hotword {
                 word: "GitHub".into(),
                 wrong: "getub".into(),
                 py: String::new(),
                 src: "手动".into(),
+                ci: false,
             },
         ];
         let _ = c.normalize();
