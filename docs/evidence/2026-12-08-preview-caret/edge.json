@@ -1,0 +1,58 @@
+﻿{
+    "ok":  true,
+    "focusBefore":  "ControlType.Edit",
+    "focusAfter":  "ControlType.Edit",
+    "focusAfterPaste":  "ControlType.Edit",
+    "textareaRect":  {
+                         "IsEmpty":  false,
+                         "Location":  {
+                                          "X":  418,
+                                          "Y":  384
+                                      },
+                         "Size":  {
+                                      "IsEmpty":  false,
+                                      "Width":  526,
+                                      "Height":  146
+                                  },
+                         "X":  418,
+                         "Y":  384,
+                         "Width":  526,
+                         "Height":  146,
+                         "Left":  418,
+                         "Top":  384,
+                         "Right":  944,
+                         "Bottom":  530,
+                         "TopLeft":  {
+                                         "X":  418,
+                                         "Y":  384
+                                     },
+                         "TopRight":  {
+                                          "X":  944,
+                                          "Y":  384
+                                      },
+                         "BottomLeft":  {
+                                            "X":  418,
+                                            "Y":  530
+                                        },
+                         "BottomRight":  {
+                                             "X":  944,
+                                             "Y":  530
+                                         }
+                     },
+    "caret":  null,
+    "caretBefore":  null,
+    "preview":  {
+                    "left":  245,
+                    "top":  286,
+                    "right":  765,
+                    "bottom":  376
+                },
+    "caretCenterDelta":  null,
+    "previewAboveCaret":  true,
+    "previewBelowCaret":  false,
+    "positionOk":  true,
+    "textareaValue":  "PREFIX_ABCDE开放时间：早上9点至下午5点。",
+    "prefixOk":  true,
+    "pasteOk":  true,
+    "logTail":  "[22:41:50] trigger StartRec\n[22:41:50] [preview] target 0x9107a4 \"CaretTarget - 鐢ㄦ埛閰嶇疆 1 - Microsoft\\u{200b} Edge\" [\"Chrome_WidgetWin_1\"]\n[22:41:54] [preview] first partial seq=2 2瀛?[22:42:01] trigger StopRec\n[22:42:01] [preview] finished seq=2 13瀛?[22:42:01] [gate] peak=0.0561 floor=0.0000 active=2980ms voiced=2480ms accepted=true preview=14瀛?[22:42:01] [asr] start engine=sensevoice audio=4560ms timeout=30000ms\n[22:42:02] [asr] done ms=1606\n[22:42:02] [out] start mode=preview chars=15\n[22:42:02] 棰勮瀹氱 15瀛?绾犻敊0澶勶紙绛夊緟鍙戦€佸姩鐢?绮樿创锛?[22:42:02] 璇嗗埆瀹屾垚 1606ms 绾犻敊0澶?杈撳嚭15瀛?\n[22:42:03] [preview] paste 15瀛?target=0x9107a4 \"CaretTarget - 鐢ㄦ埛閰嶇疆 1 - Microsoft\\u{200b} Edge\" [\"Chrome_WidgetWin_1\"] fg=0x9107a4 \"CaretTarget - 鐢ㄦ埛閰嶇疆 1 - Microsoft\\u{200b} Edge\" [\"Chrome_WidgetWin_1\"] focus=0x9107a4 \"CaretTarget - 鐢ㄦ埛閰嶇疆 1 - Microsoft\\u{200b} Edge\" [\"Chrome_WidgetWin_1\"] caret=0x0 alt=false lalt=false ralt=false ctrl=false shift=false\n[22:42:03] [preview] anim done float\n[22:42:03] [preview] done seq=2 ok=true 宸插彂閫?[22:42:59] [single] 鍏ㄥ眬鍗曚緥宸茶幏鍙?pid=18084\n[22:42:59] 閿洏閽╁瓙宸茶杞斤紝鐑敭 AltRight\n[22:42:59] [test] --no-tray锛岃烦杩囨墭鐩橈紙淇濈暀鍏ㄥ眬閽╁瓙锛?[22:43:00] [preview] engine prewarm started\n[22:43:00] [update] throttled\n[22:43:00] [preview] webview ready\n[22:43:01] [preview] 娴佸紡寮曟搸灏辩华 \n[22:43:05] trigger StartRec\n[22:43:05] [preview] target 0x9107a4 \"CaretTarget - 鐢ㄦ埛閰嶇疆 1 - Microsoft\\u{200b} Edge\" [\"Chrome_WidgetWin_1\"]\n[22:43:08] [preview] first partial seq=1 1瀛?[22:43:12] trigger StopRec\n[22:43:12] [preview] finished seq=1 13瀛?[22:43:12] [gate] peak=0.0559 floor=0.0000 active=2980ms voiced=2430ms accepted=true preview=14瀛?[22:43:12] [asr] start engine=sensevoice audio=4560ms timeout=30000ms\n[22:43:14] [asr] done ms=1606\n[22:43:14] [out] start mode=preview chars=15\n[22:43:14] 棰勮瀹氱 15瀛?绾犻敊0澶勶紙绛夊緟鍙戦€佸姩鐢?绮樿创锛?[22:43:14] 璇嗗埆瀹屾垚 1606ms 绾犻敊0澶?杈撳嚭15瀛?\n[22:43:14] [preview] paste 15瀛?target=0x9107a4 \"CaretTarget - 鐢ㄦ埛閰嶇疆 1 - Microsoft\\u{200b} Edge\" [\"Chrome_WidgetWin_1\"] fg=0x9107a4 \"CaretTarget - 鐢ㄦ埛閰嶇疆 1 - Microsoft\\u{200b} Edge\" [\"Chrome_WidgetWin_1\"] focus=0x9107a4 \"CaretTarget - 鐢ㄦ埛閰嶇疆 1 - Microsoft\\u{200b} Edge\" [\"Chrome_WidgetWin_1\"] caret=0x0 alt=false lalt=false ralt=false ctrl=false shift=false\n[22:43:14] [preview] anim done float\n[22:43:15] [preview] done seq=1 ok=true 宸插彂閫?"
+}

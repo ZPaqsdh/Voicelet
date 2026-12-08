@@ -1,0 +1,19 @@
+问题（用户 2026-12-08 反馈）：右 Alt 说完松键后，Chrome/Edge 焦点跳到“设置及更多”，预览粘贴落不到输入框。
+
+根因：
+1. 右 Alt 被 Chromium 当菜单键；松键后焦点移到 BrowserAppMenuButton（设置及更多）。
+2. 预览粘贴对 Chrome 顶层窗口发 WM_PASTE，Chrome 返回成功但没插入，导致不再回退 Ctrl+V。
+3. UIA caret 只从顶层窗口取 TextPattern；Chrome/Edge 顶层没有，取不到光标，预览回退底部。
+
+修复：
+- caret.rs：UIA 优先 GetFocusedElement，再在焦点元素子树找 Edit/Document 的 TextPattern；顶层窗口只作最后回退。
+- output.rs：只有标准 Edit/RichEdit/Scintilla 才发 WM_PASTE，其余走 Ctrl+V；Alt-only 热键在粘贴前补发 Alt 抬起 + Esc（40ms），关闭 Chromium 菜单并把焦点还给网页。
+- main.rs：预览粘贴识别 Alt-only 热键并传 dismiss_menu。
+
+验证：
+- 记事本（Win32 caret）：caret(405,248)，预览(145,146)-(665,236)，中心差 0.5px、位于光标上方；粘贴保留前缀 PASTE_TEST_。
+- Edge 文本框（UIA）：textarea(418,384,526,146)，预览(245,286)-(765,376)，位于文本框上方且水平覆盖；粘贴后值以 PREFIX_ABCDE 开头，焦点回到 ControlType.Edit，不再停在“设置及更多”。
+- 日志：paste target/fg 均为 Edge 0x9107a4，ok=true；生产 beta.5 已部署 PID 29576。
+- cargo test --workspace --release：107 + 3 + 6 全过；verify/run-all.ps1 PASS；reduce-motion 与 learn-candidate 无头检查复跑通过。
+
+残余：Word/Office、多 DPI、其它 Chromium 应用未逐项签字；Edge 测试的 UIA caret 精确矩形未单独落 JSON，位置用 textarea 矩形与预览矩形判定。

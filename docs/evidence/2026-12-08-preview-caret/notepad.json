@@ -1,0 +1,23 @@
+﻿{
+    "ok":  true,
+    "caret":  {
+                  "left":  405,
+                  "top":  248,
+                  "right":  406,
+                  "bottom":  269
+              },
+    "preview":  {
+                    "left":  145,
+                    "top":  146,
+                    "right":  665,
+                    "bottom":  236
+                },
+    "caretCenterDelta":  0.5,
+    "previewAboveCaret":  true,
+    "previewBelowCaret":  false,
+    "positionOk":  true,
+    "typed":  "PASTE_TEST_开放时间：早上9点至下午5点。",
+    "prefixOk":  true,
+    "pasteOk":  true,
+    "logTail":  "[22:42:59] 閿洏閽╁瓙宸茶杞斤紝鐑敭 AltRight\n[22:42:59] [test] --no-tray锛岃烦杩囨墭鐩橈紙淇濈暀鍏ㄥ眬閽╁瓙锛?[22:43:00] [preview] engine prewarm started\n[22:43:00] [update] throttled\n[22:43:00] [preview] webview ready\n[22:43:01] [preview] 娴佸紡寮曟搸灏辩华 \n[22:43:05] trigger StartRec\n[22:43:05] [preview] target 0x9107a4 \"CaretTarget - 鐢ㄦ埛閰嶇疆 1 - Microsoft\\u{200b} Edge\" [\"Chrome_WidgetWin_1\"]\n[22:43:08] [preview] first partial seq=1 1瀛?[22:43:12] trigger StopRec\n[22:43:12] [preview] finished seq=1 13瀛?[22:43:12] [gate] peak=0.0559 floor=0.0000 active=2980ms voiced=2430ms accepted=true preview=14瀛?[22:43:12] [asr] start engine=sensevoice audio=4560ms timeout=30000ms\n[22:43:14] [asr] done ms=1606\n[22:43:14] [out] start mode=preview chars=15\n[22:43:14] 棰勮瀹氱 15瀛?绾犻敊0澶勶紙绛夊緟鍙戦€佸姩鐢?绮樿创锛?[22:43:14] 璇嗗埆瀹屾垚 1606ms 绾犻敊0澶?杈撳嚭15瀛?\n[22:43:14] [preview] paste 15瀛?target=0x9107a4 \"CaretTarget - 鐢ㄦ埛閰嶇疆 1 - Microsoft\\u{200b} Edge\" [\"Chrome_WidgetWin_1\"] fg=0x9107a4 \"CaretTarget - 鐢ㄦ埛閰嶇疆 1 - Microsoft\\u{200b} Edge\" [\"Chrome_WidgetWin_1\"] focus=0x9107a4 \"CaretTarget - 鐢ㄦ埛閰嶇疆 1 - Microsoft\\u{200b} Edge\" [\"Chrome_WidgetWin_1\"] caret=0x0 alt=false lalt=false ralt=false ctrl=false shift=false\n[22:43:14] [preview] anim done float\n[22:43:15] [preview] done seq=1 ok=true 宸插彂閫?[22:43:43] [single] 鍏ㄥ眬鍗曚緥宸茶幏鍙?pid=14076\n[22:43:43] 閿洏閽╁瓙宸茶杞斤紝鐑敭 AltRight\n[22:43:43] [test] --no-tray锛岃烦杩囨墭鐩橈紙淇濈暀鍏ㄥ眬閽╁瓙锛?[22:43:44] [preview] engine prewarm started\n[22:43:44] [update] throttled\n[22:43:44] [preview] webview ready\n[22:43:45] [preview] 娴佸紡寮曟搸灏辩华 \n[22:43:48] trigger StartRec\n[22:43:48] [preview] target 0xe0572 \"*鏃犳爣棰?- 璁颁簨鏈? [\"Notepad\"]\n[22:43:52] [preview] first partial seq=1 2瀛?[22:43:56] trigger StopRec\n[22:43:56] [preview] finished seq=1 11瀛?[22:43:56] [gate] peak=0.0561 floor=0.0000 active=2950ms voiced=2410ms accepted=true preview=13瀛?[22:43:56] [asr] start engine=sensevoice audio=4570ms timeout=30000ms\n[22:43:57] [asr] done ms=1709\n[22:43:57] [out] start mode=preview chars=15\n[22:43:57] 棰勮瀹氱 15瀛?绾犻敊0澶勶紙绛夊緟鍙戦€佸姩鐢?绮樿创锛?[22:43:57] 璇嗗埆瀹屾垚 1709ms 绾犻敊0澶?杈撳嚭15瀛?\n[22:43:58] [preview] paste 15瀛?target=0xe0572 \"*鏃犳爣棰?- 璁颁簨鏈? [\"Notepad\"] fg=0xe0572 \"*鏃犳爣棰?- 璁颁簨鏈? [\"Notepad\"] focus=0x2006c0 \"\" [\"Edit\"] caret=0x2006c0 \"\" [\"Edit\"] alt=false lalt=false ralt=false ctrl=false shift=false\n[22:43:58] [preview] anim done float\n[22:43:58] [preview] done seq=1 ok=true 宸插彂閫?"
+}

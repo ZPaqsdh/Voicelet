@@ -272,35 +272,71 @@ pub fn copy_text(text: &str) -> anyhow::Result<()> {
     }
 }
 
-/// 优先给标准控件发 WM_PASTE（绕过 Alt 菜单/焦点问题）；不支持时回退 Ctrl+V。
+fn is_edit_like(hwnd: isize) -> bool {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
+    let mut buf = [0u16; 64];
+    let n = unsafe { GetClassNameW(HWND(hwnd as *mut core::ffi::c_void), &mut buf) };
+    if n <= 0 {
+        return false;
+    }
+    let class = String::from_utf16_lossy(&buf[..n as usize]).to_ascii_lowercase();
+    class == "edit" || class.starts_with("richedit") || class.contains("scintilla")
+}
+
+fn dismiss_alt_menu() {
+    for vk in [0x12u16, 0xA4, 0xA5] {
+        let _ = send_vk_checked(vk, true);
+    }
+    // Chrome/Edge 的 Alt 菜单会把焦点移到“设置及更多”；Esc 关闭菜单并还焦点。
+    let _ = send_vk_checked(0x1B, false);
+    let _ = send_vk_checked(0x1B, true);
+    std::thread::sleep(Duration::from_millis(40));
+}
+
+/// 只有标准编辑控件才发 WM_PASTE；浏览器顶层窗口会“成功”吞掉消息，必须走 Ctrl+V。
 pub fn paste_to_control(text: &str, hwnd: isize) -> anyhow::Result<()> {
-    if hwnd == 0 {
-        return paste_text(text);
+    paste_to_control_ex(text, hwnd, false)
+}
+
+pub fn paste_to_control_ex(text: &str, hwnd: isize, dismiss_menu: bool) -> anyhow::Result<()> {
+    if dismiss_menu {
+        dismiss_alt_menu();
     }
-    copy_text(text)?;
-    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_PASTE};
-    let r = unsafe {
-        SendMessageW(
-            HWND(hwnd as *mut core::ffi::c_void),
-            WM_PASTE,
-            Some(WPARAM(0)),
-            Some(LPARAM(0)),
-        )
-    };
-    if r.0 != 0 {
-        return Ok(());
+    if hwnd != 0 && is_edit_like(hwnd) {
+        copy_text(text)?;
+        use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_PASTE};
+        let r = unsafe {
+            SendMessageW(
+                HWND(hwnd as *mut core::ffi::c_void),
+                WM_PASTE,
+                Some(WPARAM(0)),
+                Some(LPARAM(0)),
+            )
+        };
+        if r.0 != 0 {
+            return Ok(());
+        }
     }
-    paste_text(text)
+    paste_text_ex(text, false)
 }
 
 /// 剪贴板粘贴回退：写剪贴板 + 发送 Ctrl+V
 pub fn paste_text(text: &str) -> anyhow::Result<()> {
+    paste_text_ex(text, false)
+}
+
+pub fn paste_text_ex(text: &str, dismiss_menu: bool) -> anyhow::Result<()> {
     copy_text(text)?;
-    // 热键是 Alt 时，目标窗口可能仍把 Alt 当作按下（菜单模式），
-    // 先补发 Alt 抬起，避免 Ctrl+V 变成 Alt+Ctrl+V。
-    for vk in [0x12u16, 0xA4, 0xA5] {
-        let _ = send_vk_checked(vk, true);
+    if dismiss_menu {
+        dismiss_alt_menu();
+    } else {
+        // 热键是 Alt 时，目标窗口可能仍把 Alt 当作按下（菜单模式），
+        // 先补发 Alt 抬起，避免 Ctrl+V 变成 Alt+Ctrl+V。
+        for vk in [0x12u16, 0xA4, 0xA5] {
+            let _ = send_vk_checked(vk, true);
+        }
     }
     // Ctrl down, V down/up, Ctrl up
     let vk = |v: u16, up: bool| {

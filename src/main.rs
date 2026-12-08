@@ -621,10 +621,16 @@ impl App {
             return;
         }
         let focus = caret::focus_hwnd(target).unwrap_or(0);
+        let alt_only = {
+            let c = self.shared.cfg.lock().unwrap();
+            let hk = &c.settings.hotkey;
+            (hk.code == "AltLeft" || hk.code == "AltRight")
+                && hk.mods.iter().all(|m| m == "Alt" || m.starts_with("Alt"))
+        };
         let res = if focus != 0 {
-            output::paste_to_control(&text, focus)
+            output::paste_to_control_ex(&text, focus, alt_only)
         } else {
-            output::paste_text(&text)
+            output::paste_text_ex(&text, alt_only)
         };
         match res {
             Ok(()) => {

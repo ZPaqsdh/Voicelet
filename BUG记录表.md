@@ -93,6 +93,8 @@
 | BUG-084 | 单字千/百/万/亿被误转阿拉伯数字（千问→1000问） | Major | CLOSED | 0.2.0-beta.1 | always | AI | beta2 |
 | BUG-085 | 纯数字待确认只有预览文字，没有确认/复制/丢弃操作 | Major | WONTFIX | 0.2.0-beta.1 | always | AI | beta3 移除功能 |
 | BUG-086 | 长句后短句预览已出字，离线 VAD 误判“没收到声音” | Major | CLOSED（预览兜底；根因待更多样本） | 0.2.0-beta.1 | 偶发 | AI | beta2 |
+| BUG-087 | 右 Alt 在 Chrome/Edge 松键后焦点跳到“设置及更多”，预览粘贴落不到输入框 | Major | CLOSED | 0.2.0-beta.5 | 右 Alt + Chrome/Edge | 用户 2026-12-08 | BUG-088 |
+| BUG-088 | UIA caret 只从顶层窗口取 TextPattern，Chrome/Edge 取不到光标，预览回退底部 | Major | CLOSED | 0.2.0-beta.5 | preview_pos=caret + Chrome/Edge | AI | BUG-087 |
 
 > 严重度参考：Blocker=完全不可用；Critical=主功能坏无绕行；Major=主功能坏有绕行；Normal=一般；Minor=体验/文案。
 
@@ -1487,6 +1489,26 @@
 **处置**：新增 `vad::preview_rescue()`：预览文本 >=2 个非空白字符且 peak >=0.005 时，保留整段 16k 音频继续走离线 ASR，并在日志写 `[gate] preview rescue`；空音频/纯噪声仍拒绝。
 
 **验证**：`cargo test -p voicelet vad::tests::preview_rescue_only_for_real_text_and_peak` 通过；日志样本见 `docs/evidence/2026-12-08-beta2/vad-rescue.txt`。根因尚未完全坐实，后续继续补 samples/tap 对比日志。
+
+### BUG-087 · 右 Alt 松键后焦点跳到“设置及更多”，预览粘贴落空
+
+**Overview**：用户反馈右 Alt 说完松键后，Chrome/Edge 的“设置及更多”图标像被 Tab 选中一样亮起，预览文字没有进入输入框。
+
+**根因**：Chromium 把裸 Alt 当菜单键，松键后焦点移到 `BrowserAppMenuButton`；预览粘贴时 Ctrl+V 发给了浏览器 UI。另有 `paste_to_control` 对 Chrome 顶层窗口发 `WM_PASTE`，Chrome 返回成功但没插入，导致不再回退 Ctrl+V。
+
+**处置**：`output.rs` 只对标准 Edit/RichEdit/Scintilla 发 WM_PASTE，其余走 Ctrl+V；Alt-only 热键在粘贴前补发 Alt 抬起 + Esc（40ms），关闭 Chromium 菜单并把焦点还给网页。`main.rs` 预览粘贴识别 Alt-only 热键并传 `dismiss_menu`。
+
+**验证**：记事本与 Edge 文本框两路真机通过；Edge 粘贴后焦点回到 `ControlType.Edit`，取值为 `PREFIX_ABCDE + 识别文本`；日志 `paste target/fg=Edge ok=true`。证据 `docs/evidence/2026-12-08-preview-caret/`。
+
+### BUG-088 · UIA caret 从顶层窗口取不到 Chrome/Edge 光标
+
+**Overview**：`preview_pos=caret` 时，Chrome/Edge 预览回退到底部，无法跟随输入框光标。
+
+**根因**：`caret.rs` 的 UIA 回退只对顶层窗口元素取 `TextPattern`；Chrome/Edge 顶层 `Chrome_WidgetWin_1` 不提供 TextPattern，Web 输入框在其子树里，所以拿不到 selection rect。
+
+**处置**：UIA 改为优先 `GetFocusedElement`，先试自身 TextPattern，再在焦点元素子树找 Edit/Document 的 TextPattern；顶层窗口只作最后回退，避免焦点在浏览器菜单时误取地址栏。
+
+**验证**：Edge 文本框 UIA caret 正常，预览位于 `textarea(418,384,526,146)` 上方 `(245,286)-(765,376)`；记事本 Win32 caret 中心差 0.5px。证据 `docs/evidence/2026-12-08-preview-caret/`。
 
 ## 三、已修复记录
 > 根因/修复/验证详见上文各条「处置」；证据统一存 `docs/evidence/2026-11-21-*/`。此处不重复列表，避免编号重号。
