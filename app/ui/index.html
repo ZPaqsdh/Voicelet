@@ -858,7 +858,7 @@ html.dark .app{box-shadow:none}
       <section class="page" id="p-about">
         <h2 class="sec">关于</h2><p class="sub">Voicelet · 本地离线语音输入</p>
         <div class="group">
-          <div class="row"><span class="lbl">版本</span><span id="about-version">v0.2.0（Rust 原生 · 便携版）</span></div>
+          <div class="row"><span class="lbl">版本</span><span id="about-version">v0.2.0 · Rust 原生 · 便携版</span></div>
           <div class="row"><span class="lbl">程序目录</span><span id="about-root" class="mono">读取中…</span></div>
           <div class="row"><span class="lbl">模型目录</span><span id="about-models" class="mono">读取中…</span></div>
           <div class="row"><span class="lbl">配置文件</span><span id="about-config" class="mono">读取中…</span></div>
@@ -1840,9 +1840,12 @@ window.__previewEngineError=function(msg){
   var st=$('#pv-model-state');
   if(st) st.textContent=msg||'预览引擎启动失败';
 };
-window.__appVersion=function(v){
+window.__appVersion=function(v,release,channel,installed){
   var el=document.getElementById('about-version');
-  if(el) el.textContent='v'+v+'（Rust 原生 · 便携版）';
+  if(!el)return;
+  var shown=String(release||v||'').replace(/^v/,'');
+  var mode=installed?'安装版':'便携版';
+  el.textContent='v'+shown+' · Rust 原生 · '+mode;
 };
 window.__realConfig=function(c){
   if(c.settings)S.settings=Object.assign(S.settings,c.settings);

@@ -213,12 +213,18 @@ impl App {
     fn push_cfg(&self) {
         let c = self.shared.cfg.lock().unwrap().clone();
         let pf = serde_json::to_string(&self.shared.preflight).unwrap();
+        let release = option_env!("VOICELET_RELEASE_TAG").unwrap_or(env!("CARGO_PKG_VERSION"));
+        let channel = option_env!("VOICELET_CHANNEL").unwrap_or("stable");
+        let installed = self.shared.preflight.installed;
         // 预检先到，首启欢迎页打开时就能读到；配置随后触发路由/渲染。
         self.eval(&format!(
-            "window.__preflight && __preflight({}); window.__realConfig && __realConfig({}); window.__appVersion && __appVersion('{}')",
+            "window.__preflight && __preflight({}); window.__realConfig && __realConfig({}); window.__appVersion && __appVersion({}, {}, {}, {})",
             pf,
             serde_json::to_string(&c).unwrap(),
-            env!("CARGO_PKG_VERSION")
+            serde_json::to_string(env!("CARGO_PKG_VERSION")).unwrap(),
+            serde_json::to_string(release).unwrap(),
+            serde_json::to_string(channel).unwrap(),
+            installed
         ));
     }
     fn push_preview_model(&self) {

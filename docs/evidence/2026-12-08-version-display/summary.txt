@@ -1,0 +1,6 @@
+关于页版本显示（下一版）
+日期：2026-12-08
+打包时注入 VOICELET_RELEASE_TAG/VOICELET_CHANNEL；关于页运行时调用 __appVersion(product, release, channel, installed)。
+便携版：v0.2.0-beta.4 · Rust 原生 · 便携版
+安装版：v0.2.0-beta.4 · Rust 原生 · 安装版
+验证：node _tmp/version-ui-check.js ok:true；verify/version-consistency.ps1 VERSION_OK 0.2.0。
