@@ -274,7 +274,7 @@ impl App {
     }
 
     fn start_update_check(&self) {
-        let root = self.shared.root.clone();
+        let root = self.shared.root.join("data");
         let tx = self.tx.clone();
         let current = option_env!("VOICELET_RELEASE_TAG")
             .unwrap_or(env!("CARGO_PKG_VERSION"))
