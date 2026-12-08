@@ -1,0 +1,20 @@
+{
+  "ok": true,
+  "index": {
+    "cls": true,
+    "checked": true,
+    "rm": true,
+    "navTransition": "0s",
+    "rollText": "42"
+  },
+  "indexNavTransitionBefore": "0.2s, 0.2s, 0.18s",
+  "previewOff": {
+    "anims": 1,
+    "name": "recbreathe"
+  },
+  "previewOn": {
+    "anims": 0,
+    "name": "none",
+    "cls": true
+  }
+}

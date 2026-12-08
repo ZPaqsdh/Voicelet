@@ -26,6 +26,7 @@ pub struct ArmCfg {
     pub pos: String,
     pub anim: String,
     pub msg: String,
+    pub reduce_motion: bool,
 }
 
 pub struct StreamOverlay {
@@ -37,6 +38,7 @@ pub struct StreamOverlay {
     theme: String,
     pos: String,
     anim: String,
+    reduce_motion: bool,
     content_h: f64,
     /// 本次预览开始时的 caret 锚点（Win32 或 UIA 兜底）。
     caret_anchor: Option<crate::caret::CaretRect>,
@@ -129,6 +131,7 @@ impl StreamOverlay {
             theme: "light".into(),
             pos: "bottom".into(),
             anim: "float".into(),
+            reduce_motion: false,
             content_h: PREVIEW_MIN_H,
             caret_anchor: None,
         };
@@ -161,6 +164,7 @@ impl StreamOverlay {
             _ => "float",
         }
         .into();
+        self.reduce_motion = cfg.reduce_motion;
         self.caret_anchor = if self.pos == "caret" {
             let hwnd = crate::caret::foreground_hwnd();
             crate::caret::locate_with_uia(hwnd, 120)
@@ -175,12 +179,24 @@ impl StreamOverlay {
         });
         self.set_height(PREVIEW_MIN_H);
         self.eval(&format!(
-            "window.__pvTheme&&__pvTheme({});window.__pvAnim&&__pvAnim({});window.__pvArm&&__pvArm({});",
+            "window.__pvReduceMotion&&__pvReduceMotion({});window.__pvTheme&&__pvTheme({});window.__pvAnim&&__pvAnim({});window.__pvArm&&__pvArm({});",
+            self.reduce_motion,
             js_str(&self.theme),
             js_str(&self.anim),
             payload
         ));
         self.set_visible(true);
+    }
+
+    pub fn set_reduce_motion(&mut self, on: bool) {
+        if self.reduce_motion == on {
+            return;
+        }
+        self.reduce_motion = on;
+        self.eval(&format!(
+            "window.__pvReduceMotion&&__pvReduceMotion({});",
+            on
+        ));
     }
 
     pub fn level(&self, v: f32) {

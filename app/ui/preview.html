@@ -107,6 +107,10 @@
     .card{animation:none!important;transition:opacity .12s linear}
     .card::after{display:none}
   }
+  html.reduce-motion .rec-shape,html.reduce-motion .rec-ring,html.reduce-motion .scaret{animation:none!important}
+  html.reduce-motion .sw{opacity:1;transform:none;filter:none;transition:none!important}
+  html.reduce-motion .card{animation:none!important;transition:none!important}
+  html.reduce-motion .card::after{display:none}
 </style></head>
 <body>
 <div class="card" id="card" data-state="hidden">
@@ -126,7 +130,7 @@
 (function(){
   var card=document.getElementById('card'), txt=document.getElementById('txt'), meta=document.getElementById('meta'), txtWindow=document.getElementById('txtWindow');
   var ipc=function(o){ try{ window.ipc.postMessage(JSON.stringify(o)); }catch(e){} };
-  var S={state:'hidden',text:'',final:'',spans:[],caret:null,anim:'float',theme:'light',sent:false};
+  var S={state:'hidden',text:'',final:'',spans:[],caret:null,anim:'float',theme:'light',sent:false,reduceMotion:false};
   var reduce=matchMedia('(prefers-reduced-motion: reduce)');
   var heightTimer=null, lastH=0;
   function cpLen(s){return Array.from(String(s==null?'':s)).length;}
@@ -258,7 +262,7 @@
     setMeta(anim==='delayed'?'延迟发送…':'发送中…');
     setVoice('0');
     var dur= anim==='float'?420: anim==='delayed'?420:320;
-    if(reduce.matches) dur=60;
+    if(reduce.matches||S.reduceMotion) dur=60;
     setTimeout(function(){
       clearSendClass();
       txt.textContent='';
@@ -283,6 +287,7 @@
   window.__pvHide=function(){ card.classList.add('pvout'); setTimeout(function(){ setState('hidden'); },180); };
   window.__pvTheme=function(t){ S.theme=t==='dark'?'dark':'light'; document.documentElement.dataset.theme=S.theme; };
   window.__pvAnim=function(a){ S.anim=a||'float'; };
+  window.__pvReduceMotion=function(on){ S.reduceMotion=!!on; document.documentElement.classList.toggle('reduce-motion',S.reduceMotion); };
   document.documentElement.dataset.theme='light';
   reportHeight();
   ipc({cmd:'pvReady'});

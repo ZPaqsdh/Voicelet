@@ -1,0 +1,13 @@
+问题：预览框呼吸点等常驻动画让 WebView2 持续合成，Windows 的 I/O 计数持续增长；实测磁盘写入为 0，增长来自共享内存/管道。
+
+实现：
+- Settings 新增 reduce_motion（默认 false，旧配置无字段自动回落 false）。
+- 关于页新增“减小动效”开关，持久化到 config.json。
+- 主界面 html.reduce-motion 关闭动画/过渡，roll 数字动画直接落值。
+- 预览页新增 __pvReduceMotion；呼吸点、旋转环、光标闪烁、过渡全部关闭，发送动画时长缩到 60ms。
+- Rust ArmCfg 下发开关，配置保存后立即同步到已打开的预览窗。
+
+验证：
+- cargo test --workspace --release：103 + 3 + 6 全过。
+- verify/reduce-motion-check.js ok=true：主界面 nav 过渡 0.2s→0s，数字 roll 立即 42；预览 recbreathe 动画 1→0。
+- verify/run-all.ps1：RUN_ALL_PASS。

@@ -74,6 +74,9 @@ pub struct Settings {
     /// 发送动画：collapse / float / delayed（最终默认上浮模糊淡出；纸飞机已移除）
     #[serde(default = "d_preview_anim")]
     pub preview_anim: String,
+    /// 减小动效：关闭常驻动画与过渡，降低 WebView2 空闲渲染（默认关闭）
+    #[serde(default)]
+    pub reduce_motion: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -100,6 +103,7 @@ impl Default for Settings {
             desktop_preview: false,
             preview_pos: "bottom".into(),
             preview_anim: "float".into(),
+            reduce_motion: false,
         }
     }
 }
@@ -577,6 +581,22 @@ mod tests {
         c.settings.preview_anim = "bogus".into();
         assert!(c.normalize());
         assert_eq!(c.settings.preview_anim, "float");
+    }
+
+    #[test]
+    fn reduce_motion_defaults_false_and_roundtrips() {
+        let mut v = serde_json::to_value(Config::default()).unwrap();
+        v["settings"]
+            .as_object_mut()
+            .unwrap()
+            .remove("reduce_motion");
+        let c: Config = serde_json::from_value(v).unwrap();
+        assert!(!c.settings.reduce_motion);
+        let mut c = Config::default();
+        c.settings.reduce_motion = true;
+        let v = serde_json::to_value(&c).unwrap();
+        let back: Config = serde_json::from_value(v).unwrap();
+        assert!(back.settings.reduce_motion);
     }
 
     #[test]

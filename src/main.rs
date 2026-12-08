@@ -477,7 +477,7 @@ impl App {
     }
 
     fn show_preview_arm(&mut self, msg: &str) {
-        let (theme, pos, anim) = {
+        let (theme, pos, anim, reduce_motion) = {
             let c = self.shared.cfg.lock().unwrap();
             (
                 c.settings.theme.clone(),
@@ -487,6 +487,7 @@ impl App {
                 } else {
                     c.settings.preview_anim.clone()
                 },
+                c.settings.reduce_motion,
             )
         };
         self.preview_target = caret::foreground_hwnd();
@@ -515,6 +516,7 @@ impl App {
                 pos,
                 anim: self.preview_anim.clone(),
                 msg: msg.to_string(),
+                reduce_motion,
             });
         }
     }
@@ -1500,6 +1502,10 @@ impl ApplicationHandler<Cmd> for App {
                             o.set_visible(orb_on);
                         }
                         self.hide_disallowed_overlays();
+                        let reduce_motion = self.shared.cfg.lock().unwrap().settings.reduce_motion;
+                        if let Some(s) = &mut self.stream {
+                            s.set_reduce_motion(reduce_motion);
+                        }
                         if overlay_fixed {
                             let (bar_on, preview_on, out) = overlay_state;
                             let js = format!(
@@ -1544,6 +1550,9 @@ impl ApplicationHandler<Cmd> for App {
                 drop(g);
                 self.hide_bar();
                 self.hide_stream();
+                if let Some(s) = &mut self.stream {
+                    s.set_reduce_motion(false);
+                }
                 self.eval(&format!(
                     "__realConfig({})",
                     serde_json::to_string(&c).unwrap()
