@@ -1,6 +1,6 @@
 [package]
 name = "voicelet"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "Voicelet - local offline voice typing for Windows (Rust + WebView2 + sherpa-onnx)"
 license = "Apache-2.0"
@@ -17,7 +17,7 @@ members = [
 exclude = ["experiments/voicelet-native"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 license = "Apache-2.0"
 
