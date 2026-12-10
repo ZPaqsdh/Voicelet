@@ -1,7 +1,7 @@
 //! 实时预览用的流式 ASR（sherpa-onnx C API）。
 //!
 //! 只负责“说话中出字”的 raw partial；最终上屏仍走原有离线模型。
-//! 模型：sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16（int8 三件套 + tokens）。
+//! 模型：sherpa-onnx-x-asr-160ms-streaming-zipformer-transducer-zh-en-int8（int8 三件套 + tokens）；旧 Zipformer 保留回退。
 
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::{Path, PathBuf};
