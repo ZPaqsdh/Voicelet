@@ -301,19 +301,12 @@ pub fn auto_punctuate(text: &str, tokens: &[String], starts: &[f32]) -> String {
     let median = gaps.get(gaps.len() / 2).copied().unwrap_or(0.0);
     let comma_thr = 0.50f32.max(1.6 * median);
     let period_thr = 1.10f32.max(3.0 * median);
-    let newline_thr = 1.60f32.max(5.0 * median);
 
     let mut out = String::new();
-    let mut skip_leading_space = false;
     let mut since_break = 0usize;
     for i in 0..tokens.len() {
         let tok = &tokens[i];
-        if skip_leading_space {
-            out.push_str(tok.trim_start());
-            skip_leading_space = false;
-        } else {
-            out.push_str(tok);
-        }
+        out.push_str(tok);
         since_break += tok.chars().count();
 
         if i + 1 >= tokens.len() {
@@ -350,9 +343,7 @@ pub fn auto_punctuate(text: &str, tokens: &[String], starts: &[f32]) -> String {
             continue;
         }
         let g = (starts[i + 1] - starts[i]).max(0.0);
-        let kind = if g >= newline_thr {
-            3
-        } else if g >= period_thr {
+        let kind = if g >= period_thr {
             2
         } else if g >= comma_thr {
             1
@@ -362,31 +353,15 @@ pub fn auto_punctuate(text: &str, tokens: &[String], starts: &[f32]) -> String {
         if kind == 0 {
             continue;
         }
-        let min_chars = match kind {
-            1 => 3,
-            2 => 4,
-            _ => 3,
-        };
+        let min_chars = if kind == 1 { 3 } else { 4 };
         if since_break < min_chars {
             continue;
         }
-        match kind {
-            3 => {
-                out = out.trim_end_matches(' ').to_string();
-                while out.ends_with("\n\n\n") {
-                    out.pop();
-                }
-                out.push('\n');
-                skip_leading_space = true;
-            }
-            2 => {
-                out = out.trim_end_matches(' ').to_string();
-                out.push(if text.chars().any(is_han) { '。' } else { '.' });
-            }
-            _ => {
-                out = out.trim_end_matches(' ').to_string();
-                out.push(if text.chars().any(is_han) { '，' } else { ',' });
-            }
+        out = out.trim_end_matches(' ').to_string();
+        if kind == 2 {
+            out.push(if text.chars().any(is_han) { '。' } else { '.' });
+        } else {
+            out.push(if text.chars().any(is_han) { '，' } else { ',' });
         }
         since_break = 0;
     }
@@ -1420,7 +1395,7 @@ mod tests {
     }
 
     #[test]
-    fn pause_based_newline_uses_vk() {
+    fn long_pause_adds_period_not_newline() {
         let tokens: Vec<String> = ["第", "一", "行", "内", "容", "第", "二", "行", "内", "容"]
             .iter()
             .map(|s| s.to_string())
@@ -1429,7 +1404,8 @@ mod tests {
         let mut o = opts();
         o.auto_punc = true;
         let (t, _) = normalize("第一行内容第二行内容", &tokens, &starts, &o, &[]);
-        assert!(t.contains('\n'), "newline missing: {t}");
+        assert!(!t.contains('\n'), "long pause must not insert newline: {t}");
+        assert_eq!(t, "第1行内容。第2行内容。");
     }
 
     #[test]

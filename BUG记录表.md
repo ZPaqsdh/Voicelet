@@ -104,6 +104,7 @@
 | BUG-095 | “两”被数字归一化转成 2（两个→2个，两点→2点） | Normal | CLOSED | 0.2.1-beta.2 | arabic_num=on | 用户 2026-12-10 | BUG-084 |
 | BUG-096 | 单位与数字混淆：五两→52；百公里/百米/百克不转 | Major | CLOSED | 0.2.1-beta.2 | 数字+单位 | 用户 2026-12-10 | BUG-095 |
 | BUG-097 | 英文每个词都 Title Case，不是句首大写 | Normal | CLOSED | 0.2.1-beta.2 | 英文输入 | 用户 2026-12-10 | BUG-070 |
+| BUG-098 | 长停顿被自动换行，用户只是停下来想下一句 | Normal | CLOSED | 0.2.1-beta.2 | 口述多句 | 用户 2026-12-10 | BUG-097 |
 
 > 严重度参考：Blocker=完全不可用；Critical=主功能坏无绕行；Major=主功能坏有绕行；Normal=一般；Minor=体验/文案。
 
@@ -1610,6 +1611,18 @@
 **处置**：改为句首/换行/句末标点后的第一个词大写；缩写白名单始终大写；混合大小写专名保持；`I/I'm/I've/I'll/I'd` 始终大写；URL/邮箱/代码跳过；URL 内的 `.` 不再误判为句末。
 
 **验证**：`hello world→Hello world`、`hello. world→Hello. World`、`USE THE API AND PDF→Use the API and PDF`、`i am here→I am here`、`HELLO hello→Hello hello`、URL 例子保留小写 `or mail`；`cargo test --release` 108 全过。证据同上。
+
+### BUG-098 · 长停顿被自动换行
+
+**Overview**：口述时停下来想下一句，输出被强行换行，且换行处没有句号；用户认为“停顿不等于换行”。
+
+**根因**：`auto_punctuate` 按停顿长度分三档，最长档直接插入 `
+`，没有语义判断。
+
+**处置**：取消停顿换行；长停顿只补 `。`，中停顿补 `，`，换行只保留原文已有换行。设置页改名“自动标点”，文案明确“不自动换行”。
+
+**验证**：单测 `long_pause_adds_period_not_newline`：长停顿输入得到 `第1行内容。第2行内容。`，不含 `
+`；`cargo test --release` 108 全过。证据 `docs/evidence/2026-12-10-text-rules/`。
 
 ## 三、已修复记录
 > 根因/修复/验证详见上文各条「处置」；证据统一存 `docs/evidence/2026-11-21-*/`。此处不重复列表，避免编号重号。

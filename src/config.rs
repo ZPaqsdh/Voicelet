@@ -49,7 +49,7 @@ pub struct Settings {
     /// 英文句首/专名/缩写大小写（默认开启）
     #[serde(default = "d_true")]
     pub en_cap: bool,
-    /// 自动标点/断句：按停顿补逗号、句末标点/换行（默认开启）
+    /// 自动标点：按停顿补逗号、句末标点；不自动换行（默认开启）
     #[serde(default = "d_true")]
     pub auto_punc: bool,
     /// 汉语数字转阿拉伯；单位词保留（默认开启）
