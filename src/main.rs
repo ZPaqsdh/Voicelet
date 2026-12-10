@@ -18,9 +18,10 @@ mod textnorm;
 mod update;
 mod vad;
 
+use std::collections::{HashSet, VecDeque};
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering as AO};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicUsize, Ordering as AO};
 use std::sync::mpsc::{self, Sender};
 use std::sync::OnceLock;
 use std::sync::{Arc, Mutex};
@@ -156,6 +157,7 @@ enum Cmd {
         ok: bool,
         msg: String,
     },
+    DrainPending,
 }
 
 struct Shared {
@@ -172,9 +174,25 @@ struct Shared {
     tx_cmd: Sender<Cmd>,
 }
 
+struct QueuedUtterance {
+    samples: Vec<f32>,
+    rate: u32,
+    seq: u64,
+    preview_text: String,
+}
+
+struct PendingPaste {
+    text: String,
+    seq: u64,
+}
+
 struct App {
     shared: Arc<Shared>,
     tx: Sender<Cmd>,
+    asr_tx: Sender<QueuedUtterance>,
+    asr_pending: Arc<AtomicUsize>,
+    pending_pastes: VecDeque<PendingPaste>,
+    pending_paste_seqs: HashSet<u64>,
     window: Option<Window>,
     webview: Option<wry::WebView>,
     bar: Option<bar::Bar>,
@@ -219,6 +237,9 @@ impl App {
         if let Some(w) = &self.webview {
             let _ = w.evaluate_script(js);
         }
+    }
+    fn preview_mode(&self) -> bool {
+        self.shared.cfg.lock().unwrap().settings.desktop_preview
     }
     fn push_cfg(&self) {
         let c = self.shared.cfg.lock().unwrap().clone();
@@ -472,7 +493,15 @@ impl App {
                         };
                         self.show_preview_finalizing(m);
                     }
-                    "err" => self.show_preview_error(msg),
+                    "err" => {
+                        if !self
+                            .shared
+                            .rec_active
+                            .load(std::sync::atomic::Ordering::SeqCst)
+                        {
+                            self.show_preview_error(msg);
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -649,6 +678,98 @@ impl App {
         }
     }
 
+    fn queue_pending_paste(&mut self, seq: u64, text: String) {
+        if text.trim().is_empty() || !self.pending_paste_seqs.insert(seq) {
+            return;
+        }
+        let _ = append_log(
+            &self.shared.root,
+            &format!(
+                "[{}] [queue] hold seq={} {}字",
+                now_cn().0,
+                seq,
+                text.chars().count()
+            ),
+        );
+        self.pending_pastes.push_back(PendingPaste { text, seq });
+    }
+
+    fn schedule_drain(&self) {
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            for _ in 0..30 {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                if !caret::alt_down() {
+                    let _ = tx.send(Cmd::DrainPending);
+                    break;
+                }
+            }
+        });
+    }
+
+    fn try_drain_pending_pastes(&mut self) {
+        if self.pending_pastes.is_empty() {
+            return;
+        }
+        use std::sync::atomic::Ordering;
+        if self.shared.rec_active.load(Ordering::SeqCst) {
+            return;
+        }
+        if caret::alt_down() {
+            self.schedule_drain();
+            return;
+        }
+        let alt_only = {
+            let c = self.shared.cfg.lock().unwrap();
+            let hk = &c.settings.hotkey;
+            (hk.code == "AltLeft" || hk.code == "AltRight")
+                && hk.mods.iter().all(|m| m == "Alt" || m.starts_with("Alt"))
+        };
+        while let Some(p) = self.pending_pastes.pop_front() {
+            let fg = caret::foreground_hwnd();
+            if fg == 0 {
+                let _ = output::copy_text(&p.text);
+                let _ = append_log(
+                    &self.shared.root,
+                    &format!("[{}] [queue] copy seq={} no-foreground", now_cn().0, p.seq),
+                );
+                continue;
+            }
+            let focus = caret::focus_hwnd(fg).unwrap_or(0);
+            let res = if focus != 0 {
+                output::paste_to_control_ex(&p.text, focus, alt_only)
+            } else {
+                output::paste_text_ex(&p.text, alt_only)
+            };
+            match res {
+                Ok(()) => {
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!(
+                            "[{}] [queue] paste seq={} {}字 target={}",
+                            now_cn().0,
+                            p.seq,
+                            p.text.chars().count(),
+                            caret::hwnd_info(fg)
+                        ),
+                    );
+                }
+                Err(e) => {
+                    let _ = output::copy_text(&p.text);
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!(
+                            "[{}] [queue] paste failed seq={}：{e}（已复制）",
+                            now_cn().0,
+                            p.seq
+                        ),
+                    );
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        }
+    }
+
     fn hide_disallowed_overlays(&mut self) {
         let mode = self.overlay_mode();
         if mode != config::DesktopMode::Bar {
@@ -710,7 +831,7 @@ impl ApplicationHandler<Cmd> for App {
         match cmd {
             Cmd::ToggleRec => {
                 use std::sync::atomic::Ordering;
-                if self.shared.rec_busy.load(Ordering::SeqCst) {
+                if self.shared.rec_busy.load(Ordering::SeqCst) && !self.preview_mode() {
                     self.eval("__realToast('正在识别，请稍等')");
                     return;
                 }
@@ -787,7 +908,7 @@ impl ApplicationHandler<Cmd> for App {
                 // 球的点击带“点击瞬间球处于什么状态”：停止点击延迟到识别结束/空闲时才到，
                 // 也只能 Stop，不会反过来又开一段。
                 use std::sync::atomic::Ordering;
-                if self.shared.rec_busy.load(Ordering::SeqCst) {
+                if self.shared.rec_busy.load(Ordering::SeqCst) && !self.preview_mode() {
                     self.eval("__realToast('正在识别，请稍等')");
                     return;
                 }
@@ -810,6 +931,11 @@ impl ApplicationHandler<Cmd> for App {
             }
             Cmd::RecBusyDone => {
                 self.shared.rec_busy.store(false, AO::SeqCst);
+                if !self.shared.rec_active.load(AO::SeqCst) {
+                    self.eval("__realState('idle')");
+                    self.set_orb("idle");
+                    self.try_drain_pending_pastes();
+                }
             }
             Cmd::CancelRec => {
                 use std::sync::atomic::Ordering;
@@ -1008,7 +1134,8 @@ impl ApplicationHandler<Cmd> for App {
                     &self.shared.root,
                     &format!("[{}] trigger StartRec", now_cn().0),
                 );
-                if self.shared.rec_busy.load(Ordering::SeqCst) {
+                let preview_on_now = self.preview_mode();
+                if self.shared.rec_busy.load(Ordering::SeqCst) && !preview_on_now {
                     let _ = append_log(
                         &self.shared.root,
                         &format!("[{}] trigger StartRec rejected (busy)", now_cn().0),
@@ -1063,9 +1190,22 @@ impl ApplicationHandler<Cmd> for App {
                 if self.shared.rec_active.swap(true, Ordering::SeqCst) {
                     return;
                 } // 去重：热键/球/胶囊
-                  // 先把语音条亮出来（内部会收起文字窗），声卡初始化再在后台完成；
-                  // 否则用户按住后长时间看不到反馈。
-                self.show_bar("rec", "正在听…");
+                let busy = self.shared.rec_busy.load(Ordering::SeqCst);
+                if !self.preview_pasted && !self.preview_final_text.trim().is_empty() {
+                    let text = self.preview_final_text.clone();
+                    let seq = self.preview_seq;
+                    self.queue_pending_paste(seq, text);
+                }
+                // 先把语音条亮出来（内部会收起文字窗），声卡初始化再在后台完成；
+                // 否则用户按住后长时间看不到反馈。
+                self.show_bar(
+                    "rec",
+                    if busy && preview_on {
+                        "正在听…（上一条处理中）"
+                    } else {
+                        "正在听…"
+                    },
+                );
                 self.eval("__realState('rec')");
                 self.set_orb("rec");
                 if let Some(it) = &self.tray_rec_item {
@@ -1172,6 +1312,28 @@ impl ApplicationHandler<Cmd> for App {
                 let pseq = self.preview_seq;
                 let ptext = self.last_preview.clone();
                 let preview_on = self.shared.cfg.lock().unwrap().settings.desktop_preview;
+                if preview_on {
+                    self.asr_pending.fetch_add(1, AO::SeqCst);
+                    if self
+                        .asr_tx
+                        .send(QueuedUtterance {
+                            samples,
+                            rate,
+                            seq: pseq,
+                            preview_text: ptext,
+                        })
+                        .is_err()
+                    {
+                        self.asr_pending.fetch_sub(1, AO::SeqCst);
+                        self.shared.rec_busy.store(false, AO::SeqCst);
+                        self.eval(
+                            "__realState('idle','识别队列异常');__realToast('识别队列异常','err')",
+                        );
+                        return;
+                    }
+                    self.try_drain_pending_pastes();
+                    return;
+                }
                 let finished = Arc::new(AtomicBool::new(false));
                 let cancel = Arc::new(AtomicBool::new(false));
                 let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
@@ -1226,6 +1388,7 @@ impl ApplicationHandler<Cmd> for App {
                             pseq,
                             &ptext,
                             &cancel_worker,
+                            false,
                         );
                         if finished_worker
                             .compare_exchange(false, true, AO::SeqCst, AO::SeqCst)
@@ -1354,6 +1517,8 @@ impl ApplicationHandler<Cmd> for App {
                 weak,
             } => {
                 if seq != self.preview_seq {
+                    self.queue_pending_paste(seq, text);
+                    self.try_drain_pending_pastes();
                     return;
                 }
                 self.preview_final_text = text.clone();
@@ -1370,7 +1535,14 @@ impl ApplicationHandler<Cmd> for App {
                 });
             }
             Cmd::PreviewStartSend(seq) => {
-                if seq != self.preview_seq || self.preview_send_started {
+                if seq != self.preview_seq {
+                    let text = self.preview_final_text.clone();
+                    self.queue_pending_paste(seq, text);
+                    self.preview_final_text.clear();
+                    self.try_drain_pending_pastes();
+                    return;
+                }
+                if self.preview_send_started {
                     return;
                 }
                 if self.preview_final_text.is_empty() {
@@ -1404,6 +1576,9 @@ impl ApplicationHandler<Cmd> for App {
             }
             Cmd::PreviewPaste(seq) => {
                 self.preview_paste(seq);
+            }
+            Cmd::DrainPending => {
+                self.try_drain_pending_pastes();
             }
             Cmd::PreviewDoneUi(seq) => {
                 if seq != self.preview_seq {
@@ -1450,10 +1625,19 @@ impl ApplicationHandler<Cmd> for App {
                 }
             }
             Cmd::Bar { st, msg } => {
+                let active = self.shared.rec_active.load(AO::SeqCst);
                 self.show_bar(&st, &msg);
                 match st.as_str() {
-                    "ok" => self.set_orb("idle"),
-                    "err" => self.set_orb("err"),
+                    "ok" => {
+                        if !active {
+                            self.set_orb("idle");
+                        }
+                    }
+                    "err" => {
+                        if !active {
+                            self.set_orb("err");
+                        }
+                    }
                     "rec" => self.set_orb("rec"),
                     "busy" => self.set_orb("busy"),
                     _ => {}
@@ -2523,6 +2707,7 @@ impl App {
                         0,
                         "",
                         &std::sync::atomic::AtomicBool::new(false),
+                        false,
                     )
                 });
                 match res {
@@ -3753,9 +3938,21 @@ HOTWORD corrected={text} changes={} ms={ms}",
         (None, None)
     };
 
+    let (asr_tx, asr_rx) = mpsc::channel::<QueuedUtterance>();
+    let asr_pending = Arc::new(AtomicUsize::new(0));
+    {
+        let sh = shared.clone();
+        let tx = tx.clone();
+        let pending = asr_pending.clone();
+        std::thread::spawn(move || asr_queue_worker(asr_rx, sh, tx, pending));
+    }
     let mut app = App {
         shared,
         tx,
+        asr_tx,
+        asr_pending,
+        pending_pastes: VecDeque::new(),
+        pending_paste_seqs: HashSet::new(),
         window: None,
         webview: None,
         bar: None,
@@ -4129,6 +4326,46 @@ impl ProgressGate {
     }
 }
 
+fn asr_queue_worker(
+    rx: mpsc::Receiver<QueuedUtterance>,
+    sh: Arc<Shared>,
+    tx: Sender<Cmd>,
+    pending: Arc<AtomicUsize>,
+) {
+    while let Ok(u) = rx.recv() {
+        let cancel = AtomicBool::new(false);
+        match process_utterance(
+            &sh,
+            &u.samples,
+            u.rate,
+            u.seq,
+            &u.preview_text,
+            &cancel,
+            true,
+        ) {
+            Ok((js, _n, _ms)) => {
+                let _ = tx.send(Cmd::Eval(js));
+            }
+            Err(e) => {
+                let msg = format!("{e}");
+                let _ = append_log(
+                    &sh.root,
+                    &format!("[{}] [utterance] error: {msg}", now_cn().0),
+                );
+                let js = serde_json::to_string(&msg).unwrap();
+                let _ = tx.send(Cmd::Eval(format!("__realToast({js},'err')")));
+                let _ = tx.send(Cmd::PreviewError {
+                    seq: u.seq,
+                    msg: msg.clone(),
+                });
+            }
+        }
+        if pending.fetch_sub(1, AO::SeqCst) == 1 {
+            let _ = tx.send(Cmd::RecBusyDone);
+        }
+    }
+}
+
 fn process_utterance(
     sh: &Arc<Shared>,
     samples: &[f32],
@@ -4136,6 +4373,7 @@ fn process_utterance(
     preview_seq: u64,
     preview_text: &str,
     cancel: &AtomicBool,
+    queued: bool,
 ) -> anyhow::Result<(String, usize, u64)> {
     let root = sh.root.clone();
     let check_cancel = || -> anyhow::Result<()> {
@@ -4389,12 +4627,20 @@ fn process_utterance(
     let chars = text.chars().count();
     let delivery_payload = format!("{{\"mode\":\"{}\",\"chars\":{}}}", delivery_mode, chars);
     let state_msg = format!("完成 · 耗时{ms}ms");
+    let state_js = if queued {
+        String::new()
+    } else {
+        format!(
+            ";__realState('idle',{})",
+            serde_json::to_string(&state_msg).unwrap()
+        )
+    };
     Ok((
         format!(
-            "__realResult({}, {});__realState('idle',{})",
+            "__realResult({}, {}){}",
             serde_json::to_string(&entry).unwrap(),
             delivery_payload,
-            serde_json::to_string(&state_msg).unwrap()
+            state_js
         ),
         chars,
         ms,

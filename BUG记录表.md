@@ -95,6 +95,7 @@
 | BUG-086 | 长句后短句预览已出字，离线 VAD 误判“没收到声音” | Major | CLOSED（预览兜底；根因待更多样本） | 0.2.0-beta.1 | 偶发 | AI | beta2 |
 | BUG-087 | 右 Alt 在 Chrome/Edge 松键后焦点跳到“设置及更多”，预览粘贴落不到输入框 | Major | CLOSED | 0.2.0-beta.5 | 右 Alt + Chrome/Edge | 用户 2026-12-08 | BUG-088 |
 | BUG-088 | UIA caret 只从顶层窗口取 TextPattern，Chrome/Edge 取不到光标，预览回退底部 | Major | CLOSED | 0.2.0-beta.5 | preview_pos=caret + Chrome/Edge | AI | BUG-087 |
+| BUG-089 | 预览忙碌时拒绝第二段；第一段在按住 Alt 时粘贴落空丢失 | Major | CLOSED | 0.2.0-beta.5 | 右 Alt 连续说 + preview | 用户 2026-12-08 | BUG-087 |
 
 > 严重度参考：Blocker=完全不可用；Critical=主功能坏无绕行；Major=主功能坏有绕行；Normal=一般；Minor=体验/文案。
 
@@ -1509,6 +1510,16 @@
 **处置**：UIA 改为优先 `GetFocusedElement`，先试自身 TextPattern，再在焦点元素子树找 Edit/Document 的 TextPattern；顶层窗口只作最后回退，避免焦点在浏览器菜单时误取地址栏。
 
 **验证**：Edge 文本框 UIA caret 正常，预览位于 `textarea(418,384,526,146)` 上方 `(245,286)-(765,376)`；记事本 Win32 caret 中心差 0.5px。证据 `docs/evidence/2026-12-08-preview-caret/`。
+
+### BUG-089 · 连续说话时第二段接不上，第一段结果丢失
+
+**Overview**：第一段松键后还在识别，用户马上按右 Alt 说第二段；第二段被 `rec_busy` 拒绝没有录，第一段结果又在用户按住 Alt 时粘贴，落不进对话框。
+
+**根因**：忙碌时 StartRec/ToggleRec/球点击直接拒绝；预览只有一个 `preview_seq`，第二段重臂会清空并递增 seq，第一段离线结果因 seq 不匹配被丢弃；粘贴时 Alt 仍按下，Ctrl+V 被浏览器菜单/焦点吃掉。
+
+**处置**：预览模式允许 rec_busy 时开始下一段；新增单 ASR worker 队列，音频带 seq 串行识别；旧 seq 结果进入 `pending_pastes`，等当前录音停止且 Alt 松开后按序粘贴；StartRec 重臂前先扣住已显示未粘贴的上一段；队列期间 Bar/orb 状态不覆盖当前录音。
+
+**验证**：中文两段连续（第二段在第一段停录约 120ms 后开始）无 `StartRec rejected`；第一段 `[queue] hold seq=1`、第二段停录 `[queue] paste seq=1`；第二段流式预览 3→28 字；目标顺序第一段索引 11、第二段 23，历史 2 条。证据 `docs/evidence/2026-12-08-continuous-queue/`。
 
 ## 三、已修复记录
 > 根因/修复/验证详见上文各条「处置」；证据统一存 `docs/evidence/2026-11-21-*/`。此处不重复列表，避免编号重号。

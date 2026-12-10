@@ -250,6 +250,11 @@ pub fn focus_hwnd(h: isize) -> Option<isize> {
     }
 }
 
+pub fn alt_down() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    unsafe { (GetAsyncKeyState(0x12) as u16 & 0x8000) != 0 }
+}
+
 pub fn modifier_state() -> String {
     use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
     let down = |v: i32| unsafe { (GetAsyncKeyState(v) as u16 & 0x8000) != 0 };

@@ -1,0 +1,16 @@
+﻿{
+    "ok":  true,
+    "typed":  "QUEUE_TEST_开放时间：早上9点至下。下午5点是这个产品的制作人现在我们要交给。",
+    "first":  "开放时间：早上9点至下。",
+    "second":  "下午5点是这个产品的制作人现在我们要交给。",
+    "firstIndex":  11,
+    "secondIndex":  23,
+    "prefixOk":  true,
+    "bothOk":  true,
+    "orderOk":  true,
+    "startRejectedBusy":  0,
+    "queueHold":  1,
+    "queuePaste":  1,
+    "historyCount":  2,
+    "logTail":  "\n[16:58:15] [single] 全局单例已获取 pid=12204\n[16:58:15] 键盘钩子已装载，热键 AltRight\n[16:58:15] [test] --no-tray，跳过托盘（保留全局钩子）\n[16:58:15] [preview] engine prewarm started\n[16:58:15] [update] throttled\n[16:58:15] [preview] webview ready\n[16:58:17] [preview] 流式引擎就绪 \n[16:58:19] trigger StartRec\n[16:58:19] [preview] target 0x110556 \"*无标题 - 记事本\" [\"Notepad\"]\n[16:58:23] [preview] first partial seq=1 2字\n[16:58:25] trigger StopRec\n[16:58:25] [preview] finished seq=1 8字\n[16:58:25] [gate] peak=0.0564 floor=0.0000 active=2400ms voiced=1910ms accepted=true preview=9字\n[16:58:25] [asr] start engine=sensevoice audio=3530ms timeout=30000ms\n[16:58:25] trigger StartRec\n[16:58:25] [preview] target 0x110556 \"*无标题 - 记事本\" [\"Notepad\"]\n[16:58:28] [asr] done ms=2711\n[16:58:28] [out] start mode=preview chars=12\n[16:58:28] 预览定稿 12字 纠错0处（等待发送动画/粘贴）\n[16:58:28] [queue] hold seq=1 12字\n[16:58:28] 识别完成 2711ms 纠错0处 输出12字 \n[16:58:28] [preview] first partial seq=2 3字\n[16:58:33] trigger StopRec\n[16:58:33] [gate] peak=0.0396 floor=0.0000 active=960ms voiced=740ms accepted=true preview=25字\n[16:58:33] [asr] start engine=sensevoice audio=5630ms timeout=30000ms\n[16:58:33] [queue] paste seq=1 12字 target=0x110556 \"*无标题 - 记事本\" [\"Notepad\"]\n[16:58:33] [preview] finished seq=2 28字\n[16:58:34] [asr] done ms=1806\n[16:58:34] [out] start mode=preview chars=21\n[16:58:34] 预览定稿 21字 纠错0处（等待发送动画/粘贴）\n[16:58:34] 识别完成 1806ms 纠错0处 输出21字 \n[16:58:35] [preview] paste 21字 target=0x110556 \"*无标题 - 记事本\" [\"Notepad\"] fg=0x110556 \"*无标题 - 记事本\" [\"Notepad\"] focus=0x5056a \"\" [\"Edit\"] caret=0x5056a \"\" [\"Edit\"] alt=false lalt=false ralt=false ctrl=false shift=false\n[16:58:35] [preview] anim done float\n[16:58:35] [preview] done seq=2 ok=true 已发送"
+}
