@@ -94,12 +94,23 @@ function connect(url) {
     await sleep(120);
     const s4 = await snap();
 
+    // 5) 还没出字时也要有闪烁光标，用户知道它在听
+    await ev(`window.__pvArm({msg:'正在听…'});true`);
+    await sleep(80);
+    const s5 = JSON.parse(await ev(`JSON.stringify({
+      caret:!!document.querySelector('#txt .scaret'),
+      anim:document.querySelector('#txt .scaret')?getComputedStyle(document.querySelector('#txt .scaret')).animationName:'',
+      text:document.querySelector('#txt').textContent,
+      state:document.querySelector('.card').dataset.state
+    })`));
+
     const result = {
       ok: s1.text.includes('你好') && s1.state !== 'hidden' && !s1.pvout &&
         s2.state === 'armed' && !s2.pvout &&
         s3.text.includes('晚到') && (s3.state === 'listening' || s3.state === 'armed') && !s3.pvout &&
-        s4.text.includes('前文很好') && s4.meta.includes('快速结果'),
-      s1, s2, s3, s4,
+        s4.text.includes('前文很好') && s4.meta.includes('快速结果') &&
+        s5.caret && s5.anim.includes('pvblink') && s5.text === '' && s5.state === 'armed',
+      s1, s2, s3, s4, s5,
     };
     fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify(result, null, 2));
     console.log(JSON.stringify(result, null, 2));

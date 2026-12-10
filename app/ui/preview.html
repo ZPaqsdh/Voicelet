@@ -245,7 +245,7 @@
   }
   window.__pvArm=function(cfg){
     cfg=cfg||{}; cancelHide(); clearSendClass(); setState('armed'); setVoice('0'); setMeta(cfg.msg||'正在听…');
-    clearText(); S.sent=false; S.text=''; S.final='';
+    clearText(); ensureCaret(); S.caret.style.display=''; S.sent=false; S.text=''; S.final='';
     var ck=card.querySelector('.check');
     if(ck) ck.style.display='';
     if(cfg.theme){S.theme=cfg.theme; document.documentElement.dataset.theme=cfg.theme;}
@@ -255,7 +255,7 @@
   window.__pvState=function(st,msg){
     clearSendClass(); setState(st||'listening');
     if(msg) setMeta(msg);
-    if(st==='armed'||st==='listening'){ if(!S.spans.length) setMeta(msg||'正在听…'); }
+    if(st==='armed'||st==='listening'){ if(!S.spans.length) setMeta(msg||'正在听…'); ensureCaret(); S.caret.style.display=''; }
     reportHeight();
   };
   window.__pvLevel=function(v){
@@ -263,7 +263,7 @@
     card.style.setProperty('--lv',v.toFixed(3));
     var on=v>0.035;
     setVoice(on);
-    if(on && S.state==='armed'){ setState('listening'); setMeta('正在听…'); }
+    if(on && S.state==='armed'){ setState('listening'); setMeta('正在听…'); ensureCaret(); S.caret.style.display=''; }
   };
   window.__pvPartial=function(text){
     cancelHide();
@@ -271,7 +271,7 @@
     if(S.state==='armed'){ setState('listening'); setMeta('正在听…'); }
     if(S.state==='listening'||S.state==='armed') renderPartial(text);
   };
-  window.__pvFinalizing=function(msg){ cancelHide(); clearSendClass(); setState('finalizing'); setMeta(msg||'识别中…'); reportHeight(); };
+  window.__pvFinalizing=function(msg){ cancelHide(); clearSendClass(); setState('finalizing'); setMeta(msg||'识别中…'); if(!S.spans.length){ ensureCaret(); S.caret.style.display=''; } reportHeight(); };
   window.__pvDraft=function(text){
     if(S.state!=='finalizing'&&S.state!=='listening'&&S.state!=='armed')return;
     text=String(text==null?'':text); if(!text.trim())return;
