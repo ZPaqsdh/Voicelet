@@ -5,6 +5,21 @@
 格式遵循 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/)，
 版本号遵循 [Semantic Versioning 2.0.0](https://semver.org/)。
 
+## [0.2.1-beta.2] - 2026-12-10
+
+### Added
+
+- 预览模型升级为 X-ASR 160ms 中英流式 int8（下载约 134MB，比旧模型更小）；旧的 Zipformer 模型保留回退，设置页可提示下载新版。
+- 预览首字时延与命中统计：日志新增 `first_ms`、`partial=hit/miss`；新增 `verify/preview-partial-stats.js`。
+- 新增 `verify/preview-short-check.ps1`（1 秒/2 秒中英文真实 WAV E2E）与 `verify/preview-arm-race-check.js`（WebView arm 竞态）。
+
+### Fixed
+
+- 预览窗有时只有“正在听…”没有文字：修复 WebView 未就绪时 arm 丢失、旧隐藏定时器覆盖新句、0 partial 时 live final 不回填草稿。
+- 快速连续说话时，新句开头音频被旧流吃掉：音频块带 seq、worker 先处理 Start/Stop 再喂音频，队列不再静默丢弃。
+- 录音/识别期间不再主动用 EcoQoS 降速；本机 `SetProcessInformation` 返回 false 已写入 `[eco]` 日志，实际降频能力另查。
+- 预览短句/英文：X-ASR 2 秒中英文样本 4/4 有字；1 秒样本 8/9 有字（剩余 1/9 为随机 0 字，继续观察）。
+
 ## [0.2.1-beta.1] - 2026-12-08
 
 ### Added

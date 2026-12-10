@@ -303,18 +303,26 @@ impl App {
             return;
         }
         let model_dir = cfg.model_dir(&self.shared.root);
-        if live_asr::find_preview_model(&model_dir).is_none() || self.live.is_some() {
+        let Some(model) = live_asr::find_preview_model(&model_dir) else {
+            return;
+        };
+        if self.live.is_some() {
             return;
         }
+        let _ = append_log(
+            &self.shared.root,
+            &format!(
+                "[{}] [preview] engine prewarm model={} current={}",
+                now_cn().0,
+                model.display(),
+                live_asr::is_current_preview_model(&model)
+            ),
+        );
         self.live = Some(live_asr::LivePreview::spawn(
             self.shared.program_root.clone(),
             model_dir,
             self.tx.clone(),
         ));
-        let _ = append_log(
-            &self.shared.root,
-            &format!("[{}] [preview] engine prewarm started", now_cn().0),
-        );
     }
 
     fn start_update_check(&self) {
@@ -1517,12 +1525,24 @@ impl ApplicationHandler<Cmd> for App {
             }
             Cmd::PreviewEngine { ok, msg } => {
                 self.preview_engine_ok = Some(ok);
+                let model = {
+                    let c = self.shared.cfg.lock().unwrap();
+                    live_asr::find_preview_model(&c.model_dir(&self.shared.root))
+                };
                 let _ = append_log(
                     &self.shared.root,
                     &format!(
-                        "[{}] [preview] 流式引擎{} {}",
+                        "[{}] [preview] 流式引擎{} model={} current={} {}",
                         now_cn().0,
                         if ok { "就绪" } else { "失败" },
+                        model
+                            .as_ref()
+                            .map(|p| p.display().to_string())
+                            .unwrap_or_default(),
+                        model
+                            .as_ref()
+                            .map(|p| live_asr::is_current_preview_model(p))
+                            .unwrap_or(false),
                         msg
                     ),
                 );

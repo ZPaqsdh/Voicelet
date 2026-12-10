@@ -40,6 +40,7 @@
 - [`2026-12-08-preview-3line/`](2026-12-08-preview-3line/)：预览正文固定 3 行、状态行独立、无滚动条
 - [`2026-12-08-preview-prewarm/`](2026-12-08-preview-prewarm/)：启动预加载预览引擎，首键前引擎就绪
 - [`2026-12-08-update-check/`](2026-12-08-update-check/)：更新检查纯函数、fixture 节流与关于页提示
+- [`2026-12-10-preview-reliability/`](2026-12-10-preview-reliability/)：预览 0 字/arm 竞态/连续听写音频 seq；X-ASR 模型对比与 E2E
 
 ## 已归档（不在仓库）
 

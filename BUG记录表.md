@@ -98,6 +98,9 @@
 | BUG-089 | 预览忙碌时拒绝第二段；第一段在按住 Alt 时粘贴落空丢失 | Major | CLOSED | 0.2.0-beta.5 | 右 Alt 连续说 + preview | 用户 2026-12-08 | BUG-087 |
 | BUG-090 | 流式预览引擎预加载后后台常占 CPU（10%/实测 45%） | Major | CLOSED | 0.2.0-beta.5 | 预览开启 + 窗口隐藏 | 用户 2026-12-08 | BUG-089 |
 | BUG-091 | 短句停录时 live final 已出 5–14 字，预览框仍停在 1–2 字或空白 | Major | CLOSED | 0.2.0-beta.5 | 短句 + preview | 用户 2026-12-08 | BUG-090 |
+| BUG-092 | 预览窗有时只有“正在听…”，流式模型 0 字；离线定稿正常 | Major | CLOSED（X-ASR 后 2s 4/4、1s 8/9；剩 1/9 随机 0） | 0.2.1-beta.1 | 短句/英文/偶发 | 用户 2026-12-10 | BUG-091 |
+| BUG-093 | WebView 未就绪时 arm 丢失，旧 hide 定时器覆盖新句，partial 全丢 | Major | CLOSED | 0.2.1-beta.1 | 冷启动首句/快速再按 | AI | BUG-091 |
+| BUG-094 | 快速连说时新句开头音频被喂给旧流，短句预览/识别缺头 | Major | CLOSED | 0.2.1-beta.1 | 连续说 0–300ms | 用户 2026-12-08 | BUG-089 |
 
 > 严重度参考：Blocker=完全不可用；Critical=主功能坏无绕行；Major=主功能坏有绕行；Normal=一般；Minor=体验/文案。
 
@@ -1542,6 +1545,38 @@
 **处置**：preview.html 新增 `__pvDraft`，仅 finalizing 时渲染 live final 为“快速结果 · 正在校对…”；`StreamOverlay::draft` 下发；`PreviewFinished` 在离线定稿未到前推送草稿并写 `[preview] draft` 日志；离线定稿仍用交叉淡入替换，晚到草稿不覆盖。
 
 **验证**：`verify/preview-draft-check.js` ok=true（1 字→12 字草稿→14 字定稿，迟到草稿不覆盖）；cargo 107+3+6；run-all PASS。证据 `docs/evidence/2026-12-08-preview-draft/`。极短（约 1 秒）live final=0 仍只能等离线定稿，需换流式模型才能彻底解决。
+
+### BUG-092 · 预览窗只有“正在听…”，流式模型 0 字
+
+**Overview**：0.2.1-beta.1 预览窗有时整段录音只显示“正在听…”，没有预览文字；同一次录音的离线定稿却有 15–22 字。
+
+**复现**：1 秒中文/英文 WAV 经 CABLE 播放触发右 Alt；日志出现 `accepted=true preview=0字`，随后离线定稿非空。旧日志 7 次同类样本（18:46:37 seq=54、17:23:25 seq=20、01:43:54 seq=53 等）。
+
+**根因**：预览专用 `streaming-zipformer-small-bilingual` 对短句/英文经常不吐 token；worker 只在 partial 非空时发送，窗口没有字可显示。另三条应用侧竞态见 BUG-093/094；录音中 EcoQoS 重新开启会雪上加霜。
+
+**处置**：预览模型换 X-ASR 160ms 中英流式 int8（134,370,008 字节；Apache-2.0）；`find_preview_model` 优先新模型、旧 Zipformer 保留回退；设置页对旧模型显示“可下载新版”。`Cmd::PreviewFinished` 在 live final 非空但无 partial 时先回填 partial、再推草稿；日志加 `first_ms` 与 `partial=hit/miss`。不伪造 partial，不改离线定稿链路。
+
+**验证**：spike 实测 1 秒中文/英文首 partial 1020/820ms、2 秒 1021/822ms，RTF 0.106–0.117；应用 E2E 2 秒中英文 4/4 有字，1 秒样本 8/9 有字（剩 1 条随机 0）；旧小模型基线 1 秒 3/9，531MB 大模型 1 秒 8/9 但 2 秒英文 0/2。证据 `docs/evidence/2026-12-10-preview-reliability/`。剩余 1/9 属 1 秒截断/模型波动，继续观察。
+
+### BUG-093 · WebView arm 丢失与旧 hide 定时器覆盖
+
+**Overview**：冷启动/快速再按时，预览窗可能已弹出但仍停在 HTML 默认“正在听…”，后续 partial 全部不渲染。
+
+**根因**：`show_preview_arm` 直接 eval `__pvArm`，WebView 未 ready 时静默失败；`__pvHide` 的 180ms 定时器会把紧接着的新 `__pvArm` 覆盖回 `hidden`；`__pvPartial` 只认 `armed/listening`。
+
+**处置**：`__pvArm`/`__pvPartial`/`__pvDraft` 统一取消旧 hide 定时器；`__pvPartial` 在 hidden 时自动恢复 armed；`StreamOverlay` 保存最近 arm/partial/draft/final，`Cmd::PreviewReady` 时 `replay_after_ready()` 补发。
+
+**验证**：`verify/preview-arm-race-check.js` ok=true（hide→50ms→arm→partial 仍显示“你好”；hide→立即 arm 260ms 后不回到 hidden；hidden 时收到 partial 自动恢复；录音阶段草稿可见）。证据同上。
+
+### BUG-094 · 快速连说时新句开头被旧流吃掉
+
+**Overview**：停录后 0–300ms 内再按热键，第二段开头若干音频被喂给旧 stream；短句 0 partial，或首字延迟。
+
+**根因**：音频 tap 为 `sync_channel(64)+try_send`，worker 先 drain 全部音频、后处理 Start/Stop；新 chunk 无 seq，无法区分新旧。
+
+**处置**：`AudioChunk{seq,samples}`；`Recorder::set_tap(...,seq)` 与容量 1024，丢弃计数；worker 先处理 Start/Stop 再喂音频，只接受当前 seq；Start 时丢弃旧 seq，Stop 只 drain 当前 seq。
+
+**验证**：`verify/continuous-queue-check.ps1` ok=true（两段 `queue hold/paste` 各 2、`StartRec rejected busy`=0、`first partial`/`draft` 均出现；第二段在首段 ASR 未完成时已出 1 字预览）。证据同上。
 
 ## 三、已修复记录
 > 根因/修复/验证详见上文各条「处置」；证据统一存 `docs/evidence/2026-11-21-*/`。此处不重复列表，避免编号重号。
