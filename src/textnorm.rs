@@ -811,6 +811,10 @@ fn is_protected(chars: &[char], start: usize, end: usize) -> bool {
 }
 
 fn single_digit_allowed(chars: &[char], start: usize, end: usize) -> bool {
+    // “两”保留为中文词（两个/两次/两点），不写成 2；两百/两千等仍然按数字转换。
+    if chars[start] == '两' {
+        return false;
+    }
     if start > 0 && chars[start - 1] == '第' {
         return true;
     }
@@ -833,6 +837,10 @@ fn single_digit_allowed(chars: &[char], start: usize, end: usize) -> bool {
 
 fn convert_no_point(run: &[char]) -> Option<String> {
     if run.is_empty() {
+        return None;
+    }
+    // 单字“两”是中文词，不转 2；时间路径（两点）也会走这里。
+    if run.len() == 1 && run[0] == '两' {
         return None;
     }
     let has_big_unit = run.iter().any(|c| matches!(c, '百' | '千' | '万' | '亿'));
@@ -1167,6 +1175,8 @@ pub fn selftest_report() -> (bool, String) {
         ("idiom2", "一下", "一下"),
         ("idiom3", "十分", "十分"),
         ("idiom4", "万一", "万一"),
+        ("liang-word", "两个", "两个"),
+        ("liang-num", "两百三十", "230"),
         ("caps", "HELLO MAER ARE YOU", "Hello Maer Are You"),
         ("acronym", "USE THE API AND PDF", "Use The API And PDF"),
         ("cjk-space", "你好HELLO", "你好 Hello"),
@@ -1373,6 +1383,12 @@ mod tests {
         assert_eq!(run("十字"), "十字");
         assert_eq!(run("百姓"), "百姓");
         assert_eq!(run("万能"), "万能");
+        // “两”是词，不转成 2；两百/两千这类数量仍转数字
+        assert_eq!(run("两个"), "两个");
+        assert_eq!(run("两次"), "两次");
+        assert_eq!(run("两点"), "两点");
+        assert_eq!(run("两百三十"), "230");
+        assert_eq!(run("两万"), "20000");
     }
 
     #[test]
