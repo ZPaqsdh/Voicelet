@@ -1285,8 +1285,16 @@ impl ApplicationHandler<Cmd> for App {
                 if let Some(r) = g.as_ref() {
                     if preview_on {
                         if let Some(live) = &self.live {
-                            r.set_tap(Some(live.audio_tx()));
+                            r.set_tap(Some(live.audio_tx()), self.preview_seq);
                             live.start(self.preview_seq, r.rate);
+                            let _ = append_log(
+                                &self.shared.root,
+                                &format!(
+                                    "[{}] [preview] tap start seq={}",
+                                    now_cn().0,
+                                    self.preview_seq
+                                ),
+                            );
                         }
                     }
                     r.start();
@@ -1321,19 +1329,33 @@ impl ApplicationHandler<Cmd> for App {
                 if let Some(it) = &self.tray_rec_item {
                     let _ = it.set_text("开始录音");
                 }
-                let (samples, rate) = {
+                let (samples, rate, dropped) = {
                     let g = self.shared.rec.lock().unwrap();
                     if let Some(r) = g.as_ref() {
-                        r.set_tap(None);
+                        r.set_tap(None, 0);
                     }
                     if let Some(live) = &self.live {
-                        live.stop();
+                        live.stop(self.preview_seq);
                     }
                     match g.as_ref() {
-                        Some(r) => (r.stop(), r.rate),
-                        None => (vec![], 48000),
+                        Some(r) => {
+                            let dropped = r.take_dropped();
+                            (r.stop(), r.rate, dropped)
+                        }
+                        None => (vec![], 48000, 0),
                     }
                 };
+                if dropped > 0 {
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!(
+                            "[{}] [preview] tap dropped {} chunks seq={}",
+                            now_cn().0,
+                            dropped,
+                            self.preview_seq
+                        ),
+                    );
+                }
                 if samples.len() < 1600 {
                     self.shared.rec_busy.store(false, Ordering::SeqCst);
                     self.eval("__realState('idle','未检测到语音')");

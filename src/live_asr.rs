@@ -14,6 +14,8 @@ use anyhow::{anyhow, bail, Context};
 use libloading::Library;
 use serde_json::{json, Value};
 
+use crate::audio::AudioChunk;
+
 #[derive(Default, Debug, Clone)]
 pub struct PartialResult {
     pub text: String,
@@ -384,20 +386,20 @@ impl Drop for LiveStream {
 
 enum LiveCmd {
     Start { seq: u64, rate: u32 },
-    Stop,
+    Stop { seq: u64 },
     Shutdown,
 }
 
 /// 长驻流式预览 worker：模型加载/识别都在独立线程，UI 线程只收命令。
 pub struct LivePreview {
-    audio_tx: SyncSender<Vec<f32>>,
+    audio_tx: SyncSender<AudioChunk>,
     ctrl_tx: Sender<LiveCmd>,
     _join: Option<JoinHandle<()>>,
 }
 
 impl LivePreview {
     pub fn spawn(root: PathBuf, model_dir: PathBuf, tx: Sender<crate::Cmd>) -> Self {
-        let (audio_tx, audio_rx) = mpsc::sync_channel::<Vec<f32>>(64);
+        let (audio_tx, audio_rx) = mpsc::sync_channel::<AudioChunk>(1024);
         let (ctrl_tx, ctrl_rx) = mpsc::channel::<LiveCmd>();
         let join = std::thread::Builder::new()
             .name("minivoco-live-asr".into())
@@ -410,7 +412,7 @@ impl LivePreview {
         }
     }
 
-    pub fn audio_tx(&self) -> SyncSender<Vec<f32>> {
+    pub fn audio_tx(&self) -> SyncSender<AudioChunk> {
         self.audio_tx.clone()
     }
 
@@ -418,8 +420,8 @@ impl LivePreview {
         let _ = self.ctrl_tx.send(LiveCmd::Start { seq, rate });
     }
 
-    pub fn stop(&self) {
-        let _ = self.ctrl_tx.send(LiveCmd::Stop);
+    pub fn stop(&self, seq: u64) {
+        let _ = self.ctrl_tx.send(LiveCmd::Stop { seq });
     }
 }
 
@@ -429,11 +431,19 @@ impl Drop for LivePreview {
     }
 }
 
+fn drain_audio(asr: &LiveAsr, stream: &LiveStream, seq: u64, rate: u32, rx: &Receiver<AudioChunk>) {
+    while let Ok(chunk) = rx.try_recv() {
+        if chunk.seq == seq {
+            asr.push(stream, rate, &chunk.samples);
+        }
+    }
+}
+
 fn live_worker(
     root: PathBuf,
     model_dir: PathBuf,
     tx: Sender<crate::Cmd>,
-    audio_rx: Receiver<Vec<f32>>,
+    audio_rx: Receiver<AudioChunk>,
     ctrl_rx: Receiver<LiveCmd>,
 ) {
     let asr = match LiveAsr::load(&root, &model_dir) {
@@ -457,14 +467,69 @@ fn live_worker(
     let mut rate = 16000u32;
     let mut last_text = String::new();
     let mut last_at = Instant::now() - Duration::from_secs(1);
+    let mut pending: Option<LiveCmd> = None;
     loop {
+        // 先处理 Start/Stop，再喂音频。快速“停-再按”时，新 seq 的
+        // 音频只能进新 stream，不能把旧 stream 的尾巴和新句开头混在一起。
+        loop {
+            let cmd = match pending.take() {
+                Some(c) => c,
+                None => match ctrl_rx.try_recv() {
+                    Ok(c) => c,
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => return,
+                },
+            };
+            match cmd {
+                LiveCmd::Start { seq: s, rate: r } => {
+                    if let Some(old) = stream.take() {
+                        drain_audio(&asr, &old, seq, rate, &audio_rx);
+                        let text = asr.finish(&old);
+                        let _ = tx.send(crate::Cmd::PreviewFinished { seq, text });
+                    }
+                    seq = s;
+                    rate = r;
+                    last_text.clear();
+                    last_at = Instant::now() - Duration::from_secs(1);
+                    match asr.start() {
+                        Ok(st) => {
+                            stream = Some(st);
+                            if let Some(st) = stream.as_ref() {
+                                drain_audio(&asr, st, seq, rate, &audio_rx);
+                            }
+                        }
+                        Err(e) => {
+                            stream = None;
+                            let _ = tx.send(crate::Cmd::PreviewError {
+                                seq: s,
+                                msg: format!("{e}"),
+                            });
+                        }
+                    }
+                }
+                LiveCmd::Stop { seq: s } => {
+                    if s != seq {
+                        continue;
+                    }
+                    if let Some(st) = stream.take() {
+                        drain_audio(&asr, &st, seq, rate, &audio_rx);
+                        let text = asr.finish(&st);
+                        let _ = tx.send(crate::Cmd::PreviewFinished { seq, text });
+                    }
+                }
+                LiveCmd::Shutdown => return,
+            }
+        }
         if let Some(st) = stream.as_ref() {
             let mut got = false;
             loop {
                 match audio_rx.try_recv() {
                     Ok(chunk) => {
+                        if chunk.seq != seq {
+                            continue;
+                        }
                         got = true;
-                        asr.push(st, rate, &chunk);
+                        asr.push(st, rate, &chunk.samples);
                     }
                     Err(TryRecvError::Empty) | Err(TryRecvError::Disconnected) => break,
                 }
@@ -492,37 +557,7 @@ fn live_worker(
             Duration::from_millis(120)
         };
         match ctrl_rx.recv_timeout(wait) {
-            Ok(LiveCmd::Start { seq: s, rate: r }) => {
-                if let Some(old) = stream.take() {
-                    let text = asr.finish(&old);
-                    let _ = tx.send(crate::Cmd::PreviewFinished { seq, text });
-                }
-                match asr.start() {
-                    Ok(st) => {
-                        stream = Some(st);
-                        seq = s;
-                        rate = r;
-                        last_text.clear();
-                        last_at = Instant::now() - Duration::from_secs(1);
-                    }
-                    Err(e) => {
-                        let _ = tx.send(crate::Cmd::PreviewError {
-                            seq: s,
-                            msg: format!("{e}"),
-                        });
-                    }
-                }
-            }
-            Ok(LiveCmd::Stop) => {
-                if let Some(st) = stream.take() {
-                    while let Ok(chunk) = audio_rx.try_recv() {
-                        asr.push(&st, rate, &chunk);
-                    }
-                    let text = asr.finish(&st);
-                    let _ = tx.send(crate::Cmd::PreviewFinished { seq, text });
-                }
-            }
-            Ok(LiveCmd::Shutdown) => break,
+            Ok(cmd) => pending = Some(cmd),
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }

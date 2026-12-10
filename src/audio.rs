@@ -1,6 +1,13 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex};
+
+#[derive(Clone, Debug)]
+pub struct AudioChunk {
+    pub seq: u64,
+    pub samples: Vec<f32>,
+}
 
 pub struct Recorder {
     /// 持有流句柄，drop 即停止采集
@@ -8,7 +15,9 @@ pub struct Recorder {
     stream: cpal::Stream,
     buf: Arc<Mutex<Vec<f32>>>,
     /// 实时预览 tap：录音回调只 try_send，绝不阻塞声卡线程。
-    tap: Arc<Mutex<Option<SyncSender<Vec<f32>>>>>,
+    tap: Arc<Mutex<Option<SyncSender<AudioChunk>>>>,
+    tap_seq: Arc<AtomicU64>,
+    dropped: Arc<AtomicU64>,
     pub rate: u32,
     /// 创建时使用的设备偏好（配置原值），用于判断"设置里换了设备"
     pub pref: String,
@@ -73,10 +82,14 @@ impl Recorder {
             buffer_size: cpal::BufferSize::Default,
         };
         let buf = Arc::new(Mutex::new(Vec::<f32>::new()));
-        let tap = Arc::new(Mutex::new(None::<SyncSender<Vec<f32>>>));
+        let tap = Arc::new(Mutex::new(None::<SyncSender<AudioChunk>>));
+        let tap_seq = Arc::new(AtomicU64::new(0));
+        let dropped = Arc::new(AtomicU64::new(0));
         let recording = Arc::new(Mutex::new(false));
         let b2 = buf.clone();
         let t2 = tap.clone();
+        let t3 = tap_seq.clone();
+        let d3 = dropped.clone();
         let r2 = recording.clone();
         let err_fn = |e| eprintln!("audio stream error: {e}");
         let push = move |data: &[f32]| {
@@ -92,7 +105,13 @@ impl Recorder {
             };
             b2.lock().unwrap().extend_from_slice(&mono);
             if let Some(tx) = t2.lock().unwrap().as_ref() {
-                let _ = tx.try_send(mono);
+                let chunk = AudioChunk {
+                    seq: t3.load(Ordering::Relaxed),
+                    samples: mono,
+                };
+                if tx.try_send(chunk).is_err() {
+                    d3.fetch_add(1, Ordering::Relaxed);
+                }
             }
         };
         let stream = match fmt {
@@ -124,13 +143,19 @@ impl Recorder {
             stream,
             buf,
             tap,
+            tap_seq,
+            dropped,
             rate,
             pref: dev_pref.to_string(),
             recording,
         })
     }
-    pub fn set_tap(&self, tx: Option<SyncSender<Vec<f32>>>) {
+    pub fn set_tap(&self, tx: Option<SyncSender<AudioChunk>>, seq: u64) {
+        self.tap_seq.store(seq, Ordering::Relaxed);
         *self.tap.lock().unwrap() = tx;
+    }
+    pub fn take_dropped(&self) -> u64 {
+        self.dropped.swap(0, Ordering::Relaxed)
     }
     pub fn start(&self) {
         self.buf.lock().unwrap().clear();
