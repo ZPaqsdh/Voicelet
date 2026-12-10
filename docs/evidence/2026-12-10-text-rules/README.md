@@ -28,12 +28,19 @@
 | HELLO MAER ARE YOU | Hello maer are you |
 | i am here | I am here |
 | visit https://example.com or mail a@b.com | Visit https://example.com or mail a@b.com |
+| 第一行内容（停顿 1.8s）第二行内容 | 第1行内容。第2行内容。（不换行） |
 
 ## 验证
 
 - `cargo test --workspace --release`：108 + 3 + 6 全过。
 - `voicelet.exe --textnorm-selftest`：全部 PASS（含 `liang-word`、`liang-num`、`liang-unit`、`unit-km`、`unit-kg`、`unit-km-word`、`unit-kg-word`）。
 - 关键单测：`textnorm::tests::number_context`、`correct::tests::english_sentence_case*`。
+
+## 换行
+
+- 长停顿不再自动换行：停顿只补 `。`/`，`，换行只保留原文已有换行。
+- 单测 `long_pause_adds_period_not_newline` 断言输出不含 `
+`。
 
 ## 边界
 
