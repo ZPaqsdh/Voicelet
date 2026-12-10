@@ -266,6 +266,11 @@
     if(S.state==='listening'||S.state==='armed') renderPartial(text);
   };
   window.__pvFinalizing=function(msg){ clearSendClass(); setState('finalizing'); setMeta(msg||'识别中…'); reportHeight(); };
+  window.__pvDraft=function(text){
+    if(S.state!=='finalizing')return;
+    text=String(text==null?'':text); if(!text.trim())return;
+    renderPartial(text); setMeta('快速结果 · 正在校对…');
+  };
   window.__pvFinal=function(p){
     p=p||{}; clearSendClass(); setState('correcting');
     renderFinal(p.text||'',p.hot||[],p.weak||[]);

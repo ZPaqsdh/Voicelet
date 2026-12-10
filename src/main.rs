@@ -1540,7 +1540,21 @@ impl ApplicationHandler<Cmd> for App {
                             text.chars().count()
                         ),
                     );
-                    self.last_preview = text;
+                    self.last_preview = text.clone();
+                    if !text.trim().is_empty() && self.preview_final_text.is_empty() {
+                        if let Some(s) = &self.stream {
+                            s.draft(&text);
+                        }
+                        let _ = append_log(
+                            &self.shared.root,
+                            &format!(
+                                "[{}] [preview] draft seq={} {}字",
+                                now_cn().0,
+                                seq,
+                                text.chars().count()
+                            ),
+                        );
+                    }
                 }
             }
             Cmd::PreviewError { seq, msg } => {

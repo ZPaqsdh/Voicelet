@@ -1,0 +1,21 @@
+{
+  "ok": true,
+  "before": {
+    "text": "前",
+    "state": "finalizing"
+  },
+  "draft": {
+    "text": "前文很好，今天天气不错",
+    "meta": "快速结果 · 正在校对…",
+    "state": "finalizing"
+  },
+  "final": {
+    "text": "千问很好，今天天气不错。",
+    "state": "correcting",
+    "old": 1
+  },
+  "late": {
+    "text": "千问很好，今天天气不错。",
+    "state": "correcting"
+  }
+}

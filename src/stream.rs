@@ -218,6 +218,10 @@ impl StreamOverlay {
         ));
     }
 
+    pub fn draft(&self, text: &str) {
+        self.eval(&format!("window.__pvDraft&&__pvDraft({});", js_str(text)));
+    }
+
     pub fn show_final(&mut self, text: &str, hot: &[(usize, usize)], weak: &[(usize, usize)]) {
         self.hide_seq.fetch_add(1, Ordering::SeqCst);
         let payload = serde_json::json!({"text": text, "hot": hot, "weak": weak});

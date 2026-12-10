@@ -1,0 +1,21 @@
+问题（用户 2026-12-08）：说快/短句时预览框只有“正在听”或 1–2 个字，停录后要等离线定稿才出完整文字，体验差。
+
+日志证据：
+- 17:38:34 StartRec → 17:38:35 first partial 2字 → 17:38:36 StopRec → live finished 7字；预览框仍停在 2 字，直到离线定稿。
+- 17:39:15 StartRec → 17:39:16 first partial 1字 → 17:39:19 StopRec → live finished 18字；同样只显示 1 字。
+- 17:16:21 短句 first partial 1字 → finished 2字。
+- 极短（约 1 秒）会出现 live finished 0字，这是流式模型下限，不是引擎加载。
+
+根因：Cmd::PreviewFinished 只把 live final 写进 last_preview，没有推回预览窗；预览窗 finalizing 状态只更新 meta。
+
+修复：
+- preview.html 新增 __pvDraft(text)：仅在 finalizing 状态把 live final 渲染成草稿，meta 保持“快速结果 · 正在校对…”。
+- StreamOverlay::draft 下发 __pvDraft。
+- Cmd::PreviewFinished 若当前 seq、快照非空且离线定稿尚未到达，调用 draft 并写日志 [preview] draft seq=…；离线定稿到达后仍走 __pvFinal 交叉淡入，晚到的草稿不会覆盖定稿。
+
+验证：
+- verify/preview-draft-check.js ok=true：finalizing 下 1 字 → 草稿 12 字，meta 正确；离线定稿 14 字替换；定稿后迟到草稿不覆盖。
+- cargo test --workspace：107 + 3 + 6 全过；run-all PASS。
+- 生产 beta.5 已部署 PID 36084；短句实机待用户复听，日志会新增 [preview] draft。
+
+残余：约 1 秒以内的极短句，流式模型可能 live final=0，仍只能等离线定稿；要彻底解决需换更快/更适合短句的流式模型。

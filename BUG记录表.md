@@ -97,6 +97,7 @@
 | BUG-088 | UIA caret 只从顶层窗口取 TextPattern，Chrome/Edge 取不到光标，预览回退底部 | Major | CLOSED | 0.2.0-beta.5 | preview_pos=caret + Chrome/Edge | AI | BUG-087 |
 | BUG-089 | 预览忙碌时拒绝第二段；第一段在按住 Alt 时粘贴落空丢失 | Major | CLOSED | 0.2.0-beta.5 | 右 Alt 连续说 + preview | 用户 2026-12-08 | BUG-087 |
 | BUG-090 | 流式预览引擎预加载后后台常占 CPU（10%/实测 45%） | Major | CLOSED | 0.2.0-beta.5 | 预览开启 + 窗口隐藏 | 用户 2026-12-08 | BUG-089 |
+| BUG-091 | 短句停录时 live final 已出 5–14 字，预览框仍停在 1–2 字或空白 | Major | CLOSED | 0.2.0-beta.5 | 短句 + preview | 用户 2026-12-08 | BUG-090 |
 
 > 严重度参考：Blocker=完全不可用；Critical=主功能坏无绕行；Major=主功能坏有绕行；Normal=一般；Minor=体验/文案。
 
@@ -1531,6 +1532,16 @@
 **处置**：保留预加载以满足“首字无感、不空白、热键 <1 秒”的硬规则；主窗/预览/语音条/悬浮球隐藏时同步 `webview.set_visible(false)`；预览隐藏下发 `reduce_motion`；主窗隐藏加 `win-paused` 暂停 CSS；悬浮球隐藏不 tick；窗口隐藏/空闲用 EcoQoS 降频，StartRec/ShowWindow 立即恢复全速。
 
 **验证**：隐藏状态总 CPU 45%→0.6%（引擎仍加载，无冷启动）；降频状态右 Alt StartRec 延迟 294ms；预览框立即出现。证据 `docs/evidence/2026-12-08-hidden-webview-cpu/`、`docs/evidence/2026-12-08-eco-qos/`。
+
+### BUG-091 · 短句停录时 live final 已出但预览框不显示
+
+**Overview**：说快/短句时预览框只有 1–2 个字或“正在听”，停录后要等离线定稿才出完整文字；日志里 live finished 已经有 5–14 字。
+
+**根因**：`Cmd::PreviewFinished` 只把 live final 写进 `last_preview`，没有推回预览窗；预览窗在 finalizing 状态只更新 meta，所以草稿文字停在 partial。
+
+**处置**：preview.html 新增 `__pvDraft`，仅 finalizing 时渲染 live final 为“快速结果 · 正在校对…”；`StreamOverlay::draft` 下发；`PreviewFinished` 在离线定稿未到前推送草稿并写 `[preview] draft` 日志；离线定稿仍用交叉淡入替换，晚到草稿不覆盖。
+
+**验证**：`verify/preview-draft-check.js` ok=true（1 字→12 字草稿→14 字定稿，迟到草稿不覆盖）；cargo 107+3+6；run-all PASS。证据 `docs/evidence/2026-12-08-preview-draft/`。极短（约 1 秒）live final=0 仍只能等离线定稿，需换流式模型才能彻底解决。
 
 ## 三、已修复记录
 > 根因/修复/验证详见上文各条「处置」；证据统一存 `docs/evidence/2026-11-21-*/`。此处不重复列表，避免编号重号。
