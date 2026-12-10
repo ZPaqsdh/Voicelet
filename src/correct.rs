@@ -128,11 +128,13 @@ fn lower_acronym(word: &str) -> Option<String> {
     Some(out)
 }
 
-/// 英文 Title Case：全小写词首字母大写；全大写词转 Title Case（缩写白名单除外）；
-/// 混合大小写词（GitHub/iPhone）保持。跳过 URL/邮箱/代码/路径/数字/下划线/连字符。
+/// 英文句首大小写：只有句首、换行后、句末标点后的第一个词大写；
+/// 缩写白名单始终大写；混合大小写专名（GitHub/iPhone）保持。
+/// 跳过 URL/邮箱/代码/路径/数字/下划线/连字符。
 pub fn capitalize_english_words(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len() + 4);
+    let mut sentence_start = true;
     let mut i = 0usize;
     while i < chars.len() {
         let c = chars[i];
@@ -159,7 +161,16 @@ pub fn capitalize_english_words(text: &str) -> String {
                 for ch in &chars[start..end] {
                     out.push(*ch);
                 }
-            } else if all_upper {
+                i = end;
+                continue;
+            }
+            if let Some(pronoun) = pronoun_case(&word) {
+                out.push_str(&pronoun);
+                sentence_start = false;
+                i = end;
+                continue;
+            }
+            if all_upper {
                 let key = word.to_ascii_uppercase();
                 let base = key.strip_suffix("'S").unwrap_or(&key);
                 if ACRONYMS.contains(&key.as_str()) {
@@ -177,16 +188,16 @@ pub fn capitalize_english_words(text: &str) -> String {
                         }
                     }
                 } else {
-                    // HELLO / DON'T -> Hello / Don't
+                    // HELLO -> Hello（句首） / hello（句中）
                     let mut first_letter = true;
                     for ch in &chars[start..end] {
                         if ch.is_ascii_alphabetic() {
-                            if first_letter {
+                            if sentence_start && first_letter {
                                 out.push(ch.to_ascii_uppercase());
-                                first_letter = false;
                             } else {
                                 out.push(ch.to_ascii_lowercase());
                             }
+                            first_letter = false;
                         } else {
                             out.push(*ch);
                         }
@@ -195,9 +206,13 @@ pub fn capitalize_english_words(text: &str) -> String {
             } else if all_lower {
                 if let Some(acronym) = lower_acronym(&word) {
                     out.push_str(&acronym);
-                } else {
+                } else if sentence_start {
                     out.push(chars[start].to_ascii_uppercase());
                     for ch in &chars[start + 1..end] {
+                        out.push(*ch);
+                    }
+                } else {
+                    for ch in &chars[start..end] {
                         out.push(*ch);
                     }
                 }
@@ -207,13 +222,35 @@ pub fn capitalize_english_words(text: &str) -> String {
                     out.push(*ch);
                 }
             }
+            sentence_start = false;
             i = end;
         } else {
             out.push(c);
+            let ascii_end = matches!(c, '.' | '!' | '?')
+                && chars
+                    .get(i + 1)
+                    .map(|n| n.is_whitespace() || matches!(n, '"' | '”' | '）' | ')' | ']'))
+                    .unwrap_or(true);
+            if ascii_end || matches!(c, '。' | '！' | '？' | '\n') {
+                sentence_start = true;
+            }
             i += 1;
         }
     }
     out
+}
+
+/// I / I'm / I've / I'll / I'd 始终大写，不按句首位置决定。
+fn pronoun_case(word: &str) -> Option<String> {
+    let up = word.to_ascii_uppercase().replace('’', "'");
+    match up.as_str() {
+        "I" => Some("I".into()),
+        "I'M" => Some("I'm".into()),
+        "I'VE" => Some("I've".into()),
+        "I'LL" => Some("I'll".into()),
+        "I'D" => Some("I'd".into()),
+        _ => None,
+    }
 }
 
 fn cap_context_skip(chars: &[char], start: usize, end: usize) -> bool {
@@ -536,15 +573,19 @@ mod tests {
     }
 
     #[test]
-    fn english_title_case_each_word() {
-        assert_eq!(capitalize_english_words("hello world"), "Hello World");
+    fn english_sentence_case() {
+        assert_eq!(capitalize_english_words("hello world"), "Hello world");
         assert_eq!(capitalize_english_words("hello. world"), "Hello. World");
-        assert_eq!(capitalize_english_words("don't stop"), "Don't Stop");
+        assert_eq!(capitalize_english_words("don't stop"), "Don't stop");
         assert_eq!(
             capitalize_english_words("你好 hello，world。hello."),
-            "你好 Hello，World。Hello."
+            "你好 Hello，world。Hello."
         );
-        assert_eq!(capitalize_english_words("i am here"), "I Am Here");
+        assert_eq!(capitalize_english_words("i am here"), "I am here");
+        assert_eq!(
+            capitalize_english_words("hello\nworld. next"),
+            "Hello\nWorld. Next"
+        );
     }
 
     #[test]
@@ -552,21 +593,22 @@ mod tests {
         assert_eq!(capitalize_english_words("ppt"), "PPT");
         assert_eq!(capitalize_english_words("api html pdf"), "API HTML PDF");
         assert_eq!(capitalize_english_words("ppt's"), "PPT's");
-        assert_eq!(capitalize_english_words("it ok"), "It Ok");
+        assert_eq!(capitalize_english_words("it ok"), "It ok");
         assert_eq!(capitalize_english_words("hello"), "Hello");
         assert_eq!(capitalize_english_words("GitHub iPhone"), "GitHub iPhone");
+        assert_eq!(capitalize_english_words("i'm here"), "I'm here");
     }
 
     #[test]
-    fn english_title_case_skips_mixed_and_code() {
+    fn english_sentence_case_skips_mixed_and_code() {
         assert_eq!(
             capitalize_english_words("GitHub iPhone API"),
             "GitHub iPhone API"
         );
-        assert_eq!(capitalize_english_words("HELLO hello"), "Hello Hello");
+        assert_eq!(capitalize_english_words("HELLO hello"), "Hello hello");
         assert_eq!(
             capitalize_english_words("visit https://example.com or mail a@b.com"),
-            "Visit https://example.com Or Mail a@b.com"
+            "Visit https://example.com or mail a@b.com"
         );
         assert_eq!(
             capitalize_english_words("foo_bar file.txt v1.2 1st"),
@@ -576,21 +618,21 @@ mod tests {
     }
 
     #[test]
-    fn english_all_caps_becomes_title_case() {
+    fn english_all_caps_becomes_sentence_case() {
         assert_eq!(
             capitalize_english_words("HELLO MAER ARE YOU"),
-            "Hello Maer Are You"
+            "Hello maer are you"
         );
-        assert_eq!(capitalize_english_words("DON'T STOP"), "Don't Stop");
-        assert_eq!(capitalize_english_words("I AM"), "I Am");
+        assert_eq!(capitalize_english_words("DON'T STOP"), "Don't stop");
+        assert_eq!(capitalize_english_words("I AM"), "I am");
         assert_eq!(
             capitalize_english_words("USE THE API AND PDF"),
-            "Use The API And PDF"
+            "Use the API and PDF"
         );
         assert_eq!(capitalize_english_words("API'S CPU URL"), "API's CPU URL");
         assert_eq!(
             capitalize_english_words("THE TRIVBAL CHIEF"),
-            "The Trivbal Chief"
+            "The trivbal chief"
         );
     }
 

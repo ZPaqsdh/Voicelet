@@ -46,13 +46,13 @@ pub struct Settings {
     /// 已废弃：旧版“句尾标点”开关，仅为兼容旧配置保留，不再影响输出。
     #[serde(default = "d_true")]
     pub punc: bool,
-    /// 英文每个单词首字母大写（默认开启）
+    /// 英文句首/专名/缩写大小写（默认开启）
     #[serde(default = "d_true")]
     pub en_cap: bool,
     /// 自动标点/断句：按停顿补逗号、句末标点/换行（默认开启）
     #[serde(default = "d_true")]
     pub auto_punc: bool,
-    /// 汉语数字转阿拉伯（默认开启）
+    /// 汉语数字转阿拉伯；单位词保留（默认开启）
     #[serde(default = "d_true")]
     pub arabic_num: bool,
     pub fuzzy: bool,

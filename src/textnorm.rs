@@ -144,20 +144,61 @@ fn is_unit_after_number(c: char) -> bool {
             | '楼'
             | '层'
             | '斤'
+            | '两'
             | '米'
             | '度'
+            | '公'
+            | '克'
+            | '升'
+            | '瓦'
+            | '安'
+            | '伏'
+            | '欧'
+            | '赫'
+            | '帕'
+            | '焦'
+            | '卡'
+            | '牛'
+            | '平'
+            | '立'
+            | '英'
+            | '摄'
+            | '华'
+            | '厘'
+            | '毫'
+            | '微'
             | '%'
     )
 }
 
 /// 单字“十/百/千/万/亿”只有在明确的数字语境里才转阿拉伯数字。
 /// “千问、百度、千米、千克、十字、百姓、万能”里的单位字不是数字，必须原样保留。
+fn fixed_unit_prefix(chars: &[char], start: usize, end: usize) -> bool {
+    if end != start + 1 {
+        return false;
+    }
+    let first = chars[start];
+    let rest: String = chars[end..].iter().take(3).collect();
+    match first {
+        '千' => [
+            "米", "克", "瓦", "卡", "赫", "焦", "牛", "伏", "欧", "帕", "字节", "乏",
+        ]
+        .iter()
+        .any(|u| rest.starts_with(u)),
+        '百' => rest.starts_with("帕"),
+        _ => false,
+    }
+}
+
 fn standalone_unit_allowed(chars: &[char], start: usize, end: usize) -> bool {
     if end != start + 1 || !is_cn_unit(chars[start]) {
         return true;
     }
     if start > 0 && chars[start - 1] == '第' {
         return true;
+    }
+    if fixed_unit_prefix(chars, start, end) {
+        return false;
     }
     matches!(
         chars.get(end),
@@ -187,6 +228,28 @@ fn standalone_unit_allowed(chars: &[char], start: usize, end: usize) -> bool {
                 | '斤'
                 | '周'
                 | '期'
+                | '两'
+                | '公'
+                | '米'
+                | '克'
+                | '升'
+                | '瓦'
+                | '安'
+                | '伏'
+                | '欧'
+                | '赫'
+                | '帕'
+                | '焦'
+                | '卡'
+                | '牛'
+                | '平'
+                | '立'
+                | '英'
+                | '摄'
+                | '华'
+                | '厘'
+                | '毫'
+                | '微'
         )
     )
 }
@@ -628,6 +691,14 @@ pub fn arabic_numbers(text: &str) -> String {
             j += 1;
         }
         while j < chars.len() && is_cn_num(chars[j]) {
+            // “五两/十两”里的“两”是重量单位，不是数字 2；
+            // “两百/两千/两万”里的“两”继续当数字。
+            if chars[j] == '两' && j > start {
+                let next = chars.get(j + 1).copied();
+                if !matches!(next, Some('十' | '百' | '千' | '万' | '亿')) {
+                    break;
+                }
+            }
             j += 1;
         }
         if j == start || (j == start + 1 && chars[start] == '负') {
@@ -953,11 +1024,17 @@ fn parse_place(run: &[char]) -> Option<u64> {
             section = section.saturating_add(number.saturating_mul(unit));
             number = 0;
         } else if c == '万' {
+            if number == 0 && section == 0 && total == 0 {
+                number = 1;
+            }
             section = section.saturating_add(number);
             total = total.saturating_add(section.saturating_mul(10_000));
             section = 0;
             number = 0;
         } else if c == '亿' {
+            if number == 0 && section == 0 && total == 0 {
+                number = 1;
+            }
             section = section.saturating_add(number);
             total = total.saturating_add(section.saturating_mul(100_000_000));
             section = 0;
@@ -1177,8 +1254,13 @@ pub fn selftest_report() -> (bool, String) {
         ("idiom4", "万一", "万一"),
         ("liang-word", "两个", "两个"),
         ("liang-num", "两百三十", "230"),
-        ("caps", "HELLO MAER ARE YOU", "Hello Maer Are You"),
-        ("acronym", "USE THE API AND PDF", "Use The API And PDF"),
+        ("liang-unit", "五两", "5两"),
+        ("unit-km", "百公里", "100公里"),
+        ("unit-kg", "三公斤", "3公斤"),
+        ("unit-km-word", "千米", "千米"),
+        ("unit-kg-word", "千克", "千克"),
+        ("caps", "HELLO MAER ARE YOU", "Hello maer are you"),
+        ("acronym", "USE THE API AND PDF", "Use the API and PDF"),
         ("cjk-space", "你好HELLO", "你好 Hello"),
         ("no-strip-when-off", "你好，世界。", "你好，世界。"),
         ("no-add-when-off", "你好世界", "你好世界"),
@@ -1389,6 +1471,27 @@ mod tests {
         assert_eq!(run("两点"), "两点");
         assert_eq!(run("两百三十"), "230");
         assert_eq!(run("两万"), "20000");
+        // “两”作重量单位时，只转前面的数字
+        assert_eq!(run("二两"), "2两");
+        assert_eq!(run("五两"), "5两");
+        assert_eq!(run("十两"), "10两");
+        assert_eq!(run("一百两"), "100两");
+        // 单位保留中文；只转数字
+        assert_eq!(run("五公里"), "5公里");
+        assert_eq!(run("三公斤"), "3公斤");
+        assert_eq!(run("百公里"), "100公里");
+        assert_eq!(run("千公里"), "1000公里");
+        assert_eq!(run("万公里"), "10000公里");
+        assert_eq!(run("百米"), "100米");
+        assert_eq!(run("百克"), "100克");
+        assert_eq!(run("两斤"), "两斤");
+        assert_eq!(run("两块"), "两块");
+        assert_eq!(run("三块五"), "3块5");
+        // 固定单位词不拆成数字
+        assert_eq!(run("千米"), "千米");
+        assert_eq!(run("千克"), "千克");
+        assert_eq!(run("千瓦"), "千瓦");
+        assert_eq!(run("百度"), "百度");
     }
 
     #[test]
@@ -1400,9 +1503,9 @@ mod tests {
 
     #[test]
     fn capitalization() {
-        assert_eq!(run("HELLO MAER ARE YOU"), "Hello Maer Are You");
-        assert_eq!(run("USE THE API AND PDF"), "Use The API And PDF");
-        assert_eq!(run("DON'T STOP"), "Don't Stop");
+        assert_eq!(run("HELLO MAER ARE YOU"), "Hello maer are you");
+        assert_eq!(run("USE THE API AND PDF"), "Use the API and PDF");
+        assert_eq!(run("DON'T STOP"), "Don't stop");
     }
 
     #[test]

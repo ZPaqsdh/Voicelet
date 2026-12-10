@@ -805,8 +805,8 @@ html.dark .app{box-shadow:none}
           <div class="note">仅“模拟打字（直输）”生效；剪贴板粘贴为一次性上屏，速度不生效。</div>
           <div class="row switch-row"><span class="lbl">失败回退</span><label class="switch"><input type="checkbox" id="sw-fallback" checked><span class="track"></span><span class="sw-label">直输失败时自动改用剪贴板粘贴</span></label></div>
           <div class="row switch-row"><span class="lbl">自动标点/断句</span><label class="switch"><input type="checkbox" id="sw-autopunc" checked aria-label="自动标点与断句"><span class="track"></span><span class="sw-label">开：按停顿和语义补逗号、句末标点和断行；关：保留识别原文，不添加也不删除标点</span></label></div>
-          <div class="row switch-row"><span class="lbl">数字转阿拉伯</span><label class="switch"><input type="checkbox" id="sw-arabnum" checked aria-label="数字转阿拉伯"><span class="track"></span><span class="sw-label">时间/数量/日期/电话/纯数字串转阿拉伯；成语和固定词保留</span></label></div>
-          <div class="row switch-row"><span class="lbl">英文首字母</span><label class="switch"><input type="checkbox" id="sw-encap" checked aria-label="英文首字母大写"><span class="track"></span><span class="sw-label">HELLO→Hello；API/CPU/URL 等常用缩写保留；URL/邮箱/代码/混合大小写词跳过</span></label></div>
+          <div class="row switch-row"><span class="lbl">数字转阿拉伯</span><label class="switch"><input type="checkbox" id="sw-arabnum" checked aria-label="数字转阿拉伯"><span class="track"></span><span class="sw-label">时间/数量/日期/电话/纯数字串转阿拉伯；单位词保留（五公里→5公里，千米/千克不拆）；成语和固定词保留</span></label></div>
+          <div class="row switch-row"><span class="lbl">英文句首大小写</span><label class="switch"><input type="checkbox" id="sw-encap" checked aria-label="英文句首大小写"><span class="track"></span><span class="sw-label">hello world→Hello world；API/CPU/URL 等缩写保留；URL/邮箱/代码/混合大小写词跳过</span></label></div>
         </div>
       </section>
 
