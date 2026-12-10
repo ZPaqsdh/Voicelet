@@ -41,7 +41,7 @@ X-ASR 160ms spike（`--live-asr-test`，chunk 100ms）：
   - 1 秒 9 条：`accepted=9`，`previewZero=2`，`invisibleSeqs=[8]`；其余 first partial + draft 可见。
   - 2 秒 4 条：`previewZero=0`、`partialMiss=0`、`invisibleSeqs=[]`（英文 2/2、中文 2/2）。
 - `verify/continuous-queue-check.ps1`：`ok=true`，`firstPartials`/`drafts` 均出现，`queueHold=3`、`queuePaste=3`、`startRejectedBusy=0`；第二段在第一段 ASR 未完成时已出 1 字预览。
-- `verify/preview-arm-race-check.js`：`ok=true`，4 个场景（旧 hide、立即 arm、hidden partial、录音阶段 draft）全过。
+- `verify/preview-arm-race-check.js`：`ok=true`，6 个场景（旧 hide、立即 arm、hidden partial、录音阶段 draft、等待首字光标、finalizing 等待光标）全过；s5/s6 的 `#txt .scaret` 动画均为 `pvblink`。
 - `verify/preview-draft-check.js`：`ok=true`，含“无 partial 直接草稿”。
 - `cargo test --workspace --release`：108 + 3 + 6 全过。
 
