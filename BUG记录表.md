@@ -96,6 +96,7 @@
 | BUG-087 | 右 Alt 在 Chrome/Edge 松键后焦点跳到“设置及更多”，预览粘贴落不到输入框 | Major | CLOSED | 0.2.0-beta.5 | 右 Alt + Chrome/Edge | 用户 2026-12-08 | BUG-088 |
 | BUG-088 | UIA caret 只从顶层窗口取 TextPattern，Chrome/Edge 取不到光标，预览回退底部 | Major | CLOSED | 0.2.0-beta.5 | preview_pos=caret + Chrome/Edge | AI | BUG-087 |
 | BUG-089 | 预览忙碌时拒绝第二段；第一段在按住 Alt 时粘贴落空丢失 | Major | CLOSED | 0.2.0-beta.5 | 右 Alt 连续说 + preview | 用户 2026-12-08 | BUG-087 |
+| BUG-090 | 流式预览引擎预加载后后台常占 CPU（10%/实测 45%） | Major | CLOSED | 0.2.0-beta.5 | 预览开启 + 窗口隐藏 | 用户 2026-12-08 | BUG-089 |
 
 > 严重度参考：Blocker=完全不可用；Critical=主功能坏无绕行；Major=主功能坏有绕行；Normal=一般；Minor=体验/文案。
 
@@ -1520,6 +1521,16 @@
 **处置**：预览模式允许 rec_busy 时开始下一段；新增单 ASR worker 队列，音频带 seq 串行识别；旧 seq 结果进入 `pending_pastes`，等当前录音停止且 Alt 松开后按序粘贴；StartRec 重臂前先扣住已显示未粘贴的上一段；队列期间 Bar/orb 状态不覆盖当前录音。
 
 **验证**：中文两段连续（第二段在第一段停录约 120ms 后开始）无 `StartRec rejected`；第一段 `[queue] hold seq=1`、第二段停录 `[queue] paste seq=1`；第二段流式预览 3→28 字；目标顺序第一段索引 11、第二段 23，历史 2 条。证据 `docs/evidence/2026-12-08-continuous-queue/`。
+
+### BUG-090 · 流式预览引擎预加载后后台常占 CPU
+
+**Overview**：用户看到 Voicelet 后台常占 CPU，怀疑是模型预启动。实测所有窗口隐藏时 voicelet + WebView2 合计 >100%；隔离后确认主因是开机预加载的流式预览引擎，ONNX Runtime 线程即使不录音也自旋。
+
+**根因**：为让第一次按热键立刻出预览，启动时预加载了 Zipformer 流式引擎；ORT 线程池空闲仍自旋。另 Wry 只隐藏窗口、WebView2 controller 仍可见，隐藏页动画也继续跑。
+
+**处置**：保留预加载以满足“首字无感、不空白、热键 <1 秒”的硬规则；主窗/预览/语音条/悬浮球隐藏时同步 `webview.set_visible(false)`；预览隐藏下发 `reduce_motion`；主窗隐藏加 `win-paused` 暂停 CSS；悬浮球隐藏不 tick；窗口隐藏/空闲用 EcoQoS 降频，StartRec/ShowWindow 立即恢复全速。
+
+**验证**：隐藏状态总 CPU 45%→0.6%（引擎仍加载，无冷启动）；降频状态右 Alt StartRec 延迟 294ms；预览框立即出现。证据 `docs/evidence/2026-12-08-hidden-webview-cpu/`、`docs/evidence/2026-12-08-eco-qos/`。
 
 ## 三、已修复记录
 > 根因/修复/验证详见上文各条「处置」；证据统一存 `docs/evidence/2026-11-21-*/`。此处不重复列表，避免编号重号。

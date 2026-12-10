@@ -1,0 +1,15 @@
+问题（用户 2026-12-08 硬规则）：预览框必须始终预加载，按热键要立即有反应、不能空白，允许的延迟上限 1 秒；同时不希望后台常占 CPU。
+
+方案：保留流式预览引擎预加载（不冷启动），主窗隐藏/空闲时用 Windows EcoQoS（PROCESS_POWER_THROTTLING_EXECUTION_SPEED）给整个进程降频；按热键 StartRec 或显示主窗立即清除降频，引擎仍在内存，无需重新加载。
+
+实现：
+- set_eco_qos(bool)：SetProcessInformation(ProcessPowerThrottling)。
+- 主窗 Close/Hide、CloseRequested、start_hidden 后降频；ShowWindow、StartRec 时恢复全速；预览引擎就绪且主窗隐藏时降频；队列清空且无录音时按窗口是否隐藏再降频。
+- 隐藏 WebView（主窗/预览/语音条/球）和暂停隐藏页动画沿用上一轮修复。
+
+实测：
+- 隐藏 + 预览引擎仍加载：总 CPU 0.6%（修复前同状态约 45%，隐藏网页未真正隐藏时 >100%）。
+- 降频状态下发右 Alt：日志 trigger StartRec 延迟 294ms（<1s），预览框立即出现，无冷启动加载。
+- 预览首字/partial 仍取决于流式模型解码速度，但不再受引擎加载延迟影响。
+
+生产：beta.5 PID 23316（隐藏/降频运行），未发布。

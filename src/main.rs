@@ -791,6 +791,7 @@ impl App {
     }
 
     fn show_window(&self) {
+        set_eco_qos(false);
         if let Some(w) = &self.window {
             w.set_visible(true);
             w.set_minimized(false);
@@ -949,6 +950,14 @@ impl ApplicationHandler<Cmd> for App {
                     self.eval("__realState('idle')");
                     self.set_orb("idle");
                     self.try_drain_pending_pastes();
+                    let hidden = !self
+                        .window
+                        .as_ref()
+                        .and_then(|w| w.is_visible())
+                        .unwrap_or(false);
+                    if hidden {
+                        set_eco_qos(true);
+                    }
                 }
             }
             Cmd::CancelRec => {
@@ -1024,6 +1033,7 @@ impl ApplicationHandler<Cmd> for App {
             }
             Cmd::WinClose => {
                 self.eval("document.documentElement.classList.add('win-paused')");
+                set_eco_qos(true);
                 if let Some(w) = &self.window {
                     w.set_visible(false);
                 }
@@ -1042,6 +1052,7 @@ impl ApplicationHandler<Cmd> for App {
             Cmd::ShowWindow => self.show_window(),
             Cmd::HideWindow => {
                 self.eval("document.documentElement.classList.add('win-paused')");
+                set_eco_qos(true);
                 if let Some(w) = &self.window {
                     w.set_visible(false);
                 }
@@ -1152,6 +1163,7 @@ impl ApplicationHandler<Cmd> for App {
             }
             Cmd::StartRec => {
                 use std::sync::atomic::Ordering;
+                set_eco_qos(false);
                 let _ = append_log(
                     &self.shared.root,
                     &format!("[{}] trigger StartRec", now_cn().0),
@@ -1467,6 +1479,14 @@ impl ApplicationHandler<Cmd> for App {
                     ),
                 );
                 if ok {
+                    let hidden = !self
+                        .window
+                        .as_ref()
+                        .and_then(|w| w.is_visible())
+                        .unwrap_or(false);
+                    if hidden {
+                        set_eco_qos(true);
+                    }
                     self.push_preview_model();
                 } else {
                     let text = format!("预览引擎启动失败：{msg}");
@@ -2283,6 +2303,7 @@ impl ApplicationHandler<Cmd> for App {
         match event {
             WindowEvent::CloseRequested => {
                 self.eval("document.documentElement.classList.add('win-paused')");
+                set_eco_qos(true);
                 if let Some(w) = &self.window {
                     w.set_visible(false);
                 }
@@ -4682,6 +4703,31 @@ fn process_utterance(
         chars,
         ms,
     ))
+}
+
+fn set_eco_qos(on: bool) {
+    use windows::Win32::System::Threading::{
+        GetCurrentProcess, ProcessPowerThrottling, SetProcessInformation,
+        PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+        PROCESS_POWER_THROTTLING_STATE,
+    };
+    let state = PROCESS_POWER_THROTTLING_STATE {
+        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        ControlMask: PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+        StateMask: if on {
+            PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+        } else {
+            0
+        },
+    };
+    unsafe {
+        let _ = SetProcessInformation(
+            GetCurrentProcess(),
+            ProcessPowerThrottling,
+            &state as *const _ as *const core::ffi::c_void,
+            std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+        );
+    }
 }
 
 fn now_cn() -> (String, String) {
