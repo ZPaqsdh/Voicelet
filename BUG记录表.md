@@ -101,6 +101,7 @@
 | BUG-092 | 预览窗有时只有“正在听…”，流式模型 0 字；离线定稿正常 | Major | CLOSED（X-ASR 后 2s 4/4、1s 8/9；剩 1/9 随机 0） | 0.2.1-beta.1 | 短句/英文/偶发 | 用户 2026-12-10 | BUG-091 |
 | BUG-093 | WebView 未就绪时 arm 丢失，旧 hide 定时器覆盖新句，partial 全丢 | Major | CLOSED | 0.2.1-beta.1 | 冷启动首句/快速再按 | AI | BUG-091 |
 | BUG-094 | 快速连说时新句开头音频被喂给旧流，短句预览/识别缺头 | Major | CLOSED | 0.2.1-beta.1 | 连续说 0–300ms | 用户 2026-12-08 | BUG-089 |
+| BUG-095 | “两”被数字归一化转成 2（两个→2个，两点→2点） | Normal | CLOSED | 0.2.1-beta.2 | arabic_num=on | 用户 2026-12-10 | BUG-084 |
 
 > 严重度参考：Blocker=完全不可用；Critical=主功能坏无绕行；Major=主功能坏有绕行；Normal=一般；Minor=体验/文案。
 
@@ -1577,6 +1578,16 @@
 **处置**：`AudioChunk{seq,samples}`；`Recorder::set_tap(...,seq)` 与容量 1024，丢弃计数；worker 先处理 Start/Stop 再喂音频，只接受当前 seq；Start 时丢弃旧 seq，Stop 只 drain 当前 seq。
 
 **验证**：`verify/continuous-queue-check.ps1` ok=true（两段 `queue hold/paste` 各 2、`StartRec rejected busy`=0、`first partial`/`draft` 均出现；第二段在首段 ASR 未完成时已出 1 字预览）。证据同上。
+
+### BUG-095 · “两”被转成 2
+
+**Overview**：说“两个/两次/两点”时，数字归一化把单字“两”转成 `2`，用户要求保留中文词。
+
+**根因**：`is_cn_digit('两')` 返回 2，`single_digit_allowed` 对其放行；时间路径 `convert_no_point(&['两'])` 也会转成 2。
+
+**处置**：`single_digit_allowed` 对单字“两”直接返回 false；`convert_no_point` 遇单字 `['两']` 返回 None，时间路径保留“两点”。`两百三十/两万` 仍按数量转 230/20000。
+
+**验证**：`cargo test --release textnorm::tests` 14/14；`两个→两个`、`两次→两次`、`两点→两点`、`两百三十→230`、`两万→20000`。证据 `docs/evidence/2026-12-10-liang-word/`。
 
 ## 三、已修复记录
 > 根因/修复/验证详见上文各条「处置」；证据统一存 `docs/evidence/2026-11-21-*/`。此处不重复列表，避免编号重号。

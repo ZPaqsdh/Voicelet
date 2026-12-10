@@ -41,6 +41,7 @@
 - [`2026-12-08-preview-prewarm/`](2026-12-08-preview-prewarm/)：启动预加载预览引擎，首键前引擎就绪
 - [`2026-12-08-update-check/`](2026-12-08-update-check/)：更新检查纯函数、fixture 节流与关于页提示
 - [`2026-12-10-preview-reliability/`](2026-12-10-preview-reliability/)：预览 0 字/arm 竞态/连续听写音频 seq；X-ASR 模型对比与 E2E
+- [`2026-12-10-liang-word/`](2026-12-10-liang-word/)：单字“两”保留中文，未转 2
 
 ## 已归档（不在仓库）
 
