@@ -1542,7 +1542,7 @@ impl ApplicationHandler<Cmd> for App {
                     );
                     self.last_preview = text.clone();
                     if !text.trim().is_empty() && self.preview_final_text.is_empty() {
-                        if let Some(s) = &self.stream {
+                        if let Some(s) = &mut self.stream {
                             s.draft(&text);
                         }
                         let _ = append_log(
@@ -1674,8 +1674,15 @@ impl ApplicationHandler<Cmd> for App {
                     &self.shared.root,
                     &format!("[{}] [preview] webview ready", now_cn().0),
                 );
+                let replay = self.shared.rec_active.load(AO::SeqCst) && self.preview_mode();
                 if let Some(s) = &mut self.stream {
-                    if !s.visible() {
+                    if replay && s.visible() {
+                        s.replay_after_ready();
+                        let _ = append_log(
+                            &self.shared.root,
+                            &format!("[{}] [preview] arm replay ready", now_cn().0),
+                        );
+                    } else if !s.visible() {
                         s.ensure_hidden();
                         s.set_reduce_motion(true);
                     }

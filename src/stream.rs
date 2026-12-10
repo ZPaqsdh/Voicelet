@@ -42,6 +42,11 @@ pub struct StreamOverlay {
     content_h: f64,
     /// 本次预览开始时的 caret 锚点（Win32 或 UIA 兜底）。
     caret_anchor: Option<crate::caret::CaretRect>,
+    /// WebView 可能晚于热键就绪；保存最近一次 arm 与文字，ready 后补发。
+    arm_cfg: Option<ArmCfg>,
+    last_partial: String,
+    last_draft: String,
+    last_final: Option<(String, Vec<(usize, usize)>, Vec<(usize, usize)>)>,
 }
 
 impl StreamOverlay {
@@ -135,6 +140,10 @@ impl StreamOverlay {
             reduce_motion: false,
             content_h: PREVIEW_MIN_H,
             caret_anchor: None,
+            arm_cfg: None,
+            last_partial: String::new(),
+            last_draft: String::new(),
+            last_final: None,
         };
         if let Some(hwnd) = hwnd_of(&overlay.window) {
             use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
@@ -151,6 +160,10 @@ impl StreamOverlay {
 
     pub fn show_arm(&mut self, cfg: &ArmCfg) {
         self.hide_seq.fetch_add(1, Ordering::SeqCst);
+        self.arm_cfg = Some(cfg.clone());
+        self.last_partial.clear();
+        self.last_draft.clear();
+        self.last_final = None;
         self.theme = if cfg.theme == "dark" { "dark" } else { "light" }.into();
         self.pos = if cfg.pos == "caret" {
             "caret"
@@ -172,13 +185,18 @@ impl StreamOverlay {
         } else {
             None
         };
+        self.set_height(PREVIEW_MIN_H);
+        self.eval_arm(cfg);
+        self.set_visible(true);
+    }
+
+    fn eval_arm(&self, cfg: &ArmCfg) {
         let payload = serde_json::json!({
             "theme": self.theme,
             "pos": self.pos,
             "anim": self.anim,
             "msg": cfg.msg,
         });
-        self.set_height(PREVIEW_MIN_H);
         self.eval(&format!(
             "window.__pvReduceMotion&&__pvReduceMotion({});window.__pvTheme&&__pvTheme({});window.__pvAnim&&__pvAnim({});window.__pvArm&&__pvArm({});",
             self.reduce_motion,
@@ -186,7 +204,27 @@ impl StreamOverlay {
             js_str(&self.anim),
             payload
         ));
-        self.set_visible(true);
+    }
+
+    /// WebView 首帧就绪晚于热键时，补发 arm 和已经收到的文字。
+    pub fn replay_after_ready(&mut self) {
+        if !self.visible {
+            return;
+        }
+        let Some(cfg) = self.arm_cfg.clone() else {
+            return;
+        };
+        self.eval_arm(&cfg);
+        if let Some((text, hot, weak)) = self.last_final.clone() {
+            self.show_final(&text, &hot, &weak);
+            return;
+        }
+        if !self.last_partial.is_empty() {
+            self.partial(&self.last_partial.clone());
+        }
+        if !self.last_draft.is_empty() {
+            self.draft(&self.last_draft.clone());
+        }
     }
 
     pub fn set_reduce_motion(&mut self, on: bool) {
@@ -204,7 +242,8 @@ impl StreamOverlay {
         self.eval(&format!("window.__pvLevel&&__pvLevel({v:.3});"));
     }
 
-    pub fn partial(&self, text: &str) {
+    pub fn partial(&mut self, text: &str) {
+        self.last_partial = text.to_string();
         self.eval(&format!(
             "window.__pvPartial&&__pvPartial({});",
             js_str(text)
@@ -218,12 +257,14 @@ impl StreamOverlay {
         ));
     }
 
-    pub fn draft(&self, text: &str) {
+    pub fn draft(&mut self, text: &str) {
+        self.last_draft = text.to_string();
         self.eval(&format!("window.__pvDraft&&__pvDraft({});", js_str(text)));
     }
 
     pub fn show_final(&mut self, text: &str, hot: &[(usize, usize)], weak: &[(usize, usize)]) {
         self.hide_seq.fetch_add(1, Ordering::SeqCst);
+        self.last_final = Some((text.to_string(), hot.to_vec(), weak.to_vec()));
         let payload = serde_json::json!({"text": text, "hot": hot, "weak": weak});
         self.eval(&format!("window.__pvFinal&&__pvFinal({});", payload));
         self.set_visible(true);
@@ -289,6 +330,10 @@ impl StreamOverlay {
 
     pub fn hide(&mut self) {
         self.hide_seq.fetch_add(1, Ordering::SeqCst);
+        self.arm_cfg = None;
+        self.last_partial.clear();
+        self.last_draft.clear();
+        self.last_final = None;
         self.eval("window.__pvHide&&__pvHide();");
         self.set_visible(false);
     }

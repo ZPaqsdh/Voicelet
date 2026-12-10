@@ -134,7 +134,7 @@
 (function(){
   var card=document.getElementById('card'), txt=document.getElementById('txt'), meta=document.getElementById('meta'), txtWindow=document.getElementById('txtWindow');
   var ipc=function(o){ try{ window.ipc.postMessage(JSON.stringify(o)); }catch(e){} };
-  var S={state:'hidden',text:'',final:'',spans:[],caret:null,anim:'float',theme:'light',sent:false,reduceMotion:false};
+  var S={state:'hidden',text:'',final:'',spans:[],caret:null,anim:'float',theme:'light',sent:false,reduceMotion:false,hideT:null};
   var reduce=matchMedia('(prefers-reduced-motion: reduce)');
   var heightTimer=null, lastH=0;
   function cpLen(s){return Array.from(String(s==null?'':s)).length;}
@@ -239,14 +239,18 @@
     ['send-collapse','send-float','send-delayed','sending','pvout'].forEach(function(c){card.classList.remove(c);});
     card.removeAttribute('data-send');
   }
+  function cancelHide(){
+    if(S.hideT){ clearTimeout(S.hideT); S.hideT=null; }
+    card.classList.remove('pvout');
+  }
   window.__pvArm=function(cfg){
-    cfg=cfg||{}; clearSendClass(); setState('armed'); setVoice('0'); setMeta(cfg.msg||'正在听…');
+    cfg=cfg||{}; cancelHide(); clearSendClass(); setState('armed'); setVoice('0'); setMeta(cfg.msg||'正在听…');
     clearText(); S.sent=false; S.text=''; S.final='';
     var ck=card.querySelector('.check');
     if(ck) ck.style.display='';
     if(cfg.theme){S.theme=cfg.theme; document.documentElement.dataset.theme=cfg.theme;}
     if(cfg.anim){S.anim=cfg.anim;}
-    card.classList.remove('pvout'); reportHeight();
+    reportHeight();
   };
   window.__pvState=function(st,msg){
     clearSendClass(); setState(st||'listening');
@@ -262,17 +266,19 @@
     if(on && S.state==='armed'){ setState('listening'); setMeta('正在听…'); }
   };
   window.__pvPartial=function(text){
+    cancelHide();
+    if(S.state==='hidden'){ setState('armed'); setMeta('正在听…'); }
     if(S.state==='armed'){ setState('listening'); setMeta('正在听…'); }
     if(S.state==='listening'||S.state==='armed') renderPartial(text);
   };
-  window.__pvFinalizing=function(msg){ clearSendClass(); setState('finalizing'); setMeta(msg||'识别中…'); reportHeight(); };
+  window.__pvFinalizing=function(msg){ cancelHide(); clearSendClass(); setState('finalizing'); setMeta(msg||'识别中…'); reportHeight(); };
   window.__pvDraft=function(text){
-    if(S.state!=='finalizing')return;
+    if(S.state!=='finalizing'&&S.state!=='listening'&&S.state!=='armed')return;
     text=String(text==null?'':text); if(!text.trim())return;
-    renderPartial(text); setMeta('快速结果 · 正在校对…');
+    cancelHide(); renderPartial(text); setMeta('快速结果 · 正在校对…');
   };
   window.__pvFinal=function(p){
-    p=p||{}; clearSendClass(); setState('correcting');
+    p=p||{}; cancelHide(); clearSendClass(); setState('correcting');
     renderFinal(p.text||'',p.hot||[],p.weak||[]);
     var n=(p.hot||[]).length;
     setMeta(n?('已校正 '+n+' 处 · 正在发送…'):'已定稿 · 正在发送…');
@@ -306,7 +312,11 @@
     if(ck) ck.style.display='';
     reportHeight();
   };
-  window.__pvHide=function(){ card.classList.add('pvout'); setTimeout(function(){ setState('hidden'); },180); };
+  window.__pvHide=function(){
+    cancelHide();
+    card.classList.add('pvout');
+    S.hideT=setTimeout(function(){ setState('hidden'); S.hideT=null; },180);
+  };
   window.__pvTheme=function(t){ S.theme=t==='dark'?'dark':'light'; document.documentElement.dataset.theme=S.theme; };
   window.__pvAnim=function(a){ S.anim=a||'float'; };
   window.__pvReduceMotion=function(on){ S.reduceMotion=!!on; document.documentElement.classList.toggle('reduce-motion',S.reduceMotion); };
