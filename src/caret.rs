@@ -80,18 +80,88 @@ pub fn locate_with_uia(hwnd: isize, timeout_ms: u64) -> Option<CaretRect> {
         .flatten()
 }
 
+unsafe fn text_rect_from_element(
+    elem: &windows::Win32::UI::Accessibility::IUIAutomationElement,
+) -> Option<CaretRect> {
+    use windows::Win32::System::Ole::{
+        SafeArrayAccessData, SafeArrayDestroy, SafeArrayGetLBound, SafeArrayGetUBound,
+        SafeArrayUnaccessData,
+    };
+    use windows::Win32::UI::Accessibility::{IUIAutomationTextPattern, UIA_TextPatternId};
+    let pattern: IUIAutomationTextPattern = elem.GetCurrentPatternAs(UIA_TextPatternId).ok()?;
+    let selection = pattern.GetSelection().ok()?;
+    if selection.Length().ok()? <= 0 {
+        return None;
+    }
+    let range = selection.GetElement(0).ok()?;
+    let sa = range.GetBoundingRectangles().ok()?;
+    if sa.is_null() {
+        return None;
+    }
+    let lb = SafeArrayGetLBound(sa, 1).ok()?;
+    let ub = SafeArrayGetUBound(sa, 1).ok()?;
+    let count = (ub - lb + 1).max(0) as usize;
+    let mut ptr: *mut core::ffi::c_void = std::ptr::null_mut();
+    if SafeArrayAccessData(sa, &mut ptr).is_err() || ptr.is_null() {
+        let _ = SafeArrayDestroy(sa);
+        return None;
+    }
+    let vals = std::slice::from_raw_parts(ptr as *const f64, count);
+    let mut out = None;
+    if vals.len() >= 4 {
+        let i = (vals.len() / 4 - 1) * 4;
+        let l = vals[i];
+        let t = vals[i + 1];
+        let w = vals[i + 2];
+        let h = vals[i + 3];
+        if l.is_finite() && t.is_finite() {
+            let h = if h > 0.0 { h } else { 16.0 };
+            out = Some(CaretRect {
+                left: l.round() as i32,
+                top: t.round() as i32,
+                right: (l + w.max(1.0)).round() as i32,
+                bottom: (t + h).round() as i32,
+            });
+        }
+    }
+    let _ = SafeArrayUnaccessData(sa);
+    let _ = SafeArrayDestroy(sa);
+    out
+}
+
+unsafe fn descendant_text_rect(
+    automation: &windows::Win32::UI::Accessibility::IUIAutomation,
+    elem: &windows::Win32::UI::Accessibility::IUIAutomationElement,
+) -> Option<CaretRect> {
+    use windows::Win32::UI::Accessibility::{
+        TreeScope_Descendants, UIA_DocumentControlTypeId, UIA_EditControlTypeId,
+    };
+    let cond = automation.CreateTrueCondition().ok()?;
+    let arr = elem.FindAll(TreeScope_Descendants, &cond).ok()?;
+    let n = arr.Length().ok()?;
+    for i in 0..n {
+        let Ok(e) = arr.GetElement(i) else {
+            continue;
+        };
+        let Ok(ct) = e.CurrentControlType() else {
+            continue;
+        };
+        if ct != UIA_EditControlTypeId && ct != UIA_DocumentControlTypeId {
+            continue;
+        }
+        if let Some(r) = text_rect_from_element(&e) {
+            return Some(r);
+        }
+    }
+    None
+}
+
 unsafe fn uia_locate_inner(hwnd: isize) -> Option<CaretRect> {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::System::Com::{
         CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
     };
-    use windows::Win32::System::Ole::{
-        SafeArrayAccessData, SafeArrayDestroy, SafeArrayGetLBound, SafeArrayGetUBound,
-        SafeArrayUnaccessData,
-    };
-    use windows::Win32::UI::Accessibility::{
-        CUIAutomation, IUIAutomation, IUIAutomationTextPattern, UIA_TextPatternId,
-    };
+    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation};
     if hwnd == 0 {
         return None;
     }
@@ -100,48 +170,23 @@ unsafe fn uia_locate_inner(hwnd: isize) -> Option<CaretRect> {
     let result = (|| {
         let automation: IUIAutomation =
             CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
+        // Chrome/Edge 的顶层窗口没有 TextPattern，必须从 UIA 焦点元素或它的子元素取。
+        if let Ok(focused) = automation.GetFocusedElement() {
+            if let Some(r) = text_rect_from_element(&focused) {
+                return Some(r);
+            }
+            if let Some(r) = descendant_text_rect(&automation, &focused) {
+                return Some(r);
+            }
+            return None;
+        }
         let elem = automation
             .ElementFromHandle(HWND(hwnd as *mut core::ffi::c_void))
             .ok()?;
-        let pattern: IUIAutomationTextPattern = elem.GetCurrentPatternAs(UIA_TextPatternId).ok()?;
-        let selection = pattern.GetSelection().ok()?;
-        if selection.Length().ok()? <= 0 {
-            return None;
+        if let Some(r) = text_rect_from_element(&elem) {
+            return Some(r);
         }
-        let range = selection.GetElement(0).ok()?;
-        let sa = range.GetBoundingRectangles().ok()?;
-        if sa.is_null() {
-            return None;
-        }
-        let lb = SafeArrayGetLBound(sa, 1).ok()?;
-        let ub = SafeArrayGetUBound(sa, 1).ok()?;
-        let count = (ub - lb + 1).max(0) as usize;
-        let mut ptr: *mut core::ffi::c_void = std::ptr::null_mut();
-        if SafeArrayAccessData(sa, &mut ptr).is_err() || ptr.is_null() {
-            let _ = SafeArrayDestroy(sa);
-            return None;
-        }
-        let vals = std::slice::from_raw_parts(ptr as *const f64, count);
-        let mut out = None;
-        if vals.len() >= 4 {
-            let i = (vals.len() / 4 - 1) * 4;
-            let l = vals[i];
-            let t = vals[i + 1];
-            let w = vals[i + 2];
-            let h = vals[i + 3];
-            if l.is_finite() && t.is_finite() {
-                let h = if h > 0.0 { h } else { 16.0 };
-                out = Some(CaretRect {
-                    left: l.round() as i32,
-                    top: t.round() as i32,
-                    right: (l + w.max(1.0)).round() as i32,
-                    bottom: (t + h).round() as i32,
-                });
-            }
-        }
-        let _ = SafeArrayUnaccessData(sa);
-        let _ = SafeArrayDestroy(sa);
-        out
+        descendant_text_rect(&automation, &elem)
     })();
     if should_uninit {
         windows::Win32::System::Com::CoUninitialize();
@@ -203,6 +248,11 @@ pub fn focus_hwnd(h: isize) -> Option<isize> {
         }
         Some(info.hwndFocus.0 as isize)
     }
+}
+
+pub fn alt_down() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    unsafe { (GetAsyncKeyState(0x12) as u16 & 0x8000) != 0 }
 }
 
 pub fn modifier_state() -> String {

@@ -18,10 +18,13 @@ Voicelet 是 Windows 上的本地语音输入工具。按住热键说话，松�
 - 三款离线模型可切换：SenseVoice-Small、Qwen3-ASR-0.6B、FireRedASR2-CTC。
 - 模型在设置里下载，支持断点续传、换源、取消和重试。
 - 桌面语音条、文字预览框二选一；预览框默认关闭，只走剪贴板。预览正文 1 行起步、最多 3 行，超出后向上滚动。
-- 热词精确替换、拼音同音/近音纠正，识别历史里改过的词可以手动采纳进词库。
+- 热词精确替换、拼音同音/近音纠正，识别历史里改过的词可以手动采纳进词库；专名/缩写按整词提取，纯大小写差异按不敏感学习。
 - 自动标点/断句、中文数字转阿拉伯数字、英文首字母大写，都能单独关；千问、百度、千米这类词不会被误转成数字；ppt、api、html 这类缩写会恢复成 PPT、API、HTML。
 - 纯数字、纯符号、过短内容不再单独拦确认，识别结果直接按正常流程上屏。
-- 关于页可以检查新版本；发现更新时给出下载入口，不自动安装。
+- 预览停录后先显示流式快速结果，再平滑换成离线定稿；短句也会立即补出草稿。
+- 连续听写：上一段还在识别时可以继续下一段，结果按顺序补上，不丢前文。
+- 关于页可以检查新版本；发现更新时给出下载入口，不自动安装。“减小动效”只停空闲呼吸点/光标闪烁，保留流式显影与发送动画。
+- 窗口隐藏时 WebView 和动画不后台空转；预览引擎保留预加载，空闲用 Windows EcoQoS 降频。
 - 便携版不写注册表；安装版有卸载器，卸载时可以选择保留或删除用户数据。
 
 ## 现在还不能做什么
@@ -34,11 +37,11 @@ Voicelet 是 Windows 上的本地语音输入工具。按住热键说话，松�
 
 ## 下载
 
-当前测试版：**v0.2.0-beta.4**
+当前测试版：**v0.2.1-beta.1**
 
-- [在线安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.0-beta.4/Voicelet-0.2.0-win-x64-setup-online.exe)：安装时下载程序主体，需要联网。
-- [完整安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.0-beta.4/Voicelet-0.2.0-win-x64-setup-full.exe)：内置 WebView2，离线也能装，不含模型。
-- [便携 ZIP](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.0-beta.4/Voicelet-0.2.0-win-x64-portable.zip)：解压即用，不写注册表，不含模型。
+- [在线安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.1-beta.1/Voicelet-0.2.1-win-x64-setup-online.exe)：安装时下载程序主体，需要联网。
+- [完整安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.1-beta.1/Voicelet-0.2.1-win-x64-setup-full.exe)：内置 WebView2，离线也能装，不含模型。
+- [便携 ZIP](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.1-beta.1/Voicelet-0.2.1-win-x64-portable.zip)：解压即用，不写注册表，不含模型。
 
 安装版和便携版都不带模型。第一次打开会引导你选麦克风、下载模型、录热键，最后试说一句。模型下载会访问 GitHub 官方 release 或镜像，识别和历史都在本机。
 
@@ -86,7 +89,7 @@ cargo test --workspace
 构建出来的 exe 不是完整运行目录。运行前要把 `app\ui`、`app\runtime`、`WebView2Loader.dll` 放到 exe 同级；打包脚本会处理这些：
 
 ```powershell
-.\packaging\build.ps1 -Repo ZPaqsdh/Voicelet -Tag v0.2.0-beta.4 -Channel beta
+.\packaging\build.ps1 -Repo ZPaqsdh/Voicelet -Tag v0.2.1-beta.1 -Channel beta
 ```
 
 ## 反馈

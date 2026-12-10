@@ -26,6 +26,7 @@ pub struct ArmCfg {
     pub pos: String,
     pub anim: String,
     pub msg: String,
+    pub reduce_motion: bool,
 }
 
 pub struct StreamOverlay {
@@ -37,6 +38,7 @@ pub struct StreamOverlay {
     theme: String,
     pos: String,
     anim: String,
+    reduce_motion: bool,
     content_h: f64,
     /// 本次预览开始时的 caret 锚点（Win32 或 UIA 兜底）。
     caret_anchor: Option<crate::caret::CaretRect>,
@@ -101,6 +103,7 @@ impl StreamOverlay {
             })
             .with_html(html)
             .build_as_child(&window)?;
+        let _ = webview.set_visible(false);
 
         if let Some(hwnd) = hwnd_of(&window) {
             use windows::Win32::UI::WindowsAndMessaging::{
@@ -129,6 +132,7 @@ impl StreamOverlay {
             theme: "light".into(),
             pos: "bottom".into(),
             anim: "float".into(),
+            reduce_motion: false,
             content_h: PREVIEW_MIN_H,
             caret_anchor: None,
         };
@@ -161,6 +165,7 @@ impl StreamOverlay {
             _ => "float",
         }
         .into();
+        self.reduce_motion = cfg.reduce_motion;
         self.caret_anchor = if self.pos == "caret" {
             let hwnd = crate::caret::foreground_hwnd();
             crate::caret::locate_with_uia(hwnd, 120)
@@ -175,12 +180,24 @@ impl StreamOverlay {
         });
         self.set_height(PREVIEW_MIN_H);
         self.eval(&format!(
-            "window.__pvTheme&&__pvTheme({});window.__pvAnim&&__pvAnim({});window.__pvArm&&__pvArm({});",
+            "window.__pvReduceMotion&&__pvReduceMotion({});window.__pvTheme&&__pvTheme({});window.__pvAnim&&__pvAnim({});window.__pvArm&&__pvArm({});",
+            self.reduce_motion,
             js_str(&self.theme),
             js_str(&self.anim),
             payload
         ));
         self.set_visible(true);
+    }
+
+    pub fn set_reduce_motion(&mut self, on: bool) {
+        if self.reduce_motion == on {
+            return;
+        }
+        self.reduce_motion = on;
+        self.eval(&format!(
+            "window.__pvReduceMotion&&__pvReduceMotion({});",
+            on
+        ));
     }
 
     pub fn level(&self, v: f32) {
@@ -199,6 +216,10 @@ impl StreamOverlay {
             "window.__pvFinalizing&&__pvFinalizing({});",
             js_str(msg)
         ));
+    }
+
+    pub fn draft(&self, text: &str) {
+        self.eval(&format!("window.__pvDraft&&__pvDraft({});", js_str(text)));
     }
 
     pub fn show_final(&mut self, text: &str, hot: &[(usize, usize)], weak: &[(usize, usize)]) {
@@ -272,6 +293,10 @@ impl StreamOverlay {
         self.set_visible(false);
     }
 
+    pub fn ensure_hidden(&self) {
+        let _ = self.webview.set_visible(false);
+    }
+
     pub fn visible(&self) -> bool {
         self.visible
     }
@@ -300,6 +325,11 @@ impl StreamOverlay {
                 self.reposition();
             }
             return;
+        }
+        let _ = self.webview.set_visible(on);
+        if !on {
+            // WebView2 对隐藏子窗不一定立刻停帧；先把常驻呼吸动画降到静态。
+            self.set_reduce_motion(true);
         }
         if on {
             self.reposition();

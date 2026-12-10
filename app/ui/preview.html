@@ -50,10 +50,15 @@
   .card[data-state="sending"] .check{display:block;color:var(--ok)}
   .main{display:contents}
   .txt-window{grid-column:2;grid-row:1;min-width:0;height:var(--preview-line);
-    overflow:hidden;scrollbar-width:none}
+    position:relative;overflow:hidden;scrollbar-width:none}
   .txt-window::-webkit-scrollbar{display:none}
   .txt{font-size:13.5px;line-height:1.65;
     white-space:pre-wrap;overflow-wrap:anywhere}
+  .txt.swap-old{position:absolute;left:0;right:0;top:0;pointer-events:none;
+    animation:pvswapout .18s ease forwards}
+  .txt.final-new{animation:pvswapin .22s ease}
+  @keyframes pvswapout{to{opacity:0;filter:blur(2px)}}
+  @keyframes pvswapin{from{opacity:.35;filter:blur(2px)}to{opacity:1;filter:none}}
   .sw{display:inline-block;opacity:0;transform:translateY(4px);
     transition:opacity .28s cubic-bezier(.34,1.2,.64,1),transform .28s cubic-bezier(.34,1.2,.64,1),
       filter .35s cubic-bezier(.34,1.2,.64,1),color .2s ease,background-color .2s ease}
@@ -102,11 +107,14 @@
   @keyframes pvsenddelay{0%{transform:none}70%{transform:translateY(-1px) scale(.99)}100%{transform:translateY(1px) scale(.97)}}
   .card.pvout{opacity:0;transform:translateY(4px) scale(.97)}
   @media (prefers-reduced-motion:reduce){
-    .rec-shape,.rec-ring,.scaret{animation:none!important}
+    .rec-shape,.rec-ring,.scaret,.txt.swap-old,.txt.final-new{animation:none!important}
     .sw{opacity:1;transform:none;filter:none;transition:opacity .12s linear}
     .card{animation:none!important;transition:opacity .12s linear}
     .card::after{display:none}
   }
+  html.reduce-motion .rec-shape,html.reduce-motion .scaret{animation:none!important}
+  html.reduce-motion .rec-shape{opacity:.35;transform:none}
+  html.reduce-motion .scaret{opacity:1}
 </style></head>
 <body>
 <div class="card" id="card" data-state="hidden">
@@ -126,7 +134,7 @@
 (function(){
   var card=document.getElementById('card'), txt=document.getElementById('txt'), meta=document.getElementById('meta'), txtWindow=document.getElementById('txtWindow');
   var ipc=function(o){ try{ window.ipc.postMessage(JSON.stringify(o)); }catch(e){} };
-  var S={state:'hidden',text:'',final:'',spans:[],caret:null,anim:'float',theme:'light',sent:false};
+  var S={state:'hidden',text:'',final:'',spans:[],caret:null,anim:'float',theme:'light',sent:false,reduceMotion:false};
   var reduce=matchMedia('(prefers-reduced-motion: reduce)');
   var heightTimer=null, lastH=0;
   function cpLen(s){return Array.from(String(s==null?'':s)).length;}
@@ -200,6 +208,15 @@
   }
   function renderFinal(text, hot, weak){
     text=String(text==null?'':text); S.final=text;
+    var old=null;
+    if(txt.textContent.trim() && !reduce.matches){
+      old=txt.cloneNode(true);
+      old.removeAttribute('id');
+      old.className='txt swap-old';
+      old.setAttribute('aria-hidden','true');
+      old.style.transform='translateY(-'+(txtWindow.scrollTop||0)+'px)';
+      txtWindow.appendChild(old);
+    }
     clearText();
     var toks=tokenize(text), i=0;
     toks.forEach(function(tok){
@@ -211,8 +228,12 @@
     });
     S.spans=Array.prototype.slice.call(txt.children);
     S.text=text; S.caret=null;
+    if(old) txt.classList.add('final-new');
     txtWindow.scrollTop=txtWindow.scrollHeight;
     reportHeight();
+    if(old){
+      setTimeout(function(){ old.remove(); txt.classList.remove('final-new'); },280);
+    }
   }
   function clearSendClass(){
     ['send-collapse','send-float','send-delayed','sending','pvout'].forEach(function(c){card.classList.remove(c);});
@@ -245,6 +266,11 @@
     if(S.state==='listening'||S.state==='armed') renderPartial(text);
   };
   window.__pvFinalizing=function(msg){ clearSendClass(); setState('finalizing'); setMeta(msg||'识别中…'); reportHeight(); };
+  window.__pvDraft=function(text){
+    if(S.state!=='finalizing')return;
+    text=String(text==null?'':text); if(!text.trim())return;
+    renderPartial(text); setMeta('快速结果 · 正在校对…');
+  };
   window.__pvFinal=function(p){
     p=p||{}; clearSendClass(); setState('correcting');
     renderFinal(p.text||'',p.hot||[],p.weak||[]);
@@ -283,6 +309,7 @@
   window.__pvHide=function(){ card.classList.add('pvout'); setTimeout(function(){ setState('hidden'); },180); };
   window.__pvTheme=function(t){ S.theme=t==='dark'?'dark':'light'; document.documentElement.dataset.theme=S.theme; };
   window.__pvAnim=function(a){ S.anim=a||'float'; };
+  window.__pvReduceMotion=function(on){ S.reduceMotion=!!on; document.documentElement.classList.toggle('reduce-motion',S.reduceMotion); };
   document.documentElement.dataset.theme='light';
   reportHeight();
   ipc({cmd:'pvReady'});

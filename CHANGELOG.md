@@ -2,6 +2,22 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/)。
 
+## [0.2.1-beta.1] - 2026-12-08
+
+### Added
+
+- 连续听写队列：上一段识别时可开始下一段，结果按序补粘，不丢前文。
+- 预览停录后显示流式快速结果，离线定稿交叉淡入；短句 live final 立即补出草稿。
+- 历史修正学习：专名/缩写整词提取，纯大小写差异按不敏感学习。
+- 关于页“减小动效”开关：只停空闲呼吸点/光标闪烁，保留流式显影和发送动画。
+- 流式预览引擎保留预加载；窗口隐藏/空闲用 EcoQoS 降频，热键/显示立即恢复全速。
+
+### Fixed
+
+- Chrome/Edge 右 Alt 菜单焦点、预览粘贴落空、UIA caret 取不到。
+- 隐藏 WebView 仍渲染、隐藏动画和悬浮球 tick 造成的后台 CPU。
+- 短句预览停在 1–2 字；live final 现即时显示。
+
 ## [0.2.0-beta.4] - 2026-12-08
 
 ### Added

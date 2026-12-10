@@ -74,6 +74,9 @@ pub struct Settings {
     /// 发送动画：collapse / float / delayed（最终默认上浮模糊淡出；纸飞机已移除）
     #[serde(default = "d_preview_anim")]
     pub preview_anim: String,
+    /// 减小动效：关闭常驻动画与过渡，降低 WebView2 空闲渲染（默认关闭）
+    #[serde(default)]
+    pub reduce_motion: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -100,6 +103,7 @@ impl Default for Settings {
             desktop_preview: false,
             preview_pos: "bottom".into(),
             preview_anim: "float".into(),
+            reduce_motion: false,
         }
     }
 }
@@ -142,6 +146,9 @@ pub struct Hotword {
     pub py: String,
     #[serde(default = "d_src")]
     pub src: String,
+    /// 仅大小写差异的专名/缩写：匹配时不区分大小写
+    #[serde(default)]
+    pub ci: bool,
 }
 fn d_src() -> String {
     "手动".into()
@@ -580,6 +587,22 @@ mod tests {
     }
 
     #[test]
+    fn reduce_motion_defaults_false_and_roundtrips() {
+        let mut v = serde_json::to_value(Config::default()).unwrap();
+        v["settings"]
+            .as_object_mut()
+            .unwrap()
+            .remove("reduce_motion");
+        let c: Config = serde_json::from_value(v).unwrap();
+        assert!(!c.settings.reduce_motion);
+        let mut c = Config::default();
+        c.settings.reduce_motion = true;
+        let v = serde_json::to_value(&c).unwrap();
+        let back: Config = serde_json::from_value(v).unwrap();
+        assert!(back.settings.reduce_motion);
+    }
+
+    #[test]
     fn old_settings_without_textnorm_default_on_and_false_roundtrips() {
         let s: Settings = serde_json::from_str(r#"{"out":"type"}"#).unwrap();
         assert!(s.auto_punc);
@@ -697,6 +720,7 @@ mod tests {
             wrong: "get hub".into(),
             py: String::new(),
             src: "手动".into(),
+            ci: false,
         });
         c.candidates.push(Candidate {
             wrong: "get hub".into(),
@@ -733,6 +757,7 @@ mod tests {
             wrong: String::new(),
             py: String::new(),
             src: "手动".into(),
+            ci: false,
         });
         good.save(&root).unwrap();
         std::fs::copy(root.join("config.json"), root.join("config.json.bak")).unwrap();
@@ -757,6 +782,7 @@ mod tests {
         let mut c: Config = serde_json::from_str(json).unwrap();
         let _ = c.normalize();
         assert_eq!(c.hotwords.len(), 1);
+        assert!(!c.hotwords[0].ci); // 旧配置没有 ci 字段时回落 false
         assert_eq!(c.candidates.len(), 0); // 空候选丢弃
         assert_eq!(c.history.len(), 1); // 有正文的历史保留，字段用默认值补齐
         c.save(&root).unwrap();
@@ -774,24 +800,28 @@ mod tests {
                 wrong: String::new(),
                 py: String::new(),
                 src: "手动".into(),
+                ci: false,
             },
             Hotword {
                 word: "GitHub".into(),
                 wrong: "get hub".into(),
                 py: String::new(),
                 src: "手动".into(),
+                ci: false,
             },
             Hotword {
                 word: "GitHub".into(),
                 wrong: "get hub".into(),
                 py: String::new(),
                 src: "导入".into(),
+                ci: false,
             },
             Hotword {
                 word: "GitHub".into(),
                 wrong: "getub".into(),
                 py: String::new(),
                 src: "手动".into(),
+                ci: false,
             },
         ];
         let _ = c.normalize();

@@ -519,6 +519,8 @@ mark{background:#fef08a;color:inherit;padding:0 2px;border-radius:3px}
   *{animation:none !important;transition:none !important}
   .srbox .sw{filter:none;opacity:1;transform:none}
 }
+html.win-paused *{animation-play-state:paused!important}
+
 @media (max-width:820px){
   body{padding:12px}
   .appbody{flex-direction:column;min-height:0}
@@ -809,7 +811,7 @@ html.dark .app{box-shadow:none}
       </section>
 
       <section class="page" id="p-hist">
-        <h2 class="sec">识别历史</h2><p class="sub">手动修正会提取为纠错候选，确认后进入热词库 —— 越用越准；只使用本页修改，不上传、不训练模型</p>
+        <h2 class="sec">识别历史</h2><p class="sub">手动修正会提取为纠错候选，确认后进入热词库 —— 越用越准；专名/缩写按整词提取，只有大小写差异时按不区分大小写学习；只使用本页修改，不上传、不训练模型</p>
         <div class="group" id="streamcard" hidden>
           <h3><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>最近一次识别 <span class="tag" id="streamtag">上屏中</span></h3>
           <div class="srbox" id="streambox" aria-live="polite"></div>
@@ -858,8 +860,9 @@ html.dark .app{box-shadow:none}
       <section class="page" id="p-about">
         <h2 class="sec">关于</h2><p class="sub">Voicelet · 本地离线语音输入</p>
         <div class="group">
-          <div class="row"><span class="lbl">版本</span><span id="about-version">v0.2.0 · Rust 原生 · 便携版</span></div>
+          <div class="row"><span class="lbl">版本</span><span id="about-version">v0.2.1 · Rust 原生 · 便携版</span></div>
           <div class="row"><span class="lbl">更新</span><span id="update-state" style="font-size:12px;color:var(--muted)">启动后自动检查</span><button class="mini" id="update-open">打开下载页</button></div>
+          <div class="row"><span class="lbl">减小动效</span><label class="switch"><input type="checkbox" id="sw-reduce-motion"><span class="track"></span><span class="sw-label">关闭常驻动画和过渡，减少 WebView2 空闲渲染</span></label></div>
           <div class="row"><span class="lbl">程序目录</span><span id="about-root" class="mono">读取中…</span></div>
           <div class="row"><span class="lbl">模型目录</span><span id="about-models" class="mono">读取中…</span></div>
           <div class="row"><span class="lbl">配置文件</span><span id="about-config" class="mono">读取中…</span></div>
@@ -939,7 +942,7 @@ html.dark .app{box-shadow:none}
 'use strict';
 var $=function(s){return document.querySelector(s);}, $$=function(s){return Array.prototype.slice.call(document.querySelectorAll(s));};
 var send=function(o){ try{window.ipc.postMessage(JSON.stringify(o));return true;}catch(e){ console.error('IPC send failed',e); return false; } };
-var S={onboarded:false,settings:{hotkey:{mods:[],code:'AltRight',label:'右Alt',modifierOnly:true},mode:'hold',dev:'cable',engine:'sensevoice',compute:'cpu',out:'type',speed:'normal',fallback:true,punc:true,en_cap:true,auto_punc:true,arabic_num:true,fuzzy:true,learn:true,llm:false,mdir:'',theme:'light',orb:false,desktop_bar:true,desktop_preview:false,preview_pos:'bottom',preview_anim:'float'},downloaded:{sensevoice:false,qwen:false,firered:false,preview:false},sources:{},hotwords:[],history:[],candidates:[],logs:[],previewModelReady:false,previewSources:[],previewDownloadSource:0,previewPendingSource:null,previewDownloadPhase:"idle",previewEngineOk:null};
+var S={onboarded:false,settings:{hotkey:{mods:[],code:'AltRight',label:'右Alt',modifierOnly:true},mode:'hold',dev:'cable',engine:'sensevoice',compute:'cpu',out:'type',speed:'normal',fallback:true,punc:true,en_cap:true,auto_punc:true,arabic_num:true,fuzzy:true,learn:true,llm:false,mdir:'',theme:'light',orb:false,desktop_bar:true,desktop_preview:false,preview_pos:'bottom',preview_anim:'float',reduce_motion:false},downloaded:{sensevoice:false,qwen:false,firered:false,preview:false},sources:{},hotwords:[],history:[],candidates:[],logs:[],previewModelReady:false,previewSources:[],previewDownloadSource:0,previewPendingSource:null,previewDownloadPhase:"idle",previewEngineOk:null};
 var cfgReady=false, savePending=false;
 var ENGINES={sensevoice:{name:'SenseVoice-Small',ds:'中英混说 · 本地断句/数字 · 极速',meta:'约240MB · CPU',size:'约166MB',bytes:165783878,gpu:false,speed:5,intel:3},qwen:{name:'Qwen3-ASR-0.6B',ds:'千问语音 · 多语种/方言',meta:'约1.9GB · CPU',size:'约878MB',bytes:878702423,gpu:false,speed:3,intel:4},firered:{name:'FireRedASR2-CTC',ds:'20+ 方言 · 快速 CTC',meta:'约740MB · CPU',size:'约520MB',bytes:520516278,gpu:false,speed:4,intel:4}};
 var ICONS={mic:'<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/>',check:'<path d="M20 6 9 17l-5-5"/>',copy:'<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',pencil:'<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',trash:'<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',clock:'<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',cpu:'<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/>',alert:'<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',sparkles:'<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/>',download:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>',user:'<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>'};
@@ -956,7 +959,7 @@ function cfgPayload(){
   var hk=S.settings.hotkey||{}, mo=hk.modifier_only==null?(hk.modifierOnly==null?true:hk.modifierOnly):hk.modifier_only;
   var settings=Object.assign({},S.settings,{hotkey:{mods:(hk.mods||[]).map(cfgStr),code:cfgStr(hk.code)||'AltRight',label:cfgStr(hk.label)||'右Alt',modifier_only:!!mo}});
   if(settings.desktop_preview){ settings.desktop_preview=true; settings.desktop_bar=false; settings.out='clip'; }
-  var hotwords=(S.hotwords||[]).map(function(h){return {word:cfgStr(h.word),wrong:cfgStr(h.wrong),py:cfgStr(h.py),src:cfgStr(h.src)||'手动'};}).filter(function(h){return h.word.trim();});
+  var hotwords=(S.hotwords||[]).map(function(h){return {word:cfgStr(h.word),wrong:cfgStr(h.wrong),py:cfgStr(h.py),src:cfgStr(h.src)||'手动',ci:!!h.ci};}).filter(function(h){return h.word.trim();});
   var candidates=(S.candidates||[]).map(function(c){return {wrong:cfgStr(c.wrong),right:cfgStr(c.right),count:+c.count||1};}).filter(function(c){return c.wrong.trim()&&c.right.trim();});
   var history=(S.history||[]).map(function(h){return {ts:cfgStr(h.ts),date:cfgStr(h.date),dur:+h.dur||0,engine:cfgStr(h.engine),device:cfgStr(h.device),ms:+h.ms||0,text:cfgStr(h.text),fix:+h.fix||0};}).filter(function(h){return h.text.trim();});
   return {onboarded:!!S.onboarded,settings:settings,hotwords:hotwords,history:history,candidates:candidates,downloaded:S.downloaded,logs:(S.logs||[]).slice(-200)};
@@ -1165,7 +1168,7 @@ function bindSettings(){
   var _pr=$('#pv-model-retry'); if(_pr){ _pr.onclick=function(){ startPreviewDownload(S.previewDownloadSource,false); }; }
   var _mi=$('#mdir'); if(_mi){ _mi.value=S.settings.mdir||_mi.dataset.defaultDir||''; _mi.onchange=function(e){ var v=e.target.value.trim(); if(!v||v===e.target.dataset.defaultDir){ S.settings.mdir=''; save(); refreshChips(); send({cmd:'getModel'}); return; } send({cmd:'validateModelDir',path:v}); }; }
   $('#dev').onchange=function(e){S.settings.dev=e.target.value;save();refreshChips();if(window.__micState)window.__micState('idle');};
-  [['sw-fallback','fallback',true],['sw-encap','en_cap',true],['sw-autopunc','auto_punc',true],['sw-arabnum','arabic_num',true],['sw-fuzzy','fuzzy',true],['sw-learn','learn',true],['sw-orb','orb',false]].forEach(function(p){ var el=$('#'+p[0]); if(!el)return; var v=S.settings[p[1]]; el.checked=(v===undefined?p[2]:!!v); el.onchange=function(){S.settings[p[1]]=el.checked;save();}; });
+  [['sw-fallback','fallback',true],['sw-encap','en_cap',true],['sw-autopunc','auto_punc',true],['sw-arabnum','arabic_num',true],['sw-fuzzy','fuzzy',true],['sw-learn','learn',true],['sw-orb','orb',false],['sw-reduce-motion','reduce_motion',false]].forEach(function(p){ var el=$('#'+p[0]); if(!el)return; var v=S.settings[p[1]]; el.checked=(v===undefined?p[2]:!!v); el.onchange=function(){S.settings[p[1]]=el.checked; if(p[1]==='reduce_motion')applyReduceMotion(el.checked); save();}; });
   var bar=$('#sw-desktop-bar'), prev=$('#sw-desktop-preview');
   if(bar){ bar.onchange=function(){ if(this.checked){ S.settings.desktop_bar=true; S.settings.desktop_preview=false; } else { S.settings.desktop_bar=false; } syncDesktopOverlayUi(); save(); }; }
   if(prev){ prev.onchange=function(){ if(this.checked && !S.previewModelReady){ this.checked=false; try{toast('请先下载预览模型','err');}catch(_){} return; } if(this.checked){ S.settings.desktop_preview=true; S.settings.desktop_bar=false; S.settings.out='clip'; try{toast('流式预览已开启，输出切换为剪贴板');}catch(_){} } else { S.settings.desktop_preview=false; } syncDesktopOverlayUi(); save(); }; }
@@ -1326,7 +1329,7 @@ $('#dlmodal').addEventListener('click',function(e){ if(e.target===this)closeDown
 
 
 /* ---- 历史 / 统计 / 热力 / 学习 ---- */
-function roll(el,to,suffix){ if(!el)return; var from=parseFloat(el.dataset.v||'0')||0; var t0=performance.now(),dur=520; function step(t){ var k=Math.min(1,(t-t0)/dur); var e=1-Math.pow(1-k,4); el.textContent=Math.round(from+(to-from)*e)+(suffix||''); if(k<1)requestAnimationFrame(step); else el.dataset.v=to; } requestAnimationFrame(step); }
+function roll(el,to,suffix){ if(!el)return; if(window.__reduceMotion){ el.textContent=Math.round(to)+(suffix||''); el.dataset.v=to; return; } var from=parseFloat(el.dataset.v||'0')||0; var t0=performance.now(),dur=520; function step(t){ var k=Math.min(1,(t-t0)/dur); var e=1-Math.pow(1-k,4); el.textContent=Math.round(from+(to-from)*e)+(suffix||''); if(k<1)requestAnimationFrame(step); else el.dataset.v=to; } requestAnimationFrame(step); }
 function renderStats(){ var h=S.history; var ms=h.length?Math.round(h.reduce(function(a,b){return a+b.ms;},0)/h.length):0; var chars=h.reduce(function(a,b){return a+((b.text||'').length);},0); var fix=h.reduce(function(a,b){return a+(b.fix||0);},0); roll($('#stat-count'),h.length,''); roll($('#stat-ms'),ms,'ms'); roll($('#stat-chars'),chars,''); roll($('#stat-fix'),fix,''); }
 function ymdLocal(d){ var m=('0'+(d.getMonth()+1)).slice(-2), day=('0'+d.getDate()).slice(-2); return d.getFullYear()+'-'+m+'-'+day; }
 function parseYmd(k){ var a=(k||'').split('-'); return a.length===3?new Date(+a[0],+a[1]-1,+a[2]):new Date(k+'T00:00:00'); }
@@ -1345,17 +1348,48 @@ function renderSearch(){ var box=$('#lsrch'); if(!box)return; var q=($('#hsearch
   var arr=[]; hw.slice(0,3).forEach(function(h){arr.push(['热词',h.word+(h.wrong?'（'+h.wrong+'）':'')]);}); cd.slice(0,2).forEach(function(c){arr.push(['学习',c.wrong+' → '+c.right]);}); hs.slice(0,3).forEach(function(h){arr.push(['历史',h.text]);});
   var hits=arr.length?'<div class="lshits">'+arr.slice(0,6).map(function(a){return '<div class="lsh"><span class="lst">'+a[0]+'</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(a[1])+'</span></div>';}).join('')+'</div>':'';
   box.innerHTML=pill+cards+hits; }
-function beginEdit(art,tx,editBtn,idx){ if(art.querySelector('textarea'))return; var old=S.history[idx].text; var ta=document.createElement('textarea'); ta.value=old; var saveB=document.createElement('button'); saveB.className='btn'; saveB.textContent='保存修正'; var cancelB=document.createElement('button'); cancelB.className='mini'; cancelB.textContent='取消'; tx.replaceWith(ta); editBtn.replaceWith(saveB); ta.focus(); function restore(){ var p=document.createElement('p'); p.className='tx'; p.textContent=S.history[idx].text; ta.replaceWith(p); saveB.replaceWith(editBtn); cancelB.remove(); } cancelB.addEventListener('click',restore); saveB.addEventListener('click',function(){ var nv=ta.value.trim(); if(!nv){toast('修正内容不能为空','err');return;} S.history[idx].text=nv; if(S.settings.learn&&nv!==old){ var c=diffCandidate(old,nv); if(c){ var ex=S.candidates.find(function(x){return x.wrong===c.wrong&&x.right===c.right;}); if(ex)ex.count++; else S.candidates.push(c); log('学习候选 '+c.wrong+'→'+c.right); } } save(); renderHist(); renderCandidates(); renderStats(); toast('已保存'+(S.settings.learn?'，修正差异已进入学习候选':'')); }); }
-function diffCandidate(a,b){ var p=0; while(p<a.length&&p<b.length&&a[p]===b[p])p++; var sa=a.length,sb=b.length; while(sa>p&&sb>p&&a[sa-1]===b[sb-1]){sa--;sb--;} var han=function(ch){return /[一-鿿]/.test(ch||'');}; var start=p; if(start>0&&han(a[start-1])&&han(b[start-1])&&a[start-1]===b[start-1])start--; var ea=sa,eb=sb,expand=0; while(expand<2&&ea<a.length&&eb<b.length&&han(a[ea])&&han(b[eb])&&a[ea]===b[eb]){ea++;eb++;expand++;} var w=a.slice(start,ea),r=b.slice(start,eb); if(w&&r&&w!==r&&w.length<=12&&r.length<=12)return {wrong:w,right:r,count:1}; return null; }
+function addLearnedCandidate(c){ if(!c)return null; var lc=function(s){return String(s||'').toLowerCase();}; var ex=S.candidates.find(function(x){return lc(x.wrong)===lc(c.wrong)&&lc(x.right)===lc(c.right);}); if(ex){ex.wrong=c.wrong;ex.right=c.right;ex.count++;return ex;} S.candidates.push(c); return c; }
+function beginEdit(art,tx,editBtn,idx){ if(art.querySelector('textarea'))return; var old=S.history[idx].text; var ta=document.createElement('textarea'); ta.value=old; var saveB=document.createElement('button'); saveB.className='btn'; saveB.textContent='保存修正'; var cancelB=document.createElement('button'); cancelB.className='mini'; cancelB.textContent='取消'; tx.replaceWith(ta); editBtn.replaceWith(saveB); ta.focus(); function restore(){ var p=document.createElement('p'); p.className='tx'; p.textContent=S.history[idx].text; ta.replaceWith(p); saveB.replaceWith(editBtn); cancelB.remove(); } cancelB.addEventListener('click',restore); saveB.addEventListener('click',function(){ var nv=ta.value.trim(); if(!nv){toast('修正内容不能为空','err');return;} S.history[idx].text=nv; if(S.settings.learn&&nv!==old){ var c=diffCandidate(old,nv); if(c){ addLearnedCandidate(c); log('学习候选 '+c.wrong+'→'+c.right); } } save(); renderHist(); renderCandidates(); renderStats(); toast('已保存'+(S.settings.learn?'，修正差异已进入学习候选':'')); }); }
+function diffCandidate(a,b){
+  a=String(a==null?'':a); b=String(b==null?'':b); if(a===b)return null;
+  var p=0; while(p<a.length&&p<b.length&&a[p]===b[p])p++;
+  var sa=a.length,sb=b.length;
+  while(sa>p&&sb>p&&a[sa-1]===b[sb-1]){sa--;sb--;}
+  var midA=a.slice(p,sa), midB=b.slice(p,sb);
+  var wordish=function(s){return /[一-鿿A-Za-z]/.test(s);};
+  if(!wordish(midA)||!wordish(midB))return null;
+  var midLen=Math.min(sa-p,sb-p);
+  var han=function(ch){return /[一-鿿]/.test(ch||'');};
+  var word=function(ch){return /[A-Za-z0-9_'\u2019]/.test(ch||'');};
+  var start=p;
+  if(start>0){
+    if(word(a[start-1])&&word(b[start-1])&&a[start-1]===b[start-1]){
+      while(start>0&&word(a[start-1])&&word(b[start-1])&&a[start-1]===b[start-1])start--;
+    }else if(midLen<2&&han(a[start-1])&&han(b[start-1])&&a[start-1]===b[start-1]){
+      var n=0; while(start>0&&n<2&&han(a[start-1])&&han(b[start-1])&&a[start-1]===b[start-1]){start--;n++;}
+    }
+  }
+  var ea=sa,eb=sb;
+  if(ea<a.length&&eb<b.length&&word(a[ea])&&word(b[eb])&&a[ea]===b[eb]){
+    while(ea<a.length&&eb<b.length&&word(a[ea])&&word(b[eb])&&a[ea]===b[eb]){ea++;eb++;}
+  }else if(midLen<2&&ea<a.length&&eb<b.length&&han(a[ea])&&han(b[eb])&&a[ea]===b[eb]){
+    var n2=0; while(ea<a.length&&eb<b.length&&n2<2&&han(a[ea])&&han(b[eb])&&a[ea]===b[eb]){ea++;eb++;n2++;}
+  }
+  var w=a.slice(start,ea), r=b.slice(start,eb);
+  if(!w||!r||w===r||w.length>32||r.length>32)return null;
+  if(!/[一-鿿A-Za-z0-9]/.test(w)||!/[一-鿿A-Za-z0-9]/.test(r))return null;
+  if(w.length<2&&r.length<2&&!/[一-鿿]/.test(w+r))return null;
+  return {wrong:w,right:r,count:1};
+}
 function renderCandidates(){ var box=$('#learnbar'); box.textContent=''; S.candidates.forEach(function(c,idx){ var d=document.createElement('div'); d.className='learn-banner'; d.innerHTML='<span>'+icon('sparkles')+' 学习候选</span><span>“'+esc(c.wrong)+'” → <b>“'+esc(c.right)+'”</b>（已出现'+c.count+'次）</span>'; var acts=document.createElement('span'); acts.className='acts'; var ok=document.createElement('button'); ok.className='btn'; ok.textContent='采纳进词库'; ok.addEventListener('click',function(){ adoptCandidate(idx); }); var no=document.createElement('button'); no.className='btn gray'; no.textContent='忽略'; no.addEventListener('click',function(){ S.candidates.splice(idx,1); save(); renderCandidates(); }); acts.append(ok,no); d.append(acts); box.append(d); }); }
-function adoptCandidate(i){ var c=S.candidates[i]; if(!c)return; var ok=addHotword({word:c.right,wrong:c.wrong,src:'自动学习'},{silent:true}); if(!ok){ toast('词库已存在：'+c.right+'，候选已保留','err'); renderCandidates(); return; } S.candidates.splice(i,1); save(); renderCandidates(); toast('已加入纠错词库：'+c.wrong+' → '+c.right); }
+function adoptCandidate(i){ var c=S.candidates[i]; if(!c)return; var ci=/[A-Za-z]/.test(c.wrong+c.right)&&c.wrong.toLowerCase()===c.right.toLowerCase()&&c.wrong!==c.right; var ok=addHotword({word:c.right,wrong:c.wrong,src:'自动学习',ci:ci},{silent:true}); if(!ok){ toast('词库已存在：'+c.right+'，候选已保留','err'); renderCandidates(); return; } S.candidates.splice(i,1); save(); renderCandidates(); toast('已加入纠错词库：'+c.wrong+' → '+c.right); }
 
 $('#exportbtn').addEventListener('click',function(){ send({cmd:'exportHistory'}); });
 $('#clearbtn').addEventListener('click',function(){ var b=$('#clearbtn'); if(b.dataset.armed){ b.dataset.armed=''; b.textContent='清空'; b.classList.remove('danger'); S.history=[]; save(); renderHist(); renderStats(); renderHeat(); renderSearch(); toast('历史已清空'); } else { b.dataset.armed='1'; b.textContent='确认清空？'; b.classList.add('danger'); setTimeout(function(){ if(b.dataset.armed){ b.dataset.armed=''; b.textContent='清空'; b.classList.remove('danger'); } },3200); } });
 
 /* ---- 热词 ---- */
 function renderHot(){ var body=$('#hw-body'); body.textContent=''; var frag=document.createDocumentFragment(); $('#hw-count').textContent='共'+S.hotwords.length+'条'; S.hotwords.forEach(function(h,idx){ var tr=document.createElement('tr'); tr.innerHTML='<td></td><td></td><td></td><td></td>'; tr.children[0].textContent=h.word; tr.children[1].textContent=(h.wrong||'—')+(h.py?' · '+h.py:''); tr.children[2].innerHTML='<span class="src '+(h.src==='自动学习'?'learned':h.src==='导入'?'import':'manual')+'">'+esc(h.src||'手动')+'</span>'; var del=document.createElement('div'); del.className='delb'; var pid='dpanel-'+idx; del.innerHTML='<button class="dbin" aria-label="删除热词" aria-expanded="false" aria-controls="'+pid+'">'+icon('trash')+'</button><span class="dpanel" id="'+pid+'" role="group" aria-label="确认删除">'+'<button class="dyes" aria-label="确认删除">'+icon('check')+'</button><button class="dno" aria-label="取消">'+icon('alert')+'</button></span>'; var tm=null, dbin=del.querySelector('.dbin'); function closeDel(){ clearTimeout(tm); del.classList.remove('arm'); dbin.setAttribute('aria-expanded','false'); } dbin.addEventListener('click',function(){ var on=!del.classList.contains('arm'); $$('.delb.arm').forEach(function(x){ if(x!==del){x.classList.remove('arm'); var b=x.querySelector('.dbin'); if(b)b.setAttribute('aria-expanded','false');} }); clearTimeout(tm); del.classList.toggle('arm',on); dbin.setAttribute('aria-expanded',on?'true':'false'); if(on)tm=setTimeout(closeDel,3200); }); del.querySelector('.dno').addEventListener('click',closeDel); del.querySelector('.dyes').addEventListener('click',function(){ clearTimeout(tm); del.classList.remove('arm'); dbin.setAttribute('aria-expanded','false'); del.classList.add('done'); S.hotwords.splice(idx,1); save(); renderHot(); toast('已删除：'+h.word); }); tr.children[3].append(del); frag.append(tr); }); body.append(frag); }
-function addHotword(h,opt){ opt=opt||{}; if(!h||!h.word||!h.word.trim()){ if(!opt.silent)toast('请先填写正确词','err'); return false; } var word=h.word.trim(), wrong=(h.wrong||'').trim(); var exists=S.hotwords.some(function(x){return x.word===word&&(x.wrong||'')===wrong;}); if(exists){ if(!opt.silent)toast('词库已存在：'+word,'err'); return false; } S.hotwords.push({word:word,wrong:wrong,py:h.py||'',src:h.src||'手动'}); if(!opt.deferSave){ save(); renderHot(); } if(!opt.silent){toast('已添加：'+word);log('热词添加 '+word);} return true; }
+function addHotword(h,opt){ opt=opt||{}; if(!h||!h.word||!h.word.trim()){ if(!opt.silent)toast('请先填写正确词','err'); return false; } var word=h.word.trim(), wrong=(h.wrong||'').trim(); var exists=S.hotwords.some(function(x){ if(x.word===word&&(x.wrong||'')===wrong)return true; return !!h.ci&&String(x.word).toLowerCase()===word.toLowerCase()&&String(x.wrong||'').toLowerCase()===wrong.toLowerCase(); }); if(exists){ if(!opt.silent)toast('词库已存在：'+word,'err'); return false; } S.hotwords.push({word:word,wrong:wrong,py:h.py||'',src:h.src||'手动',ci:!!h.ci}); if(!opt.deferSave){ save(); renderHot(); } if(!opt.silent){toast('已添加：'+word);log('热词添加 '+word);} return true; }
 
 $('#hw-add').addEventListener('click',function(){ if(addHotword({word:$('#hw-new').value,wrong:$('#hw-err').value})){ $('#hw-new').value=''; $('#hw-err').value=''; } });
 $('#hw-import-btn').addEventListener('click',function(){ $('#hw-import').click(); });
@@ -1367,6 +1401,7 @@ $('#hw-export').addEventListener('click',function(){ var content=S.hotwords.map(
 var THEMES=[{v:'light',l:'浅色',bg:'#ffffff',side:'#f4f4f5',main:'#fafafa',bar:'#f4f4f5',ink:'#18181b',mut:'#d4d4d8'},
   {v:'dark',l:'深色',bg:'#18181b',side:'#27272a',main:'#1f1f23',bar:'#27272a',ink:'#fafafa',mut:'#52525b'},
   {v:'auto',l:'跟随系统',bg:'#ffffff',side:'#f4f4f5',main:'#1f1f23',bar:'#27272a',ink:'#18181b',mut:'#a1a1aa'}];;
+function applyReduceMotion(on){ window.__reduceMotion=!!on; document.documentElement.classList.toggle('reduce-motion',!!on); var el=$('#sw-reduce-motion'); if(el)el.checked=!!on; }
 function applyTheme(v){ var dark=v==='dark'||(v==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches); document.documentElement.classList.toggle('dark',dark); var r=document.documentElement.style; if(dark){ r.setProperty('--bg','#0c0c0e'); r.setProperty('--card','#18181b'); r.setProperty('--side','#141417'); r.setProperty('--fg','#fafafa'); r.setProperty('--muted','#b4b4bd'); r.setProperty('--faint','#8f8f9a'); r.setProperty('--border','#27272a'); r.setProperty('--border-strong','#3f3f46'); r.setProperty('--input','#3f3f46'); r.setProperty('--accent','#27272a'); r.setProperty('--accent-fg','#fafafa'); r.setProperty('--primary','#fafafa'); r.setProperty('--primary-fg','#18181b'); r.setProperty('--ring','#fafafa'); } else { ['--bg','--card','--side','--fg','--muted','--faint','--border','--border-strong','--input','--accent','--accent-fg','--primary','--primary-fg','--ring'].forEach(function(k){r.removeProperty(k);}); } setOrb(ORB.st); }
 function renderThemes(){ var box=$('#thsel'); box.textContent=''; THEMES.forEach(function(t){ var b=document.createElement('button'); b.className='thopt'; b.setAttribute('role','radio'); b.setAttribute('aria-checked',(S.settings.theme||'light')===t.v);
   b.innerHTML='<span class="thprev" style="background:'+t.bg+'"><span class="thbar" style="background:'+t.bar+'"><i style="background:'+t.mut+'"></i><i style="background:'+t.mut+'"></i></span><span class="thbody"><span class="thside" style="background:'+t.side+'"><i style="background:'+t.mut+'"></i><i style="background:'+t.mut+'"></i><i style="background:'+t.mut+'"></i></span><span class="thmain" style="background:'+t.main+'"><i style="background:'+t.ink+';width:60%"></i><i style="background:'+t.mut+';width:85%"></i><i style="background:'+t.mut+';width:70%"></i></span></span></span><span class="thlb">'+t.l+'</span>';
@@ -1868,6 +1903,7 @@ window.__updateAvailable=function(u){
 };
 window.__realConfig=function(c){
   if(c.settings)S.settings=Object.assign(S.settings,c.settings);
+  try{applyReduceMotion(S.settings.reduce_motion);}catch(_){}
   if(S.settings.desktop_preview){ S.settings.desktop_bar=false; S.settings.out='clip'; }
   if(c.hotwords)S.hotwords=(c.hotwords||[]).filter(function(h){return h&&cfgStr(h.word).trim();});
   if(c.history)S.history=(c.history||[]).filter(function(h){return h&&cfgStr(h.text).trim();});
