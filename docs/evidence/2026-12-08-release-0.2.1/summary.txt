@@ -1,0 +1,13 @@
+发布：Voicelet 0.2.1 beta 1（预发布）
+Release：https://github.com/ZPaqsdh/Voicelet/releases/tag/v0.2.1-beta.1
+源码：main d2b570a1ca7b1cad9ec7d55be67d8c5325ea1ec6；tag v0.2.1-beta.1 同 SHA。
+版本：Cargo 0.2.1（根/workspace）；assets/icon/voicelet.rc 0.2.1；README/CHANGELOG/README.txt 已更新。
+
+资产（6）：
+- Voicelet-0.2.1-win-x64-setup-online.exe  4,394,496  sha256 d8bad496dadef16aca3609b6be0d5ffbca66d464e1302a39695ecc22a10bf241
+- Voicelet-0.2.1-win-x64-setup-full.exe    312,774,009 sha256 6707269b6cacea0ba00093e1821bf3cae97ee16f09dddf7a26088090ccfb7920
+- Voicelet-0.2.1-win-x64-portable.zip      13,131,161 sha256 ce7f31a1a4a7e88e308701daacc2f84b63762f8036f7ac7c34ebc5a11a18e2c4
+- SHA256SUMS.txt / manifest.json / THIRD_PARTY_NOTICES.txt
+
+核实：release 非 draft、pre-release=true；SHA256SUMS/manifest 下载后与本地逐字节一致；源码 tag/main 一致；README 显示 v0.2.1-beta.1、CHANGELOG 有 0.2.1-beta.1；Cargo/rc 0.2.1。
+本地：app/voicelet.exe 0.2.1（tag v0.2.1-beta.1），PID 22928；cargo 107+3+6；run-all PASS。
