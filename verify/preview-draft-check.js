@@ -74,12 +74,18 @@ function connect(url) {
     await ev(`window.__pvDraft('旧草稿不应覆盖定稿');true`);
     const late = JSON.parse(await ev(`JSON.stringify({text:document.querySelector('#txt').textContent,state:document.querySelector('.card').dataset.state})`));
 
+    // 无 partial 路径：停录后 live final 有字，也必须显示草稿
+    await ev(`window.__pvArm({msg:'正在听…'});window.__pvFinalizing('识别中…');true`);
+    await ev(`window.__pvDraft('无 partial 也有草稿');true`);
+    const noPartial = JSON.parse(await ev(`JSON.stringify({text:document.querySelector('#txt').textContent,meta:document.querySelector('#meta').textContent,state:document.querySelector('.card').dataset.state})`));
+
     const result = {
       ok: before.text === '前' && before.state === 'finalizing' &&
         draft.text === '前文很好，今天天气不错' && draft.meta === '快速结果 · 正在校对…' && draft.state === 'finalizing' &&
         final.text === '千问很好，今天天气不错。' && final.state === 'correcting' && final.old === 1 &&
-        late.text === '千问很好，今天天气不错。' && late.state === 'correcting',
-      before, draft, final, late,
+        late.text === '千问很好，今天天气不错。' && late.state === 'correcting' &&
+        noPartial.text === '无 partial 也有草稿' && noPartial.meta === '快速结果 · 正在校对…' && noPartial.state === 'finalizing',
+      before, draft, final, late, noPartial,
     };
     fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify(result, null, 2));
     console.log(JSON.stringify(result, null, 2));

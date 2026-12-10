@@ -222,6 +222,7 @@ struct App {
     live: Option<live_asr::LivePreview>,
     preview_seq: u64,
     last_preview: String,
+    preview_armed_at: Option<std::time::Instant>,
     preview_engine_ok: Option<bool>,
     preview_final_text: String,
     preview_send_started: bool,
@@ -556,6 +557,7 @@ impl App {
         self.preview_send_started = false;
         self.preview_pasted = false;
         self.preview_paste_result = None;
+        self.preview_armed_at = Some(std::time::Instant::now());
         if let Some(s) = &mut self.stream {
             s.show_arm(&stream::ArmCfg {
                 theme,
@@ -1551,29 +1553,50 @@ impl ApplicationHandler<Cmd> for App {
                     s.partial(&text);
                 }
                 if first {
+                    let first_ms = self
+                        .preview_armed_at
+                        .map(|t| t.elapsed().as_millis())
+                        .unwrap_or(0);
                     let _ = append_log(
                         &self.shared.root,
                         &format!(
-                            "[{}] [preview] first partial seq={} {}字",
+                            "[{}] [preview] first partial seq={} {}字 first_ms={}",
                             now_cn().0,
                             seq,
-                            text.chars().count()
+                            text.chars().count(),
+                            first_ms
                         ),
                     );
                 }
             }
             Cmd::PreviewFinished { seq, text } => {
                 if seq == self.preview_seq {
+                    let had_partial = !self.last_preview.trim().is_empty();
                     let _ = append_log(
                         &self.shared.root,
                         &format!(
-                            "[{}] [preview] finished seq={} {}字",
+                            "[{}] [preview] finished seq={} {}字 partial={}",
                             now_cn().0,
                             seq,
-                            text.chars().count()
+                            text.chars().count(),
+                            if had_partial { "hit" } else { "miss" }
                         ),
                     );
                     self.last_preview = text.clone();
+                    if !had_partial && !text.trim().is_empty() {
+                        if let Some(s) = &mut self.stream {
+                            s.partial(&text);
+                        }
+                        let _ = append_log(
+                            &self.shared.root,
+                            &format!(
+                                "[{}] [preview] partial backfill seq={} {}字",
+                                now_cn().0,
+                                seq,
+                                text.chars().count()
+                            ),
+                        );
+                    }
                     if !text.trim().is_empty() && self.preview_final_text.is_empty() {
                         if let Some(s) = &mut self.stream {
                             s.draft(&text);
@@ -4089,6 +4112,7 @@ HOTWORD corrected={text} changes={} ms={ms}",
         live: None,
         preview_seq: 0,
         last_preview: String::new(),
+        preview_armed_at: None,
         preview_engine_ok: None,
         preview_final_text: String::new(),
         preview_send_started: false,
