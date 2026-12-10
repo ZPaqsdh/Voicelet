@@ -14,6 +14,10 @@
 - 等待首字/离线校对期间，预览窗显示闪烁光标，用户知道它还在听/还在识别。
 - 新增 `verify/preview-short-check.ps1`（1 秒/2 秒中英文真实 WAV E2E）与 `verify/preview-arm-race-check.js`（WebView arm 竞态）。
 
+### Changed
+
+- 文本规则拆成三层：数字转换、单位保留、英文大小写。数字只转数字；单位保留中文（五公里→5公里、五两→5两、千米/千克不拆）；英文改为句首大小写（hello world→Hello world），不再每个词都 Title Case。
+
 ### Fixed
 
 - 预览窗有时只有“正在听…”没有文字：修复 WebView 未就绪时 arm 丢失、旧隐藏定时器覆盖新句、0 partial 时 live final 不回填草稿。
@@ -21,6 +25,8 @@
 - 录音/识别期间不再主动用 EcoQoS 降速；本机 `SetProcessInformation` 返回 false 已写入 `[eco]` 日志，实际降频能力另查。
 - 预览短句/英文：X-ASR 2 秒中英文样本 4/4 有字；1 秒样本 8/9 有字（剩余 1/9 为随机 0 字，继续观察）。
 - “两”不再被数字归一化转成 2：两个/两次/两点保留中文；两百三十→230、两万→20000 仍正常。
+- “五两”不再变成 52；单位与数字分离，百公里→100公里、百米→100米、千米/千克作为单位词保留。
+- 英文大小写改为句首规则：HELLO MAER ARE YOU→Hello maer are you；API/CPU 等缩写仍保留。
 
 ## [0.2.1-beta.1] - 2026-12-08
 
