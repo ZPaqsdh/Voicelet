@@ -102,6 +102,8 @@
 | BUG-093 | WebView 未就绪时 arm 丢失，旧 hide 定时器覆盖新句，partial 全丢 | Major | CLOSED | 0.2.1-beta.1 | 冷启动首句/快速再按 | AI | BUG-091 |
 | BUG-094 | 快速连说时新句开头音频被喂给旧流，短句预览/识别缺头 | Major | CLOSED | 0.2.1-beta.1 | 连续说 0–300ms | 用户 2026-12-08 | BUG-089 |
 | BUG-095 | “两”被数字归一化转成 2（两个→2个，两点→2点） | Normal | CLOSED | 0.2.1-beta.2 | arabic_num=on | 用户 2026-12-10 | BUG-084 |
+| BUG-096 | 单位与数字混淆：五两→52；百公里/百米/百克不转 | Major | CLOSED | 0.2.1-beta.2 | 数字+单位 | 用户 2026-12-10 | BUG-095 |
+| BUG-097 | 英文每个词都 Title Case，不是句首大写 | Normal | CLOSED | 0.2.1-beta.2 | 英文输入 | 用户 2026-12-10 | BUG-070 |
 
 > 严重度参考：Blocker=完全不可用；Critical=主功能坏无绕行；Major=主功能坏有绕行；Normal=一般；Minor=体验/文案。
 
@@ -1588,6 +1590,26 @@
 **处置**：`single_digit_allowed` 对单字“两”直接返回 false；`convert_no_point` 遇单字 `['两']` 返回 None，时间路径保留“两点”。`两百三十/两万` 仍按数量转 230/20000。
 
 **验证**：`cargo test --release textnorm::tests` 14/14；`两个→两个`、`两次→两次`、`两点→两点`、`两百三十→230`、`两万→20000`。证据 `docs/evidence/2026-12-10-liang-word/`。
+
+### BUG-096 · 单位与数字混在一起
+
+**Overview**：`五两` 被转成 `52`（把“两”当数字 2）；`百公里`、`百米`、`百克` 又因为单字单位白名单过窄不转数字。
+
+**根因**：数字扫描把 `两` 一律当数字；`standalone_unit_allowed` 只覆盖少量单位开头；单个“万/亿”在 `parse_place` 里算成 0。
+
+**处置**：数字扫描遇到“数字后面的两”就断开，只转前面的数字；新增固定单位词判断（千米/千克/千瓦/千卡/千帕等不拆）；补齐公里/米/克/升/瓦/安/伏/欧/赫/帕/焦/卡/牛/平/立/英/摄/华/厘/毫/微等单位开头；修正单个万/亿的解析。单位只保留中文，不做符号替换或真实换算。
+
+**验证**：`五两→5两`、`十两→10两`、`百公里→100公里`、`百米→100米`、`百克→100克`、`万公里→10000公里`、`千米/千克/千瓦→原样`；`cargo test --release` 108 全过。证据 `docs/evidence/2026-12-10-text-rules/`。
+
+### BUG-097 · 英文每个词都 Title Case
+
+**Overview**：`hello world → Hello World`，所有英文词都首字母大写，不符合句首规则；`HELLO MAER ARE YOU → Hello Maer Are You`。
+
+**根因**：`capitalize_english_words` 对每个全小写词都首字母大写，没有句首状态。
+
+**处置**：改为句首/换行/句末标点后的第一个词大写；缩写白名单始终大写；混合大小写专名保持；`I/I'm/I've/I'll/I'd` 始终大写；URL/邮箱/代码跳过；URL 内的 `.` 不再误判为句末。
+
+**验证**：`hello world→Hello world`、`hello. world→Hello. World`、`USE THE API AND PDF→Use the API and PDF`、`i am here→I am here`、`HELLO hello→Hello hello`、URL 例子保留小写 `or mail`；`cargo test --release` 108 全过。证据同上。
 
 ## 三、已修复记录
 > 根因/修复/验证详见上文各条「处置」；证据统一存 `docs/evidence/2026-11-21-*/`。此处不重复列表，避免编号重号。

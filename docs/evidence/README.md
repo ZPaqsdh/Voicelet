@@ -42,6 +42,7 @@
 - [`2026-12-08-update-check/`](2026-12-08-update-check/)：更新检查纯函数、fixture 节流与关于页提示
 - [`2026-12-10-preview-reliability/`](2026-12-10-preview-reliability/)：预览 0 字/arm 竞态/连续听写音频 seq；X-ASR 模型对比与 E2E
 - [`2026-12-10-liang-word/`](2026-12-10-liang-word/)：单字“两”保留中文，未转 2
+- [`2026-12-10-text-rules/`](2026-12-10-text-rules/)：数字/单位/英文三层规则与关键输出
 
 ## 已归档（不在仓库）
 
