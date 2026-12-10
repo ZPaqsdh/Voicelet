@@ -103,6 +103,7 @@ impl StreamOverlay {
             })
             .with_html(html)
             .build_as_child(&window)?;
+        let _ = webview.set_visible(false);
 
         if let Some(hwnd) = hwnd_of(&window) {
             use windows::Win32::UI::WindowsAndMessaging::{
@@ -288,6 +289,10 @@ impl StreamOverlay {
         self.set_visible(false);
     }
 
+    pub fn ensure_hidden(&self) {
+        let _ = self.webview.set_visible(false);
+    }
+
     pub fn visible(&self) -> bool {
         self.visible
     }
@@ -316,6 +321,11 @@ impl StreamOverlay {
                 self.reposition();
             }
             return;
+        }
+        let _ = self.webview.set_visible(on);
+        if !on {
+            // WebView2 对隐藏子窗不一定立刻停帧；先把常驻呼吸动画降到静态。
+            self.set_reduce_motion(true);
         }
         if on {
             self.reposition();

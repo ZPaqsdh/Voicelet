@@ -86,6 +86,7 @@ impl Orb {
                 let _ = tx.send(cmd);
             })
             .build_as_child(&window)?;
+        let _ = webview.set_visible(false);
 
         // 不抢焦点 + 不进 Alt+Tab（winit 显示时会把 EX 样式重置，set_visible 里还会再补一次）
         if let Some(hwnd) = hwnd_of(&window) {
@@ -109,6 +110,7 @@ impl Orb {
     }
 
     pub fn set_visible(&self, on: bool) {
+        let _ = self.webview.set_visible(on);
         if !on {
             self.window.set_visible(false);
             return;
@@ -176,6 +178,9 @@ impl Orb {
     }
 
     pub fn tick(&self) {
+        if !self.window.is_visible().unwrap_or(false) {
+            return;
+        }
         let _ = self
             .webview
             .evaluate_script("window.__orbTick&&window.__orbTick();");

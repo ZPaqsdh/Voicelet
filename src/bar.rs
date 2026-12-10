@@ -114,6 +114,7 @@ impl Bar {
         }
 
         prepare_mouse_hook(tx.clone());
+        let _ = webview.set_visible(false);
         let bar = Self {
             window,
             webview,
@@ -248,6 +249,7 @@ impl Bar {
         if on == self.visible {
             return;
         }
+        let _ = self.webview.set_visible(on);
         if on {
             self.apply_region(self.region_circle, self.window.scale_factor());
             if let Some((x, y)) = bottom_center(&self.window) {

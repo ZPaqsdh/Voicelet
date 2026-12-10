@@ -259,6 +259,16 @@ impl App {
             installed,
             serde_json::to_string(repo).unwrap()
         ));
+        let hidden = !self
+            .window
+            .as_ref()
+            .and_then(|w| w.is_visible())
+            .unwrap_or(false);
+        self.eval(if hidden {
+            "document.documentElement.classList.add('win-paused')"
+        } else {
+            "document.documentElement.classList.remove('win-paused')"
+        });
     }
     fn push_preview_model(&self) {
         let dir = self.shared.cfg.lock().unwrap().model_dir(&self.shared.root);
@@ -784,6 +794,10 @@ impl App {
         if let Some(w) = &self.window {
             w.set_visible(true);
             w.set_minimized(false);
+            if let Some(wv) = &self.webview {
+                let _ = wv.set_visible(true);
+            }
+            self.eval("document.documentElement.classList.remove('win-paused')");
             restyle_window(w);
             w.focus_window();
         }
@@ -1009,8 +1023,12 @@ impl ApplicationHandler<Cmd> for App {
                 }
             }
             Cmd::WinClose => {
+                self.eval("document.documentElement.classList.add('win-paused')");
                 if let Some(w) = &self.window {
                     w.set_visible(false);
+                }
+                if let Some(wv) = &self.webview {
+                    let _ = wv.set_visible(false);
                 }
             }
             Cmd::Mem => self.push_mem(),
@@ -1023,8 +1041,12 @@ impl ApplicationHandler<Cmd> for App {
             }
             Cmd::ShowWindow => self.show_window(),
             Cmd::HideWindow => {
+                self.eval("document.documentElement.classList.add('win-paused')");
                 if let Some(w) = &self.window {
                     w.set_visible(false);
+                }
+                if let Some(wv) = &self.webview {
+                    let _ = wv.set_visible(false);
                 }
             }
             Cmd::Exit => {
@@ -1618,6 +1640,12 @@ impl ApplicationHandler<Cmd> for App {
                     &self.shared.root,
                     &format!("[{}] [preview] webview ready", now_cn().0),
                 );
+                if let Some(s) = &mut self.stream {
+                    if !s.visible() {
+                        s.ensure_hidden();
+                        s.set_reduce_motion(true);
+                    }
+                }
             }
             Cmd::PreviewHide(seq) => {
                 if let Some(s) = &mut self.stream {
@@ -2254,8 +2282,12 @@ impl ApplicationHandler<Cmd> for App {
         }
         match event {
             WindowEvent::CloseRequested => {
+                self.eval("document.documentElement.classList.add('win-paused')");
                 if let Some(w) = &self.window {
                     w.set_visible(false);
+                }
+                if let Some(wv) = &self.webview {
+                    let _ = wv.set_visible(false);
                 }
             }
             WindowEvent::Resized(size) => {
@@ -2526,6 +2558,11 @@ impl App {
             .unwrap();
         self.window = Some(window);
         self.webview = Some(webview);
+        if self.start_hidden {
+            if let Some(wv) = &self.webview {
+                let _ = wv.set_visible(false);
+            }
+        }
         // 首次显示后立刻做一次 raw hide/show：winit 的 show 仍会合成一条
         // 系统标题栏长条（实测），这一下把 DWM 的首帧丢掉。窗口只闪一帧。
         if let Some(w) = &self.window {
