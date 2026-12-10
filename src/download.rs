@@ -64,18 +64,18 @@ pub const QWEN_SPEC: ModelSpec = ModelSpec {
 /// 实时预览专用的中英双语流式模型；不进入主引擎选择器。
 pub const PREVIEW_SPEC: ModelSpec = ModelSpec {
     engine: "preview",
-    name: "流式预览模型（中英）",
-    url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2",
-    archive: "sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2",
-    bytes: 458_187_351,
-    sha256: "2b7c63322b32e5e0f2526043a1103366119ca58dd615cd7105a37c01db9553d7",
+    name: "流式预览模型（中英 · 低延迟）",
+    url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-x-asr-160ms-streaming-zipformer-transducer-zh-en-int8-2026-06-05.tar.bz2",
+    archive: "sherpa-onnx-x-asr-160ms-streaming-zipformer-transducer-zh-en-int8-2026-06-05.tar.bz2",
+    bytes: 134_370_008,
+    sha256: "bdf2c0f2474d34bf479871b0f298c74a6f6bf15f24a492dc5401aa3041811915",
     required: &[
-        "encoder-epoch-99-avg-1.int8.onnx",
-        "decoder-epoch-99-avg-1.onnx",
-        "joiner-epoch-99-avg-1.int8.onnx",
+        "encoder.int8.onnx",
+        "decoder.onnx",
+        "joiner.int8.onnx",
         "tokens.txt",
     ],
-    marker: "streaming-zipformer-small-bilingual",
+    marker: "x-asr-160ms-streaming-zipformer-transducer-zh-en-int8",
 };
 
 pub const FIRERED_SPEC: ModelSpec = ModelSpec {

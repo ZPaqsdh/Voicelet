@@ -1162,7 +1162,7 @@ function bindSettings(){
   $('#speed').value=S.settings.speed; $('#speed').onchange=function(e){S.settings.speed=e.target.value;save();};
   var _pp=$('#preview-pos'); if(_pp){ _pp.value=S.settings.preview_pos||'bottom'; _pp.onchange=function(e){S.settings.preview_pos=e.target.value;save();}; }
   var _pa=$('#preview-anim'); if(_pa){ _pa.value=S.settings.preview_anim||'float'; _pa.onchange=function(e){S.settings.preview_anim=e.target.value;save();}; }
-  var _pd=$('#pv-model-download'); if(_pd){ _pd.onclick=function(){ if(S.previewModelReady){toast('预览模型已下载');return;} startPreviewDownload(0,false); }; }
+  var _pd=$('#pv-model-download'); if(_pd){ _pd.onclick=function(){ if(S.previewModelReady && !S.previewModelNeedsUpdate){toast('预览模型已下载');return;} startPreviewDownload(0,false); }; }
   var _pc=$('#pv-model-cancel'); if(_pc){ _pc.onclick=function(){ if(S.previewDownloadPhase!=='downloading')return; this.disabled=true; send({cmd:'cancelDownload'}); }; }
   var _ps=$('#pv-model-switch'); if(_ps){ _ps.onclick=function(){ var n=S.previewSources.length; if(n<2){toast('当前只有一个下载源');return;} var next=(S.previewDownloadSource+1)%n; if(S.previewDownloadPhase==='downloading'){ S.previewPendingSource=next; send({cmd:'cancelDownload'}); } else { startPreviewDownload(next,false); } }; }
   var _pr=$('#pv-model-retry'); if(_pr){ _pr.onclick=function(){ startPreviewDownload(S.previewDownloadSource,false); }; }
@@ -1805,19 +1805,20 @@ window.__realPaths=function(p){ try{ ['root','models','config','logs'].forEach(f
   };
   (function(){ var nv=document.querySelector('.sidenav'); if(nv){ nv.addEventListener('pointermove',function(e){ $$('.navitem').forEach(function(el){ var r=el.getBoundingClientRect(); var d=Math.abs(e.clientY-(r.top+r.height/2)); var k=Math.max(0,1-d/170); el.style.transform='translateX('+(k*2).toFixed(1)+'px)'; }); }); nv.addEventListener('pointerleave',function(){ $$('.navitem').forEach(function(el){ el.style.transform=''; }); }); } })();
 window.__previewModel=function(info){
-  info=info||{}; S.previewModelReady=!!info.ready; S.previewSources=info.sources||[]; S.previewEngineOk=info.engineOk;
+  info=info||{}; S.previewModelReady=!!info.ready; S.previewModelNeedsUpdate=!!info.needsUpdate; S.previewSources=info.sources||[]; S.previewEngineOk=info.engineOk;
   var st=$('#pv-model-state'), btn=$('#pv-model-download'), pr=$('#pv-model-progress'), acts=$('#pv-model-actions');
-  var mb=info.bytes?Math.round(info.bytes/1024/1024):437;
+  var mb=info.bytes?Math.round(info.bytes/1024/1024):128;
   var prev=$('#sw-desktop-preview');
   if(prev){ prev.disabled=!info.ready && !prev.checked; prev.title=info.ready?'':'需先下载预览模型'; }
   if(st){
-    if(info.ready && info.engineOk===false) st.textContent='预览引擎启动失败，请重试或重新下载';
+    if(info.needsUpdate) st.textContent='旧版已安装 · 可下载新版（约 '+mb+'MB，更小、英文更好）';
+    else if(info.ready && info.engineOk===false) st.textContent='预览引擎启动失败，请重试或重新下载';
     else if(info.ready) st.textContent='已下载（仅用于预览）';
     else st.textContent='未下载 · 下载约 '+mb+'MB';
   }
-  if(btn){ btn.hidden=!!info.ready; btn.disabled=(S.previewDownloadPhase==='downloading'); btn.textContent='下载预览模型'; }
-  if(info.ready){ if(pr){pr.hidden=true;pr.textContent='';} if(acts)acts.hidden=true; S.previewDownloadPhase='done'; }
-  else if(S.previewDownloadPhase!=='downloading' && S.previewDownloadPhase!=='failed'){ if(acts)acts.hidden=true; }
+  if(btn){ btn.hidden=!!info.ready && !info.needsUpdate; btn.disabled=(S.previewDownloadPhase==='downloading'); btn.textContent=info.needsUpdate?'下载新版预览模型':'下载预览模型'; }
+  if(info.ready && !info.needsUpdate){ if(pr){pr.hidden=true;pr.textContent='';} if(acts)acts.hidden=true; S.previewDownloadPhase='done'; }
+  else if(S.previewDownloadPhase!=='downloading' && S.previewDownloadPhase!=='failed'){ if(acts)acts.hidden=true; if(info.needsUpdate) S.previewDownloadPhase='idle'; }
 };
 function previewActions(mode){
   var acts=$('#pv-model-actions'), c=$('#pv-model-cancel'), sw=$('#pv-model-switch'), rt=$('#pv-model-retry');

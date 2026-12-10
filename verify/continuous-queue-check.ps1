@@ -73,20 +73,27 @@ $histRaw = Get-Content $histPath -Raw -Encoding UTF8
 $hist = $histRaw | ConvertFrom-Json
 
 $log = Join-Path $Stage "data\logs\voicelet.log"
-$tail = if (Test-Path $log) { (Get-Content $log -Tail 80) -join "`n" } else { "" }
+$tail = if (Test-Path $log) { (Get-Content $log -Tail 200) -join "`n" } else { "" }
 $rejected = ([regex]::Matches($tail, "StartRec rejected \(busy\)")).Count
 $queueHold = ([regex]::Matches($tail, "\[queue\] hold")).Count
 $queuePaste = ([regex]::Matches($tail, "\[queue\] paste")).Count
+$firstPartials = ([regex]::Matches($tail, "\[preview\] first partial seq=")).Count
+$drafts = ([regex]::Matches($tail, "\[preview\] draft seq=")).Count
 
 $first = $hist.first
 $second = $hist.second
-$i1 = if ($first) { $typed.IndexOf($first) } else { -1 }
-$i2 = if ($second) { $typed.IndexOf($second) } else { -1 }
+$norm = { param($s) if ($null -eq $s) { "" } else { (($s -replace "\s+", " ").Trim().ToLower()) } }
+$typedN = & $norm $typed
+$firstN = & $norm $first
+$secondN = & $norm $second
+$i1 = if ($firstN) { $typedN.IndexOf($firstN) } else { -1 }
+$i2 = if ($secondN) { $typedN.IndexOf($secondN) } else { -1 }
 $prefixOk = $typed.StartsWith("QUEUE_TEST_")
 $bothOk = $first.Length -gt 0 -and $second.Length -gt 0
 $orderOk = $i1 -ge 0 -and $i2 -gt $i1
+$previewOk = $firstPartials -ge 2 -or $drafts -ge 2
 $result = [pscustomobject]@{
-  ok = $prefixOk -and $bothOk -and $orderOk -and $rejected -eq 0 -and $queueHold -ge 1 -and $queuePaste -ge 1
+  ok = $prefixOk -and $bothOk -and $orderOk -and $rejected -eq 0 -and $queueHold -ge 1 -and $queuePaste -ge 1 -and $previewOk
   typed = $typed
   first = $first
   second = $second
@@ -95,6 +102,9 @@ $result = [pscustomobject]@{
   prefixOk = $prefixOk
   bothOk = $bothOk
   orderOk = $orderOk
+  previewOk = $previewOk
+  firstPartials = $firstPartials
+  drafts = $drafts
   startRejectedBusy = $rejected
   queueHold = $queueHold
   queuePaste = $queuePaste

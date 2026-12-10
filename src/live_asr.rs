@@ -23,8 +23,17 @@ pub struct PartialResult {
     pub timestamps: Vec<f32>,
 }
 
-pub const PREVIEW_MODEL_MARKER: &str = "streaming-zipformer-small-bilingual";
+/// 当前推荐的低延迟中英预览模型（X-ASR 160ms，int8，约 134MB）。
+pub const PREVIEW_MODEL_MARKER: &str = "x-asr-160ms-streaming-zipformer-transducer-zh-en-int8";
 pub const PREVIEW_REQUIRED: &[&str] = &[
+    "encoder.int8.onnx",
+    "decoder.onnx",
+    "joiner.int8.onnx",
+    "tokens.txt",
+];
+/// 0.2.1 之前的旧预览模型；只做回退，不再默认下载。
+const LEGACY_PREVIEW_MODEL_MARKER: &str = "streaming-zipformer-small-bilingual";
+const LEGACY_PREVIEW_REQUIRED: &[&str] = &[
     "encoder-epoch-99-avg-1.int8.onnx",
     "decoder-epoch-99-avg-1.onnx",
     "joiner-epoch-99-avg-1.int8.onnx",
@@ -204,9 +213,18 @@ impl LiveAsr {
                 .get::<InputFinished>(b"SherpaOnnxOnlineStreamInputFinished\0")
                 .context("缺少 SherpaOnnxOnlineStreamInputFinished")?;
 
-            let encoder = cstr_path(&dir.join("encoder-epoch-99-avg-1.int8.onnx"))?;
-            let decoder = cstr_path(&dir.join("decoder-epoch-99-avg-1.onnx"))?;
-            let joiner = cstr_path(&dir.join("joiner-epoch-99-avg-1.int8.onnx"))?;
+            let (encoder_name, decoder_name, joiner_name) = if is_current_preview_model(&dir) {
+                ("encoder.int8.onnx", "decoder.onnx", "joiner.int8.onnx")
+            } else {
+                (
+                    "encoder-epoch-99-avg-1.int8.onnx",
+                    "decoder-epoch-99-avg-1.onnx",
+                    "joiner-epoch-99-avg-1.int8.onnx",
+                )
+            };
+            let encoder = cstr_path(&dir.join(encoder_name))?;
+            let decoder = cstr_path(&dir.join(decoder_name))?;
+            let joiner = cstr_path(&dir.join(joiner_name))?;
             let tokens = cstr_path(&dir.join("tokens.txt"))?;
             let provider = CString::new("cpu")?;
             let decoding = CString::new("greedy_search")?;
@@ -564,14 +582,11 @@ fn live_worker(
     }
 }
 
-/// 递归查找预览模型目录（目录名含 marker 且必需文件齐全）。
-pub fn find_preview_model(root: &Path) -> Option<PathBuf> {
+fn find_model_dir(root: &Path, marker: &str, required: &[&str]) -> Option<PathBuf> {
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
         let name = dir.file_name().and_then(|s| s.to_str()).unwrap_or("");
-        if name.contains(PREVIEW_MODEL_MARKER)
-            && PREVIEW_REQUIRED.iter().all(|f| dir.join(f).exists())
-        {
+        if name.contains(marker) && required.iter().all(|f| dir.join(f).exists()) {
             return Some(dir);
         }
         if let Ok(rd) = std::fs::read_dir(&dir) {
@@ -584,6 +599,19 @@ pub fn find_preview_model(root: &Path) -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// 递归查找预览模型目录；优先当前低延迟模型，旧模型只做回退。
+pub fn find_preview_model(root: &Path) -> Option<PathBuf> {
+    find_model_dir(root, PREVIEW_MODEL_MARKER, PREVIEW_REQUIRED)
+        .or_else(|| find_model_dir(root, LEGACY_PREVIEW_MODEL_MARKER, LEGACY_PREVIEW_REQUIRED))
+}
+
+pub fn is_current_preview_model(dir: &Path) -> bool {
+    dir.file_name()
+        .and_then(|s| s.to_str())
+        .map(|n| n.contains(PREVIEW_MODEL_MARKER))
+        .unwrap_or(false)
 }
 
 fn cstr_path(p: &Path) -> anyhow::Result<CString> {
@@ -715,14 +743,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn finds_preview_model_by_marker() {
-        let root = std::env::temp_dir().join(format!("minivoco-live-{}", std::process::id()));
-        let d = root.join("sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16");
+    fn finds_current_preview_model_by_marker() {
+        let root =
+            std::env::temp_dir().join(format!("voicelet-live-current-{}", std::process::id()));
+        let d = root.join(PREVIEW_MODEL_MARKER);
         std::fs::create_dir_all(&d).unwrap();
         for f in PREVIEW_REQUIRED {
             std::fs::write(d.join(f), b"x").unwrap();
         }
         assert_eq!(find_preview_model(&root).as_deref(), Some(d.as_path()));
+        assert!(is_current_preview_model(&d));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn falls_back_to_legacy_preview_model() {
+        let root =
+            std::env::temp_dir().join(format!("voicelet-live-legacy-{}", std::process::id()));
+        let d = root.join("sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16");
+        std::fs::create_dir_all(&d).unwrap();
+        for f in LEGACY_PREVIEW_REQUIRED {
+            std::fs::write(d.join(f), b"x").unwrap();
+        }
+        assert_eq!(find_preview_model(&root).as_deref(), Some(d.as_path()));
+        assert!(!is_current_preview_model(&d));
         let _ = std::fs::remove_dir_all(root);
     }
 }

@@ -278,8 +278,14 @@ impl App {
             .into_iter()
             .map(|s| s.label)
             .collect();
+        let current = found
+            .as_ref()
+            .map(|p| live_asr::is_current_preview_model(p))
+            .unwrap_or(false);
         let payload = serde_json::json!({
             "ready": found.is_some(),
+            "current": current,
+            "needsUpdate": found.is_some() && !current,
             "dir": found.as_ref().map(|p| p.display().to_string()).unwrap_or_default(),
             "modelDir": dir.display().to_string(),
             "bytes": download::PREVIEW_SPEC.bytes,
