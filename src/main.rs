@@ -790,8 +790,31 @@ impl App {
         }
     }
 
+    fn sync_eco(&self) {
+        let hidden = !self
+            .window
+            .as_ref()
+            .and_then(|w| w.is_visible())
+            .unwrap_or(false);
+        let rec = self.shared.rec_active.load(AO::SeqCst);
+        let busy = self.shared.rec_busy.load(AO::SeqCst);
+        let on = hidden && !rec && !busy;
+        let applied = set_eco_qos(on);
+        let _ = append_log(
+            &self.shared.root,
+            &format!(
+                "[{}] [eco] hidden={} rec={} busy={} qos={} ok={}",
+                now_cn().0,
+                hidden,
+                rec,
+                busy,
+                on,
+                applied
+            ),
+        );
+    }
+
     fn show_window(&self) {
-        set_eco_qos(false);
         if let Some(w) = &self.window {
             w.set_visible(true);
             w.set_minimized(false);
@@ -802,6 +825,7 @@ impl App {
             restyle_window(w);
             w.focus_window();
         }
+        self.sync_eco();
     }
 }
 
@@ -950,14 +974,7 @@ impl ApplicationHandler<Cmd> for App {
                     self.eval("__realState('idle')");
                     self.set_orb("idle");
                     self.try_drain_pending_pastes();
-                    let hidden = !self
-                        .window
-                        .as_ref()
-                        .and_then(|w| w.is_visible())
-                        .unwrap_or(false);
-                    if hidden {
-                        set_eco_qos(true);
-                    }
+                    self.sync_eco();
                 }
             }
             Cmd::CancelRec => {
@@ -979,6 +996,7 @@ impl ApplicationHandler<Cmd> for App {
                             now_cn().0
                         ),
                     );
+                    self.sync_eco();
                 }
             }
             Cmd::BarHide(seq) => {
@@ -1033,13 +1051,13 @@ impl ApplicationHandler<Cmd> for App {
             }
             Cmd::WinClose => {
                 self.eval("document.documentElement.classList.add('win-paused')");
-                set_eco_qos(true);
                 if let Some(w) = &self.window {
                     w.set_visible(false);
                 }
                 if let Some(wv) = &self.webview {
                     let _ = wv.set_visible(false);
                 }
+                self.sync_eco();
             }
             Cmd::Mem => self.push_mem(),
             Cmd::ListDevices => {
@@ -1052,13 +1070,13 @@ impl ApplicationHandler<Cmd> for App {
             Cmd::ShowWindow => self.show_window(),
             Cmd::HideWindow => {
                 self.eval("document.documentElement.classList.add('win-paused')");
-                set_eco_qos(true);
                 if let Some(w) = &self.window {
                     w.set_visible(false);
                 }
                 if let Some(wv) = &self.webview {
                     let _ = wv.set_visible(false);
                 }
+                self.sync_eco();
             }
             Cmd::Exit => {
                 el.exit();
@@ -1163,7 +1181,7 @@ impl ApplicationHandler<Cmd> for App {
             }
             Cmd::StartRec => {
                 use std::sync::atomic::Ordering;
-                set_eco_qos(false);
+                let _ = set_eco_qos(false);
                 let _ = append_log(
                     &self.shared.root,
                     &format!("[{}] trigger StartRec", now_cn().0),
@@ -1501,14 +1519,7 @@ impl ApplicationHandler<Cmd> for App {
                     ),
                 );
                 if ok {
-                    let hidden = !self
-                        .window
-                        .as_ref()
-                        .and_then(|w| w.is_visible())
-                        .unwrap_or(false);
-                    if hidden {
-                        set_eco_qos(true);
-                    }
+                    self.sync_eco();
                     self.push_preview_model();
                 } else {
                     let text = format!("预览引擎启动失败：{msg}");
@@ -2346,13 +2357,13 @@ impl ApplicationHandler<Cmd> for App {
         match event {
             WindowEvent::CloseRequested => {
                 self.eval("document.documentElement.classList.add('win-paused')");
-                set_eco_qos(true);
                 if let Some(w) = &self.window {
                     w.set_visible(false);
                 }
                 if let Some(wv) = &self.webview {
                     let _ = wv.set_visible(false);
                 }
+                self.sync_eco();
             }
             WindowEvent::Resized(size) => {
                 // 最小化时 Windows 会报 0×0，别把 WebView 缩没
@@ -4748,7 +4759,7 @@ fn process_utterance(
     ))
 }
 
-fn set_eco_qos(on: bool) {
+fn set_eco_qos(on: bool) -> bool {
     use windows::Win32::System::Threading::{
         GetCurrentProcess, ProcessPowerThrottling, SetProcessInformation,
         PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
@@ -4764,12 +4775,13 @@ fn set_eco_qos(on: bool) {
         },
     };
     unsafe {
-        let _ = SetProcessInformation(
+        SetProcessInformation(
             GetCurrentProcess(),
             ProcessPowerThrottling,
             &state as *const _ as *const core::ffi::c_void,
             std::mem::size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
-        );
+        )
+        .is_ok()
     }
 }
 
