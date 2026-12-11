@@ -8,6 +8,7 @@ mod caret;
 mod config;
 mod correct;
 mod download;
+mod lexicon;
 mod live_asr;
 mod orb;
 mod output;
