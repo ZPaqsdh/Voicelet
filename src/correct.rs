@@ -1,5 +1,8 @@
 use crate::config::Hotword;
 use pinyin::ToPinyinMulti;
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::rc::Rc;
 
 pub struct Change {
     pub from: String,
@@ -32,6 +35,46 @@ const INITIALS: &[&str] = &[
     "z", "c", "s", "y", "w",
 ];
 
+#[derive(Default)]
+struct PinyinCache {
+    map: HashMap<char, Rc<Vec<String>>>,
+}
+
+impl PinyinCache {
+    fn get(&mut self, c: char) -> Rc<Vec<String>> {
+        if let Some(v) = self.map.get(&c) {
+            return v.clone();
+        }
+        let v = Rc::new(pinyin_options(c));
+        self.map.insert(c, v.clone());
+        v
+    }
+}
+
+struct PreparedHotword<'a> {
+    word: &'a str,
+    chars: Vec<char>,
+    py: Vec<Vec<String>>,
+}
+
+fn prepare_hotwords(hotwords: &[Hotword]) -> Vec<PreparedHotword<'_>> {
+    hotwords
+        .iter()
+        .filter_map(|h| {
+            let chars: Vec<char> = h.word.chars().collect();
+            if chars.len() < 2 || !chars.iter().all(|c| is_han(*c)) {
+                return None;
+            }
+            let py = chars.iter().map(|c| pinyin_options(*c)).collect();
+            Some(PreparedHotword {
+                word: &h.word,
+                chars,
+                py,
+            })
+        })
+        .collect()
+}
+
 pub fn apply(text: &str, hotwords: &[Hotword], fuzzy: bool) -> (String, Vec<Change>) {
     let mut t = text.to_string();
     let mut changes = vec![];
@@ -42,7 +85,7 @@ pub fn apply(text: &str, hotwords: &[Hotword], fuzzy: bool) -> (String, Vec<Chan
         if h.ci && h.wrong.is_ascii() {
             let (next, hits) = replace_ci(&t, &h.wrong, &h.word);
             if !hits.is_empty() {
-                t = next;
+                t = next.into_owned();
                 for from in hits {
                     changes.push(Change {
                         from,
@@ -51,49 +94,59 @@ pub fn apply(text: &str, hotwords: &[Hotword], fuzzy: bool) -> (String, Vec<Chan
                     });
                 }
             }
-        } else if t.contains(&h.wrong) {
-            t = t.replace(&h.wrong, &h.word);
-            changes.push(Change {
-                from: h.wrong.clone(),
-                to: h.word.clone(),
-                layer: "词库".into(),
-            });
+        } else {
+            let (next, hits) = replace_exact(&t, &h.wrong, &h.word);
+            if hits > 0 {
+                t = next.into_owned();
+                changes.push(Change {
+                    from: h.wrong.clone(),
+                    to: h.word.clone(),
+                    layer: "词库".into(),
+                });
+            }
         }
     }
     if fuzzy {
-        for h in hotwords {
-            let word_chars: Vec<char> = h.word.chars().collect();
-            if word_chars.len() < 2 || !word_chars.iter().all(|c| is_han(*c)) {
+        let prepared = prepare_hotwords(hotwords);
+        let mut pinyin_cache = PinyinCache::default();
+        let mut chars: Vec<char> = t.chars().collect();
+        for h in prepared {
+            let n = h.chars.len();
+            if n > chars.len() {
                 continue;
             }
-            let chars: Vec<char> = t.chars().collect();
-            let n = word_chars.len();
-            let mut out = String::with_capacity(t.len() + 8);
+            let mut out: Option<String> = None;
             let mut i = 0usize;
-            let mut changed = false;
             while i < chars.len() {
                 if i + n <= chars.len() {
                     let window = &chars[i..i + n];
                     if window.iter().all(|c| is_han(*c))
-                        && window != word_chars.as_slice()
-                        && window_matches(window, &word_chars)
+                        && window != h.chars.as_slice()
+                        && window_matches(window, &h.chars, &h.py, &mut pinyin_cache)
                     {
-                        out.push_str(&h.word);
+                        if out.is_none() {
+                            let mut s = String::with_capacity(t.len() + 8);
+                            s.extend(&chars[..i]);
+                            out = Some(s);
+                        }
+                        out.as_mut().unwrap().push_str(h.word);
                         changes.push(Change {
                             from: window.iter().collect(),
-                            to: h.word.clone(),
+                            to: h.word.to_string(),
                             layer: "拼音".into(),
                         });
                         i += n;
-                        changed = true;
                         continue;
                     }
                 }
-                out.push(chars[i]);
+                if let Some(o) = out.as_mut() {
+                    o.push(chars[i]);
+                }
                 i += 1;
             }
-            if changed {
-                t = out;
+            if let Some(next) = out {
+                t = next;
+                chars = t.chars().collect();
             }
         }
     }
@@ -297,12 +350,32 @@ fn is_han(c: char) -> bool {
     matches!(c, '\u{4e00}'..='\u{9fff}')
 }
 
+fn replace_exact<'a>(text: &'a str, wrong: &str, word: &str) -> (Cow<'a, str>, usize) {
+    if wrong.is_empty() {
+        return (Cow::Borrowed(text), 0);
+    }
+    let mut out = String::with_capacity(text.len() + 8);
+    let mut last = 0usize;
+    let mut hits = 0usize;
+    for (idx, _) in text.match_indices(wrong) {
+        out.push_str(&text[last..idx]);
+        out.push_str(word);
+        last = idx + wrong.len();
+        hits += 1;
+    }
+    if hits == 0 {
+        return (Cow::Borrowed(text), 0);
+    }
+    out.push_str(&text[last..]);
+    (Cow::Owned(out), hits)
+}
+
 /// 大小写不敏感替换只用于纯 ASCII 热词，并要求整词边界，避免命中 said 里的 ai。
-fn replace_ci(text: &str, wrong: &str, word: &str) -> (String, Vec<String>) {
+fn replace_ci<'a>(text: &'a str, wrong: &str, word: &str) -> (Cow<'a, str>, Vec<String>) {
     let lower = text.to_ascii_lowercase();
     let needle = wrong.to_ascii_lowercase();
     if needle.is_empty() {
-        return (text.to_string(), vec![]);
+        return (Cow::Borrowed(text), vec![]);
     }
     let is_word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
     let mut out = String::with_capacity(text.len() + 8);
@@ -329,10 +402,10 @@ fn replace_ci(text: &str, wrong: &str, word: &str) -> (String, Vec<String>) {
         last = end;
     }
     if hits.is_empty() {
-        return (text.to_string(), vec![]);
+        return (Cow::Borrowed(text), vec![]);
     }
     out.push_str(&text[last..]);
-    (out, hits)
+    (Cow::Owned(out), hits)
 }
 
 fn pinyin_options(c: char) -> Vec<String> {
@@ -416,31 +489,36 @@ fn syllable_cost(a: &str, b: &str) -> u8 {
     2
 }
 
-fn char_cost(a: char, b: char) -> u8 {
-    if a == b {
-        return 0;
-    }
-    let pa = pinyin_options(a);
-    let pb = pinyin_options(b);
+fn options_cost(pa: &[String], pb: &[String]) -> u8 {
     if pa.is_empty() || pb.is_empty() {
         return 2;
     }
     let mut best = 2;
-    for x in &pa {
-        for y in &pb {
+    for x in pa {
+        for y in pb {
             best = best.min(syllable_cost(x, y));
         }
     }
     best
 }
 
-fn window_matches(window: &[char], word: &[char]) -> bool {
-    if window.len() != word.len() || window.len() < 2 {
+fn window_matches(
+    window: &[char],
+    word: &[char],
+    word_py: &[Vec<String>],
+    cache: &mut PinyinCache,
+) -> bool {
+    if window.len() != word.len() || window.len() < 2 || word_py.len() != word.len() {
         return false;
     }
     let mut total = 0u8;
-    for (a, b) in window.iter().zip(word.iter()) {
-        let c = char_cost(*a, *b);
+    for (i, a) in window.iter().enumerate() {
+        let pa = cache.get(*a);
+        let c = if *a == word[i] {
+            0
+        } else {
+            options_cost(&pa, &word_py[i])
+        };
         if c >= 2 {
             return false;
         }
@@ -468,6 +546,13 @@ mod tests {
     fn exact_wrong_is_replaced() {
         let (t, ch) = apply("前文很好", &[hw("千问", "前文")], false);
         assert_eq!(t, "千问很好");
+        assert_eq!(ch.len(), 1);
+    }
+
+    #[test]
+    fn exact_wrong_replaces_every_occurrence() {
+        let (t, ch) = apply("前文好，前文妙", &[hw("千问", "前文")], false);
+        assert_eq!(t, "千问好，千问妙");
         assert_eq!(ch.len(), 1);
     }
 

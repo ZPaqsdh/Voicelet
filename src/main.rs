@@ -3709,6 +3709,53 @@ fn main() -> anyhow::Result<()> {
         res.map_err(|e| anyhow::anyhow!(e))?;
         return Ok(());
     }
+    if args.iter().any(|a| a == "--selftest-perf") {
+        let text = "这种任务你自己把关我只看成品验收标准以大厂为主按照规则进行你按照规则进行但是创作者留有发挥空间但也有一定的限制今天天气不错我们出去玩吧";
+        let bases = [
+            "千问", "前文", "上班", "时间", "克里", "长大", "苹果", "香蕉", "语音", "输入", "识别",
+            "测试", "项目", "规则", "标准", "创作", "设计", "模型", "数据", "系统",
+        ];
+        let suffix: Vec<char> = "甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥天地玄黄宇宙洪荒"
+            .chars()
+            .collect();
+        for count in [100usize, 500, 2000] {
+            let hotwords: Vec<config::Hotword> = (0..count)
+                .map(|i| {
+                    let base = bases[i % bases.len()];
+                    let a = suffix[(i / bases.len()) % suffix.len()];
+                    let b = suffix[(i / bases.len() / suffix.len()) % suffix.len()];
+                    config::Hotword {
+                        word: format!("{base}{a}{b}"),
+                        wrong: String::new(),
+                        py: String::new(),
+                        src: "perf".into(),
+                        ci: false,
+                    }
+                })
+                .collect();
+            let rounds = if count <= 100 {
+                20
+            } else if count <= 500 {
+                10
+            } else {
+                5
+            };
+            let mut ms = Vec::with_capacity(rounds);
+            for _ in 0..rounds {
+                let t = std::time::Instant::now();
+                let _ = correct::apply(text, &hotwords, true);
+                ms.push(t.elapsed().as_secs_f64() * 1000.0);
+            }
+            ms.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            let p50 = ms[ms.len() / 2];
+            let p95 = ms[ms.len().saturating_sub(1) * 95 / 100];
+            println!(
+                "PERF hotwords={} rounds={} p50_ms={:.3} p95_ms={:.3}",
+                count, rounds, p50, p95
+            );
+        }
+        return Ok(());
+    }
     if args.iter().any(|a| a == "--selftest-hotword") {
         // 端到端证明：真实 ASR 输出 + 热词（含正确词同音模糊）后处理。
         let model_dir = root.join("models");
