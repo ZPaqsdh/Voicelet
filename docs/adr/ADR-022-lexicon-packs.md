@@ -1,7 +1,7 @@
 # ADR-022：词包 v1 格式与通用词典边界
 
 - 日期：2026-12-11
-- 状态：accepted
+- 状态：superseded by [ADR-023](ADR-023-local-lexicon-packs.md)
 - 相关：ADR-020/021、P2 计划、`packs/`
 
 ## 决策

@@ -13,7 +13,7 @@
 - 预览首字时延与命中统计：日志新增 `first_ms`、`partial=hit/miss`；新增 `verify/preview-partial-stats.js`。
 - 拼音模糊匹配 P0：字符拼音缓存、热词拼音预计算、惰性替换；输出不变，100 热词 p50 7.1→4.1ms。新增 `--selftest-perf`。
 - 设置页拼音搜索：热词支持全拼/首字母查询（qianwen/qw → 千问）；热词表显示拼音，导出带 py 列，旧导入格式兼容。
-- 词包 v1：UTF-8 TSV `.vpack`，支持字段/版本/许可/mode；设置页可导入词包、导出词包；示例 AI 词包 13 条；每包上限 500 条。
+- 本地词库独立页：词包是独立对象（基础/自定义），内置基础聊天/办公包，支持启停、查看词条、删除、导入；手动热词优先于词包；旧版平铺词包实现作废。v1 支持 `fuzzy=0` 精确包与 `fuzzy=1` 拼音包。
 - 等待首字/离线校对期间，预览窗显示闪烁光标，用户知道它还在听/还在识别。
 - 新增 `verify/preview-short-check.ps1`（1 秒/2 秒中英文真实 WAV E2E）与 `verify/preview-arm-race-check.js`（WebView arm 竞态）。
 
