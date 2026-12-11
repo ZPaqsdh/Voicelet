@@ -47,6 +47,20 @@ enum Cmd {
     Log(String),
     Reset,
     GetConfig,
+    PackImport {
+        text: String,
+        force: bool,
+    },
+    PackSetEnabled {
+        id: String,
+        enabled: bool,
+    },
+    PackDelete {
+        id: String,
+    },
+    PackEntries {
+        id: String,
+    },
     ListDevices,
     Mem,
     MicTest,
@@ -166,6 +180,7 @@ struct Shared {
     program_root: PathBuf,
     preflight: preflight::Report,
     cfg: Mutex<config::Config>,
+    packs: Mutex<Vec<lexicon::LoadedPack>>,
     rec: Mutex<Option<audio::Recorder>>,
     rec_active: std::sync::atomic::AtomicBool,
     rec_busy: std::sync::atomic::AtomicBool,
@@ -180,6 +195,7 @@ struct QueuedUtterance {
     rate: u32,
     seq: u64,
     preview_text: String,
+    hotwords: Vec<config::Hotword>,
 }
 
 struct PendingPaste {
@@ -232,6 +248,48 @@ struct App {
     preview_anim: String,
     preview_paste_result: Option<(bool, String)>,
     preview_demo: bool,
+    /// 本次录音开始时的热词+启用包快照；预览和定稿共用，避免中途开关包漂移。
+    session_hotwords: Vec<config::Hotword>,
+}
+
+impl Shared {
+    fn effective_hotwords(&self) -> Vec<config::Hotword> {
+        let manual = self.cfg.lock().unwrap().hotwords.clone();
+        let packs = self.packs.lock().unwrap();
+        lexicon::merge_hotwords(&manual, &packs)
+    }
+
+    /// 重读配置里登记的包；缺文件/坏包只记录，不影响启动。
+    fn reload_packs(&self) {
+        let metas = self.cfg.lock().unwrap().packs.clone();
+        let loaded = lexicon::load_configured(&self.program_root, &self.root, &metas);
+        for p in &loaded {
+            if let Some(e) = &p.error {
+                let _ = append_log(
+                    &self.root,
+                    &format!("[{}] [packs] {} 不可用：{}", now_cn().0, p.meta.name, e),
+                );
+            }
+        }
+        {
+            let mut cfg = self.cfg.lock().unwrap();
+            for cp in &mut cfg.packs {
+                if let Some(lp) = loaded.iter().find(|p| p.meta.id == cp.id) {
+                    cp.count = lp.meta.count;
+                    if !lp.meta.name.is_empty() {
+                        cp.name = lp.meta.name.clone();
+                    }
+                    if !lp.meta.version.is_empty() {
+                        cp.version = lp.meta.version.clone();
+                    }
+                    cp.enabled = lp.meta.enabled;
+                } else {
+                    cp.count = 0;
+                }
+            }
+        }
+        *self.packs.lock().unwrap() = loaded;
+    }
 }
 
 impl App {
@@ -847,6 +905,218 @@ impl App {
         }
         self.sync_eco();
     }
+
+    fn pack_result(&self, value: serde_json::Value) {
+        let js = serde_json::to_string(&value).unwrap();
+        self.eval(&format!("window.__packResult&&window.__packResult({js});"));
+    }
+
+    fn pack_import(&mut self, text: &str, force: bool) -> serde_json::Value {
+        if text.len() > 2_000_000 {
+            return serde_json::json!({"ok":false,"msg":"词包文件过大"});
+        }
+        let parsed = match lexicon::parse_pack(text, "user") {
+            Ok(p) => p,
+            Err(e) => return serde_json::json!({"ok":false,"msg":e}),
+        };
+        let id = parsed.meta.id.clone();
+        if id.starts_with("base-") {
+            return serde_json::json!({"ok":false,"msg":"内置包 id 保留，不能覆盖"});
+        }
+        let existing = self
+            .shared
+            .cfg
+            .lock()
+            .unwrap()
+            .packs
+            .iter()
+            .find(|p| p.id == id)
+            .cloned();
+        if let Some(e) = &existing {
+            if e.source == "builtin" {
+                return serde_json::json!({"ok":false,"msg":"内置包不能覆盖"});
+            }
+            if !force {
+                return serde_json::json!({
+                    "ok":false,"code":"exists","id":id,
+                    "name":e.name,"msg":"词包已存在；确认后可覆盖"
+                });
+            }
+        }
+        {
+            let packs = self.shared.packs.lock().unwrap();
+            let mut enabled: usize = packs
+                .iter()
+                .filter(|p| p.meta.enabled && p.error.is_none())
+                .map(|p| p.entries.len())
+                .sum();
+            if let Some(e) = &existing {
+                if let Some(old) = packs.iter().find(|p| p.meta.id == e.id) {
+                    enabled = enabled.saturating_sub(old.entries.len());
+                }
+            }
+            if enabled + parsed.entries.len() > lexicon::EFFECTIVE_MAX {
+                return serde_json::json!({
+                    "ok":false,
+                    "msg":format!("启用词条会超过 {} 条上限，请先停用其他词包", lexicon::EFFECTIVE_MAX)
+                });
+            }
+        }
+        let dir = self.shared.root.join("packs");
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            return serde_json::json!({"ok":false,"msg":format!("创建词包目录失败：{e}")});
+        }
+        let file = format!("{id}.vpack");
+        let path = dir.join(&file);
+        let tmp = dir.join(format!(".{id}.tmp"));
+        if let Err(e) = std::fs::write(&tmp, text.as_bytes()) {
+            return serde_json::json!({"ok":false,"msg":format!("写入词包失败：{e}")});
+        }
+        if path.exists() {
+            let _ = std::fs::remove_file(&path);
+        }
+        if let Err(e) = std::fs::rename(&tmp, &path) {
+            let _ = std::fs::remove_file(&tmp);
+            return serde_json::json!({"ok":false,"msg":format!("保存词包失败：{e}")});
+        }
+        let pack = config::PackMeta {
+            id: id.clone(),
+            name: parsed.meta.name.clone(),
+            version: parsed.meta.version.clone(),
+            license: parsed.meta.license.clone(),
+            description: parsed.meta.description.clone(),
+            source: "user".into(),
+            enabled: existing.as_ref().map(|p| p.enabled).unwrap_or(true),
+            file,
+            count: parsed.entries.len(),
+            mode: "replace".into(),
+        };
+        let save_res = {
+            let mut cfg = self.shared.cfg.lock().unwrap();
+            if let Some(slot) = cfg.packs.iter_mut().find(|p| p.id == id) {
+                *slot = pack.clone();
+            } else {
+                cfg.packs.push(pack.clone());
+            }
+            cfg.save(&self.shared.root)
+        };
+        if let Err(e) = save_res {
+            log_cfg_error(&self.shared.root, "保存词包登记", &e);
+            return serde_json::json!({"ok":false,"msg":format!("保存配置失败：{e}")});
+        }
+        self.shared.reload_packs();
+        self.push_cfg();
+        let _ = append_log(
+            &self.shared.root,
+            &format!(
+                "[{}] [packs] import id={} name={} count={} update={}",
+                now_cn().0,
+                id,
+                parsed.meta.name,
+                parsed.entries.len(),
+                existing.is_some()
+            ),
+        );
+        serde_json::json!({
+            "ok":true,"id":id,"name":parsed.meta.name,
+            "count":parsed.entries.len(),"updated":existing.is_some()
+        })
+    }
+
+    fn pack_set_enabled(&mut self, id: &str, enabled: bool) -> serde_json::Value {
+        if enabled {
+            let packs = self.shared.packs.lock().unwrap();
+            let Some(target) = packs.iter().find(|p| p.meta.id == id) else {
+                return serde_json::json!({"ok":false,"msg":"词包不存在"});
+            };
+            let total: usize = packs
+                .iter()
+                .filter(|p| p.meta.id != id && p.meta.enabled && p.error.is_none())
+                .map(|p| p.entries.len())
+                .sum();
+            if total + target.entries.len() > lexicon::EFFECTIVE_MAX {
+                return serde_json::json!({
+                    "ok":false,
+                    "msg":format!("启用后超过 {} 条上限，请先停用其他词包", lexicon::EFFECTIVE_MAX)
+                });
+            }
+        }
+        let save_res = {
+            let mut cfg = self.shared.cfg.lock().unwrap();
+            let Some(p) = cfg.packs.iter_mut().find(|p| p.id == id) else {
+                return serde_json::json!({"ok":false,"msg":"词包不存在"});
+            };
+            p.enabled = enabled;
+            cfg.save(&self.shared.root)
+        };
+        if let Err(e) = save_res {
+            return serde_json::json!({"ok":false,"msg":format!("保存失败：{e}")});
+        }
+        self.shared.reload_packs();
+        self.push_cfg();
+        serde_json::json!({"ok":true,"id":id,"enabled":enabled})
+    }
+
+    fn pack_delete(&mut self, id: &str) -> serde_json::Value {
+        let meta = {
+            let cfg = self.shared.cfg.lock().unwrap();
+            let Some(p) = cfg.packs.iter().find(|p| p.id == id) else {
+                return serde_json::json!({"ok":false,"msg":"词包不存在"});
+            };
+            if p.source == "builtin" {
+                return serde_json::json!({"ok":false,"msg":"内置包只能停用，不能删除"});
+            }
+            p.clone()
+        };
+        let save_res = {
+            let mut cfg = self.shared.cfg.lock().unwrap();
+            cfg.packs.retain(|p| p.id != id);
+            cfg.save(&self.shared.root)
+        };
+        if let Err(e) = save_res {
+            return serde_json::json!({"ok":false,"msg":format!("保存失败：{e}")});
+        }
+        let path = lexicon::pack_path(&self.shared.program_root, &self.shared.root, &meta);
+        let _ = std::fs::remove_file(&path);
+        self.shared.reload_packs();
+        self.push_cfg();
+        serde_json::json!({"ok":true,"id":id})
+    }
+
+    fn pack_entries(&self, id: &str) {
+        let meta = self
+            .shared
+            .cfg
+            .lock()
+            .unwrap()
+            .packs
+            .iter()
+            .find(|p| p.id == id)
+            .cloned();
+        let Some(meta) = meta else {
+            self.eval("window.__packEntries&&window.__packEntries(null,'词包不存在');");
+            return;
+        };
+        let path = lexicon::pack_path(&self.shared.program_root, &self.shared.root, &meta);
+        match lexicon::load_pack(&path, &meta.source) {
+            Ok(p) => {
+                let payload = serde_json::json!({
+                    "meta": p.meta,
+                    "entries": p.entries,
+                });
+                self.eval(&format!(
+                    "window.__packEntries&&window.__packEntries({},null);",
+                    payload
+                ));
+            }
+            Err(e) => {
+                let msg = serde_json::to_string(&e).unwrap();
+                self.eval(&format!(
+                    "window.__packEntries&&window.__packEntries(null,{msg});"
+                ));
+            }
+        }
+    }
 }
 
 impl ApplicationHandler<Cmd> for App {
@@ -912,6 +1182,19 @@ impl ApplicationHandler<Cmd> for App {
                 );
             }
             Cmd::GetConfig => self.push_cfg(),
+            Cmd::PackImport { text, force } => {
+                let value = self.pack_import(&text, force);
+                self.pack_result(value);
+            }
+            Cmd::PackSetEnabled { id, enabled } => {
+                let value = self.pack_set_enabled(&id, enabled);
+                self.pack_result(value);
+            }
+            Cmd::PackDelete { id } => {
+                let value = self.pack_delete(&id);
+                self.pack_result(value);
+            }
+            Cmd::PackEntries { id } => self.pack_entries(&id),
             Cmd::GetModel => {
                 self.push_model();
                 self.push_preview_model();
@@ -1259,6 +1542,7 @@ impl ApplicationHandler<Cmd> for App {
                     self.push_preview_model();
                     return;
                 }
+                self.session_hotwords = self.shared.effective_hotwords();
                 if self.shared.rec_active.swap(true, Ordering::SeqCst) {
                     return;
                 } // 去重：热键/球/胶囊
@@ -1405,6 +1689,7 @@ impl ApplicationHandler<Cmd> for App {
                 let tx = self.tx.clone();
                 let pseq = self.preview_seq;
                 let ptext = self.last_preview.clone();
+                let session_hotwords = self.session_hotwords.clone();
                 let preview_on = self.shared.cfg.lock().unwrap().settings.desktop_preview;
                 if preview_on {
                     self.asr_pending.fetch_add(1, AO::SeqCst);
@@ -1415,6 +1700,7 @@ impl ApplicationHandler<Cmd> for App {
                             rate,
                             seq: pseq,
                             preview_text: ptext,
+                            hotwords: session_hotwords.clone(),
                         })
                         .is_err()
                     {
@@ -1474,6 +1760,7 @@ impl ApplicationHandler<Cmd> for App {
                     let tx_worker = tx.clone();
                     let finished_worker = finished.clone();
                     let cancel_worker = cancel.clone();
+                    let hotwords_worker = session_hotwords;
                     std::thread::spawn(move || {
                         let res = process_utterance(
                             &sh_worker,
@@ -1481,6 +1768,7 @@ impl ApplicationHandler<Cmd> for App {
                             rate,
                             pseq,
                             &ptext,
+                            &hotwords_worker,
                             &cancel_worker,
                             false,
                         );
@@ -1574,7 +1862,7 @@ impl ApplicationHandler<Cmd> for App {
                 }
                 let (hw, auto_punc) = {
                     let c = self.shared.cfg.lock().unwrap();
-                    (c.hotwords.clone(), c.settings.auto_punc)
+                    (self.session_hotwords.clone(), c.settings.auto_punc)
                 };
                 let text = textnorm::format_preview_live(&text, &tokens, &ts, &hw, auto_punc);
                 let first = self.last_preview.is_empty() && !text.is_empty();
@@ -1824,6 +2112,8 @@ impl ApplicationHandler<Cmd> for App {
                     });
                 match parsed {
                     Ok(mut nc) => {
+                        // 包是独立对象，只走 pack* 命令；整包设置保存不能覆盖/清空包登记。
+                        nc.packs = self.shared.cfg.lock().unwrap().packs.clone();
                         if let Some(reason) = config::hotkey_block_reason(&nc.settings.hotkey) {
                             let _ = append_log(
                                 &self.shared.root,
@@ -1903,13 +2193,17 @@ impl ApplicationHandler<Cmd> for App {
                 let _ = append_log(&self.shared.root, &line);
             }
             Cmd::Reset => {
+                let old_packs = self.shared.cfg.lock().unwrap().packs.clone();
                 let mut g = self.shared.cfg.lock().unwrap();
                 *g = config::Config::default();
+                g.packs = old_packs;
+                g.ensure_builtin_packs();
                 if let Err(e) = g.save(&self.shared.root) {
                     log_cfg_error(&self.shared.root, "重置配置", &e);
                 }
-                let c = g.clone();
                 drop(g);
+                self.shared.reload_packs();
+                let c = self.shared.cfg.lock().unwrap().clone();
                 self.hide_bar();
                 self.hide_stream();
                 if let Some(s) = &mut self.stream {
@@ -1921,7 +2215,7 @@ impl ApplicationHandler<Cmd> for App {
                 ));
                 self.push_model();
                 self.push_preview_model();
-                self.eval("__realToast('已恢复初始数据')");
+                self.eval("__realToast('已恢复初始数据（词包保留）')");
             }
             Cmd::Output(text) => {
                 let cfg = self.shared.cfg.lock().unwrap().clone();
@@ -2638,6 +2932,37 @@ impl App {
                     "stopRec" => Cmd::StopRec,
                     "getConfig" => Cmd::GetConfig,
                     "saveConfig" => Cmd::SaveConfig(body),
+                    "packImport" => {
+                        let text = v
+                            .get("text")
+                            .and_then(|x| x.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        let force = v.get("force").and_then(|x| x.as_bool()).unwrap_or(false);
+                        Cmd::PackImport { text, force }
+                    }
+                    "packSetEnabled" => Cmd::PackSetEnabled {
+                        id: v
+                            .get("id")
+                            .and_then(|x| x.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                        enabled: v.get("enabled").and_then(|x| x.as_bool()).unwrap_or(false),
+                    },
+                    "packDelete" => Cmd::PackDelete {
+                        id: v
+                            .get("id")
+                            .and_then(|x| x.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                    },
+                    "packEntries" => Cmd::PackEntries {
+                        id: v
+                            .get("id")
+                            .and_then(|x| x.as_str())
+                            .unwrap_or("")
+                            .to_string(),
+                    },
                     "log" => Cmd::Log(g("msg")),
                     "reset" => Cmd::Reset,
                     "listDevices" => Cmd::ListDevices,
@@ -2864,6 +3189,7 @@ impl App {
                     msg: String::new(),
                 });
                 std::thread::sleep(std::time::Duration::from_millis(250));
+                let hotwords = sh.effective_hotwords();
                 let res = read_wav_mono(&wav).and_then(|(samples, rate)| {
                     process_utterance(
                         &sh,
@@ -2871,6 +3197,7 @@ impl App {
                         rate,
                         0,
                         "",
+                        &hotwords,
                         &std::sync::atomic::AtomicBool::new(false),
                         false,
                     )
@@ -3734,6 +4061,7 @@ fn main() -> anyhow::Result<()> {
                         py: String::new(),
                         src: "perf".into(),
                         ci: false,
+                        fuzzy: true,
                     }
                 })
                 .collect();
@@ -3775,6 +4103,7 @@ fn main() -> anyhow::Result<()> {
             py: String::new(),
             src: "自测".into(),
             ci: false,
+            fuzzy: true,
         }];
         let (text, changes) = correct::apply(&raw, &hw, true);
         let logp = root.join("data").join("hotword-selftest.log");
@@ -4089,17 +4418,21 @@ HOTWORD corrected={text} changes={} ms={ms}",
     let (tx, rx) = mpsc::channel::<Cmd>();
     let (tx_typing, rx_typing) = mpsc::channel::<String>();
     let tx_cmd = tx.clone();
+    let initial_packs = lexicon::load_configured(&program_root, &root, &cfg.packs);
+    let initial_hotwords = lexicon::merge_hotwords(&cfg.hotwords, &initial_packs);
     let shared = Arc::new(Shared {
         root,
         program_root,
         preflight: report,
         cfg: Mutex::new(cfg),
+        packs: Mutex::new(initial_packs),
         rec: Mutex::new(None),
         rec_active: std::sync::atomic::AtomicBool::new(false),
         rec_busy: std::sync::atomic::AtomicBool::new(false),
         tx_typing,
         tx_cmd,
     });
+    shared.reload_packs();
 
     let event_loop: EventLoop<Cmd> = EventLoop::with_user_event().build()?;
     let proxy = event_loop.create_proxy();
@@ -4198,6 +4531,7 @@ HOTWORD corrected={text} changes={} ms={ms}",
         preview_anim: preview_demo_anim,
         preview_paste_result: None,
         preview_demo,
+        session_hotwords: initial_hotwords,
     };
     event_loop.run_app(&mut app)?;
     Ok(())
@@ -4553,6 +4887,7 @@ fn asr_queue_worker(
             u.rate,
             u.seq,
             &u.preview_text,
+            &u.hotwords,
             &cancel,
             true,
         ) {
@@ -4585,6 +4920,7 @@ fn process_utterance(
     rate: u32,
     preview_seq: u64,
     preview_text: &str,
+    hotwords: &[config::Hotword],
     cancel: &AtomicBool,
     queued: bool,
 ) -> anyhow::Result<(String, usize, u64)> {
@@ -4689,8 +5025,7 @@ fn process_utterance(
         en_cap: cfg_snapshot.settings.en_cap,
         fuzzy: cfg_snapshot.settings.fuzzy,
     };
-    let (text, changes) =
-        textnorm::normalize(&raw, &rec.tokens, &rec.ts, &opts, &cfg_snapshot.hotwords);
+    let (text, changes) = textnorm::normalize(&raw, &rec.tokens, &rec.ts, &opts, hotwords);
     check_cancel()?;
     let preview_mode = cfg_snapshot.settings.desktop_preview && cfg_snapshot.settings.out == "clip";
     let _ = append_log(

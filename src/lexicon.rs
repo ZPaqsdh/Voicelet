@@ -72,6 +72,7 @@ pub fn parse_pack(text: &str, source: &str) -> Result<ParsedPack, String> {
     let mut license = String::new();
     let mut description = String::new();
     let mut mode = String::new();
+    let mut fuzzy = true;
     let mut rows = Vec::<Hotword>::new();
     let mut errors = Vec::<String>::new();
 
@@ -91,6 +92,10 @@ pub fn parse_pack(text: &str, source: &str) -> Result<ParsedPack, String> {
                     "license" => license = v.to_string(),
                     "description" => description = v.to_string(),
                     "mode" => mode = v.to_string(),
+                    "fuzzy" => {
+                        fuzzy =
+                            !matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "no")
+                    }
                     _ => {}
                 }
             }
@@ -125,6 +130,7 @@ pub fn parse_pack(text: &str, source: &str) -> Result<ParsedPack, String> {
             },
             src: String::new(),
             ci,
+            fuzzy,
         });
     }
 
@@ -295,6 +301,8 @@ mod tests {
             .contains("suggest"));
         let bad = SAMPLE.replace("千问\t前文", "\t前文");
         assert!(parse_pack(&bad, "user").unwrap_err().contains("word 为空"));
+        let exact = SAMPLE.replace("# mode\treplace\r\n", "# mode\treplace\r\n# fuzzy\t0\r\n");
+        assert!(!parse_pack(&exact, "user").unwrap().entries[0].fuzzy);
     }
 
     #[test]
@@ -332,6 +340,7 @@ mod tests {
                     py: String::new(),
                     src: format!("词包:{name}@1"),
                     ci: false,
+                    fuzzy: true,
                 })
                 .collect(),
             error: None,
@@ -346,6 +355,7 @@ mod tests {
             py: String::new(),
             src: "手动".into(),
             ci: false,
+            fuzzy: true,
         }];
         let packs = vec![
             loaded("a", true, &[("千问", "前文"), ("上班时间", "放时间")]),

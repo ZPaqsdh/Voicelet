@@ -62,7 +62,7 @@ fn prepare_hotwords(hotwords: &[Hotword]) -> Vec<PreparedHotword<'_>> {
         .iter()
         .filter_map(|h| {
             let chars: Vec<char> = h.word.chars().collect();
-            if chars.len() < 2 || !chars.iter().all(|c| is_han(*c)) {
+            if !h.fuzzy || chars.len() < 2 || !chars.iter().all(|c| is_han(*c)) {
                 return None;
             }
             let py = chars.iter().map(|c| pinyin_options(*c)).collect();
@@ -556,6 +556,7 @@ mod tests {
             py: String::new(),
             src: "test".into(),
             ci: false,
+            fuzzy: true,
         }
     }
 
@@ -630,6 +631,16 @@ mod tests {
         let (t, ch) = apply("前文很好", &[hw("千问", "")], true);
         assert_eq!(t, "千问很好");
         assert_eq!(ch[0].layer, "拼音");
+    }
+
+    #[test]
+    fn fuzzy_false_entry_is_exact_only() {
+        let mut h = hw("千问", "前文");
+        h.fuzzy = false;
+        assert_eq!(apply("前文很好", &[h], true).0, "千问很好");
+        let mut fuzzy_only = hw("千问", "");
+        fuzzy_only.fuzzy = false;
+        assert_eq!(apply("前文很好", &[fuzzy_only], true).0, "前文很好");
     }
 
     #[test]

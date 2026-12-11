@@ -149,6 +149,9 @@ pub struct Hotword {
     /// 仅大小写差异的专名/缩写：匹配时不区分大小写
     #[serde(default)]
     pub ci: bool,
+    /// 是否参与拼音模糊匹配；基础包默认关闭，只做 wrong 精确替换
+    #[serde(default = "d_true")]
+    pub fuzzy: bool,
 }
 fn d_src() -> String {
     "手动".into()
@@ -833,6 +836,7 @@ mod tests {
             py: String::new(),
             src: "手动".into(),
             ci: false,
+            fuzzy: true,
         });
         c.candidates.push(Candidate {
             wrong: "get hub".into(),
@@ -870,6 +874,7 @@ mod tests {
             py: String::new(),
             src: "手动".into(),
             ci: false,
+            fuzzy: true,
         });
         good.save(&root).unwrap();
         std::fs::copy(root.join("config.json"), root.join("config.json.bak")).unwrap();
@@ -969,6 +974,7 @@ mod tests {
                 py: String::new(),
                 src: "手动".into(),
                 ci: false,
+                fuzzy: true,
             },
             Hotword {
                 word: "GitHub".into(),
@@ -976,6 +982,7 @@ mod tests {
                 py: String::new(),
                 src: "手动".into(),
                 ci: false,
+                fuzzy: true,
             },
             Hotword {
                 word: "GitHub".into(),
@@ -983,6 +990,7 @@ mod tests {
                 py: String::new(),
                 src: "导入".into(),
                 ci: false,
+                fuzzy: true,
             },
             Hotword {
                 word: "GitHub".into(),
@@ -990,6 +998,7 @@ mod tests {
                 py: String::new(),
                 src: "手动".into(),
                 ci: false,
+                fuzzy: true,
             },
         ];
         let _ = c.normalize();
