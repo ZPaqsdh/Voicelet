@@ -408,6 +408,23 @@ fn replace_ci<'a>(text: &'a str, wrong: &str, word: &str) -> (Cow<'a, str>, Vec<
     (Cow::Owned(out), hits)
 }
 
+/// 热词拼音：空格分隔的首选读音，如“千问” => `qian wen`。
+/// 只用于展示和拼音搜索；不参与 fuzzy 匹配的读音集合。
+pub fn hotword_py(word: &str) -> String {
+    let mut parts = Vec::new();
+    for c in word.chars() {
+        if !is_han(c) {
+            continue;
+        }
+        if let Some(m) = c.to_pinyin_multi() {
+            if let Some(p) = m.into_iter().next() {
+                parts.push(normalize(p.plain()));
+            }
+        }
+    }
+    parts.join(" ")
+}
+
 fn pinyin_options(c: char) -> Vec<String> {
     c.to_pinyin_multi()
         .map(|m| {
@@ -560,6 +577,13 @@ mod tests {
         let mut h = hw(word, wrong);
         h.ci = true;
         h
+    }
+
+    #[test]
+    fn hotword_py_has_full_and_initial_forms() {
+        assert_eq!(hotword_py("千问"), "qian wen");
+        assert_eq!(hotword_py("上班时间"), "shang ban shi jian");
+        assert_eq!(hotword_py("GitHub"), "");
     }
 
     #[test]

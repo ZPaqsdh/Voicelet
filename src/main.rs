@@ -243,7 +243,10 @@ impl App {
         self.shared.cfg.lock().unwrap().settings.desktop_preview
     }
     fn push_cfg(&self) {
-        let c = self.shared.cfg.lock().unwrap().clone();
+        let mut c = self.shared.cfg.lock().unwrap().clone();
+        for h in &mut c.hotwords {
+            h.py = correct::hotword_py(&h.word);
+        }
         let pf = serde_json::to_string(&self.shared.preflight).unwrap();
         let release = option_env!("VOICELET_RELEASE_TAG").unwrap_or(env!("CARGO_PKG_VERSION"));
         let channel = option_env!("VOICELET_CHANNEL").unwrap_or("stable");

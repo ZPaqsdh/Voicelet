@@ -12,6 +12,7 @@
 - 预览模型升级为 X-ASR 160ms 中英流式 int8（下载约 134MB，比旧模型更小）；旧的 Zipformer 模型保留回退，设置页可提示下载新版。
 - 预览首字时延与命中统计：日志新增 `first_ms`、`partial=hit/miss`；新增 `verify/preview-partial-stats.js`。
 - 拼音模糊匹配 P0：字符拼音缓存、热词拼音预计算、惰性替换；输出不变，100 热词 p50 7.1→4.1ms。新增 `--selftest-perf`。
+- 设置页拼音搜索：热词支持全拼/首字母查询（qianwen/qw → 千问）；热词表显示拼音，导出带 py 列，旧导入格式兼容。
 - 等待首字/离线校对期间，预览窗显示闪烁光标，用户知道它还在听/还在识别。
 - 新增 `verify/preview-short-check.ps1`（1 秒/2 秒中英文真实 WAV E2E）与 `verify/preview-arm-race-check.js`（WebView arm 竞态）。
 
