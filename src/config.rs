@@ -189,10 +189,45 @@ fn d_one() -> u32 {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
+pub struct PackMeta {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub license: String,
+    pub description: String,
+    /// builtin | download | user
+    pub source: String,
+    pub enabled: bool,
+    /// 单段文件名；禁止绝对路径和 ..
+    pub file: String,
+    pub count: usize,
+    /// v1 只允许 replace；suggest 预留
+    pub mode: String,
+}
+impl Default for PackMeta {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            version: "1".into(),
+            license: String::new(),
+            description: String::new(),
+            source: "user".into(),
+            enabled: true,
+            file: String::new(),
+            count: 0,
+            mode: "replace".into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Config {
     pub onboarded: bool,
     pub settings: Settings,
     pub hotwords: Vec<Hotword>,
+    pub packs: Vec<PackMeta>,
     pub history: Vec<HistEntry>,
     pub candidates: Vec<Candidate>,
     pub downloaded: Downloaded,
@@ -243,11 +278,65 @@ impl Default for Config {
             onboarded: false,
             settings: Settings::default(),
             hotwords: vec![],
+            packs: vec![],
             history: vec![],
             candidates: vec![],
             downloaded: Downloaded::default(),
             logs: vec![],
         }
+    }
+}
+
+fn valid_pack_file(file: &str) -> bool {
+    let f = file.trim();
+    !f.is_empty()
+        && !f.starts_with('/')
+        && !f.starts_with('\\')
+        && !f.contains('/')
+        && !f.contains('\\')
+        && !f.contains("..")
+        && !f.chars().any(|c| c.is_control())
+}
+
+impl Config {
+    /// 内置基础包永远存在；仅补缺失项，保留用户对 enabled 的选择。
+    pub fn ensure_builtin_packs(&mut self) -> bool {
+        const BUILTIN: &[(&str, &str, &str)] = &[
+            ("base-chat", "基础聊天", "base-chat.vpack"),
+            ("base-office", "办公常用", "base-office.vpack"),
+        ];
+        let mut changed = false;
+        for (id, name, file) in BUILTIN {
+            if let Some(p) = self.packs.iter_mut().find(|p| p.id == *id) {
+                if p.source != "builtin" {
+                    p.source = "builtin".into();
+                    changed = true;
+                }
+                if p.file.is_empty() {
+                    p.file = file.to_string();
+                    changed = true;
+                }
+                if p.name.is_empty() {
+                    p.name = name.to_string();
+                    changed = true;
+                }
+                continue;
+            }
+            self.packs.push(PackMeta {
+                id: id.to_string(),
+                name: name.to_string(),
+                version: "1".into(),
+                license: "CC0-1.0".into(),
+                description: "内置基础词包".into(),
+                source: "builtin".into(),
+                enabled: true,
+                file: file.to_string(),
+                count: 0,
+                mode: "replace".into(),
+            });
+            changed = true;
+        }
+        changed
     }
 }
 
@@ -313,10 +402,33 @@ impl Config {
             .retain(|c| !c.wrong.trim().is_empty() && !c.right.trim().is_empty());
         let before_hist = self.history.len();
         self.history.retain(|h| !h.text.trim().is_empty());
+        let before_packs = self.packs.len();
+        let mut seen_pack = std::collections::HashSet::new();
+        self.packs.retain(|p| {
+            let id = p.id.trim();
+            if id.is_empty()
+                || p.name.trim().is_empty()
+                || !valid_pack_file(&p.file)
+                || (!p.mode.is_empty() && p.mode != "replace")
+            {
+                return false;
+            }
+            seen_pack.insert(id.to_string())
+        });
+        for p in &mut self.packs {
+            if p.mode.is_empty() {
+                p.mode = "replace".into();
+            }
+            if p.source.is_empty() {
+                p.source = "user".into();
+            }
+        }
+        changed |= self.ensure_builtin_packs();
         changed = changed
             || before_hot != self.hotwords.len()
             || before_cand != self.candidates.len()
-            || before_hist != self.history.len();
+            || before_hist != self.history.len()
+            || before_packs != self.packs.len();
 
         // 桌面浮层互斥：preview 优先，且预览只允许剪贴板输出。
         if self.settings.desktop_preview {
@@ -789,6 +901,62 @@ mod tests {
         let (loaded, _) = Config::load_with_report(&root);
         assert_eq!(loaded.hotwords[0].word, "Agent");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn default_config_seeds_builtin_packs() {
+        let mut c = Config::default();
+        assert!(c.normalize());
+        assert!(c.packs.iter().any(|p| p.id == "base-chat" && p.enabled));
+        assert!(c.packs.iter().any(|p| p.id == "base-office"));
+        assert!(c.packs.iter().all(|p| p.source == "builtin"));
+    }
+
+    #[test]
+    fn old_config_without_packs_gets_builtins() {
+        let json = r#"{"settings":{},"hotwords":[{"word":"千问"}]}"#;
+        let mut c: Config = serde_json::from_str(json).unwrap();
+        assert!(c.packs.is_empty());
+        let _ = c.normalize();
+        assert_eq!(c.hotwords.len(), 1);
+        assert_eq!(c.packs.len(), 2);
+    }
+
+    #[test]
+    fn pack_enabled_survives_and_invalid_entries_drop() {
+        let mut c = Config::default();
+        c.ensure_builtin_packs();
+        let chat = c.packs.iter_mut().find(|p| p.id == "base-chat").unwrap();
+        chat.enabled = false;
+        c.packs.push(PackMeta {
+            id: "user-one".into(),
+            name: "自定义".into(),
+            version: "2".into(),
+            license: "CC0-1.0".into(),
+            description: String::new(),
+            source: "user".into(),
+            enabled: true,
+            file: "user-one.vpack".into(),
+            count: 1,
+            mode: "replace".into(),
+        });
+        c.packs.push(PackMeta {
+            id: "bad".into(),
+            name: "坏路径".into(),
+            file: "../escape.vpack".into(),
+            ..PackMeta::default()
+        });
+        let _ = c.normalize();
+        assert_eq!(
+            c.packs
+                .iter()
+                .find(|p| p.id == "base-chat")
+                .unwrap()
+                .enabled,
+            false
+        );
+        assert!(c.packs.iter().any(|p| p.id == "user-one"));
+        assert!(!c.packs.iter().any(|p| p.id == "bad"));
     }
 
     #[test]
