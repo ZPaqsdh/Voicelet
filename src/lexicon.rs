@@ -3,12 +3,21 @@
 //! 词包只描述“包里的词”，不直接写 config.hotwords；由 main 的 PackCache
 //! 把启用包和手动热词合并。格式是 UTF-8 TSV，首行 `# voicelet-pack v1`。
 
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 use crate::config::{Hotword, PackMeta};
 use crate::correct::hotword_py;
 
 pub const PACK_MAX: usize = 500;
+pub const EFFECTIVE_MAX: usize = 2000;
+
+#[derive(Clone, Debug)]
+pub struct LoadedPack {
+    pub meta: PackMeta,
+    pub entries: Vec<Hotword>,
+    pub error: Option<String>,
+}
 
 #[derive(Clone, Debug)]
 pub struct ParsedPack {
@@ -186,6 +195,80 @@ pub fn load_pack(path: &Path, source: &str) -> Result<ParsedPack, String> {
     Ok(pack)
 }
 
+pub fn pack_path(program_root: &Path, data_root: &Path, meta: &PackMeta) -> PathBuf {
+    let base = if meta.source == "builtin" {
+        program_root.join("packs")
+    } else {
+        data_root.join("packs")
+    };
+    base.join(&meta.file)
+}
+
+/// 读取配置中登记的包；坏文件/缺文件不会拖垮启动，错误留给 UI 显示。
+pub fn load_configured(
+    program_root: &Path,
+    data_root: &Path,
+    metas: &[PackMeta],
+) -> Vec<LoadedPack> {
+    metas
+        .iter()
+        .map(|meta| {
+            let path = pack_path(program_root, data_root, meta);
+            match load_pack(&path, &meta.source) {
+                Ok(mut p) => {
+                    p.meta.id = meta.id.clone();
+                    p.meta.source = meta.source.clone();
+                    p.meta.file = meta.file.clone();
+                    p.meta.enabled = meta.enabled;
+                    let count = p.entries.len();
+                    p.meta.count = count;
+                    LoadedPack {
+                        meta: p.meta,
+                        entries: p.entries,
+                        error: None,
+                    }
+                }
+                Err(e) => LoadedPack {
+                    meta: PackMeta {
+                        count: 0,
+                        ..meta.clone()
+                    },
+                    entries: vec![],
+                    error: Some(e),
+                },
+            }
+        })
+        .collect()
+}
+
+/// 手动/学习热词在前，启用的包在后；按 (word,wrong) 保留首次出现。
+pub fn merge_hotwords(manual: &[Hotword], packs: &[LoadedPack]) -> Vec<Hotword> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::<(String, String)>::new();
+    for h in manual {
+        if h.word.trim().is_empty() {
+            continue;
+        }
+        if seen.insert((h.word.clone(), h.wrong.clone())) {
+            out.push(h.clone());
+        }
+    }
+    for p in packs {
+        if !p.meta.enabled || p.error.is_some() {
+            continue;
+        }
+        for h in &p.entries {
+            if out.len() >= EFFECTIVE_MAX {
+                return out;
+            }
+            if seen.insert((h.word.clone(), h.wrong.clone())) {
+                out.push(h.clone());
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,5 +313,67 @@ mod tests {
             many.push_str(&format!("词{i}\n"));
         }
         assert!(parse_pack(&many, "user").unwrap_err().contains("最多"));
+    }
+
+    fn loaded(name: &str, enabled: bool, entries: &[(&str, &str)]) -> LoadedPack {
+        let meta = PackMeta {
+            id: name.into(),
+            name: name.into(),
+            enabled,
+            ..PackMeta::default()
+        };
+        LoadedPack {
+            meta,
+            entries: entries
+                .iter()
+                .map(|(w, wrong)| Hotword {
+                    word: (*w).into(),
+                    wrong: (*wrong).into(),
+                    py: String::new(),
+                    src: format!("词包:{name}@1"),
+                    ci: false,
+                })
+                .collect(),
+            error: None,
+        }
+    }
+
+    #[test]
+    fn merge_keeps_manual_first_and_skips_disabled() {
+        let manual = vec![Hotword {
+            word: "千问".into(),
+            wrong: "前文".into(),
+            py: String::new(),
+            src: "手动".into(),
+            ci: false,
+        }];
+        let packs = vec![
+            loaded("a", true, &[("千问", "前文"), ("上班时间", "放时间")]),
+            loaded("b", false, &[("大模型", "")]),
+            loaded("c", true, &[("大模型", "")]),
+        ];
+        let out = merge_hotwords(&manual, &packs);
+        assert_eq!(out.len(), 3);
+        assert_eq!(out[0].word, "千问");
+        assert_eq!(out[1].word, "上班时间");
+        assert_eq!(out[2].word, "大模型");
+    }
+
+    #[test]
+    fn load_configured_reports_missing_file() {
+        let root = std::env::temp_dir().join(format!("voicelet-pack-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("packs")).unwrap();
+        let meta = PackMeta {
+            id: "base-chat".into(),
+            name: "基础聊天".into(),
+            source: "builtin".into(),
+            file: "missing.vpack".into(),
+            ..PackMeta::default()
+        };
+        let got = load_configured(&root, &root, &[meta]);
+        assert_eq!(got.len(), 1);
+        assert!(got[0].error.is_some());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
