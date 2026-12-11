@@ -1,0 +1,472 @@
+{
+  "ok": true,
+  "baselineRows": [
+    {
+      "engine": "sensevoice",
+      "x": 247,
+      "y": 463,
+      "w": 408,
+      "h": 42
+    },
+    {
+      "engine": "qwen",
+      "x": 247,
+      "y": 505,
+      "w": 408,
+      "h": 42
+    },
+    {
+      "engine": "firered",
+      "x": 247,
+      "y": 547,
+      "w": 408,
+      "h": 42
+    }
+  ],
+  "filtered": {
+    "rows": 1,
+    "hidden": true,
+    "show": false
+  },
+  "first": {
+    "hidden": false,
+    "show": true,
+    "static": false,
+    "placement": "bottom",
+    "name": "SenseVoice-Small",
+    "tok": 7,
+    "shown": 3,
+    "caret": true,
+    "busy": "true",
+    "rect": {
+      "x": 265,
+      "y": 519,
+      "w": 328,
+      "h": 152
+    },
+    "rows": [
+      {
+        "engine": "sensevoice",
+        "x": 247,
+        "y": 463,
+        "w": 408,
+        "h": 42
+      },
+      {
+        "engine": "qwen",
+        "x": 247,
+        "y": 505,
+        "w": 408,
+        "h": 42
+      },
+      {
+        "engine": "firered",
+        "x": 247,
+        "y": 547,
+        "w": 408,
+        "h": 42
+      }
+    ]
+  },
+  "firstDone": {
+    "hidden": false,
+    "show": true,
+    "static": false,
+    "placement": "bottom",
+    "name": "SenseVoice-Small",
+    "tok": 7,
+    "shown": 7,
+    "caret": false,
+    "busy": null,
+    "rect": {
+      "x": 265,
+      "y": 519,
+      "w": 328,
+      "h": 152
+    },
+    "rows": [
+      {
+        "engine": "sensevoice",
+        "x": 247,
+        "y": 463,
+        "w": 408,
+        "h": 42
+      },
+      {
+        "engine": "qwen",
+        "x": 247,
+        "y": 505,
+        "w": 408,
+        "h": 42
+      },
+      {
+        "engine": "firered",
+        "x": 247,
+        "y": 547,
+        "w": 408,
+        "h": 42
+      }
+    ]
+  },
+  "midReduced": {
+    "hidden": false,
+    "show": true,
+    "static": true,
+    "placement": "bottom",
+    "name": "Qwen3-ASR-0.6B",
+    "tok": 0,
+    "shown": 0,
+    "caret": false,
+    "busy": null,
+    "rect": {
+      "x": 265,
+      "y": 561,
+      "w": 328,
+      "h": 152
+    },
+    "rows": [
+      {
+        "engine": "sensevoice",
+        "x": 247,
+        "y": 463,
+        "w": 408,
+        "h": 42
+      },
+      {
+        "engine": "qwen",
+        "x": 247,
+        "y": 505,
+        "w": 408,
+        "h": 42
+      },
+      {
+        "engine": "firered",
+        "x": 247,
+        "y": 547,
+        "w": 408,
+        "h": 42
+      }
+    ]
+  },
+  "afterOff": {
+    "hidden": false,
+    "show": true,
+    "static": true,
+    "placement": "bottom",
+    "name": "Qwen3-ASR-0.6B",
+    "tok": 0,
+    "shown": 0,
+    "caret": false,
+    "busy": null,
+    "rect": {
+      "x": 265,
+      "y": 561,
+      "w": 328,
+      "h": 152
+    },
+    "rows": [
+      {
+        "engine": "sensevoice",
+        "x": 247,
+        "y": 463,
+        "w": 408,
+        "h": 42
+      },
+      {
+        "engine": "qwen",
+        "x": 247,
+        "y": 505,
+        "w": 408,
+        "h": 42
+      },
+      {
+        "engine": "firered",
+        "x": 247,
+        "y": 547,
+        "w": 408,
+        "h": 42
+      }
+    ]
+  },
+  "moveEarly": {
+    "hidden": false,
+    "show": true,
+    "static": false,
+    "placement": "bottom",
+    "name": "FireRedASR2-CTC",
+    "tok": 6,
+    "shown": 3,
+    "caret": true,
+    "busy": "true",
+    "rect": {
+      "x": 265,
+      "y": 566,
+      "w": 328,
+      "h": 152
+    },
+    "rows": [
+      {
+        "engine": "sensevoice",
+        "x": 247,
+        "y": 463,
+        "w": 408,
+        "h": 42
+      },
+      {
+        "engine": "qwen",
+        "x": 247,
+        "y": 505,
+        "w": 408,
+        "h": 42
+      },
+      {
+        "engine": "firered",
+        "x": 247,
+        "y": 547,
+        "w": 408,
+        "h": 42
+      }
+    ]
+  },
+  "moveDone": {
+    "hidden": false,
+    "show": true,
+    "static": false,
+    "placement": "bottom",
+    "name": "FireRedASR2-CTC",
+    "tok": 6,
+    "shown": 6,
+    "caret": true,
+    "busy": null,
+    "rect": {
+      "x": 265,
+      "y": 603,
+      "w": 328,
+      "h": 152
+    },
+    "rows": [
+      {
+        "engine": "sensevoice",
+        "x": 247,
+        "y": 463,
+        "w": 408,
+        "h": 42
+      },
+      {
+        "engine": "qwen",
+        "x": 247,
+        "y": 505,
+        "w": 408,
+        "h": 42
+      },
+      {
+        "engine": "firered",
+        "x": 247,
+        "y": 547,
+        "w": 408,
+        "h": 42
+      }
+    ]
+  },
+  "reduced": {
+    "hidden": false,
+    "show": true,
+    "static": true,
+    "placement": "bottom",
+    "name": "Qwen3-ASR-0.6B",
+    "tok": 0,
+    "shown": 0,
+    "caret": false,
+    "busy": null,
+    "rect": {
+      "x": 265,
+      "y": 561,
+      "w": 328,
+      "h": 152
+    },
+    "rows": [
+      {
+        "engine": "sensevoice",
+        "x": 247,
+        "y": 463,
+        "w": 408,
+        "h": 42
+      },
+      {
+        "engine": "qwen",
+        "x": 247,
+        "y": 505,
+        "w": 408,
+        "h": 42
+      },
+      {
+        "engine": "firered",
+        "x": 247,
+        "y": 547,
+        "w": 408,
+        "h": 42
+      }
+    ]
+  },
+  "osReduced": {
+    "hidden": false,
+    "show": true,
+    "static": true,
+    "placement": "bottom",
+    "name": "Qwen3-ASR-0.6B",
+    "tok": 0,
+    "shown": 0,
+    "caret": false,
+    "busy": null,
+    "rect": {
+      "x": 265,
+      "y": 561,
+      "w": 328,
+      "h": 152
+    },
+    "rows": [
+      {
+        "engine": "sensevoice",
+        "x": 247,
+        "y": 463,
+        "w": 408,
+        "h": 42
+      },
+      {
+        "engine": "qwen",
+        "x": 247,
+        "y": 505,
+        "w": 408,
+        "h": 42
+      },
+      {
+        "engine": "firered",
+        "x": 247,
+        "y": 547,
+        "w": 408,
+        "h": 42
+      }
+    ]
+  },
+  "closed": {
+    "hidden": true,
+    "show": false,
+    "static": true,
+    "placement": "bottom",
+    "name": "Qwen3-ASR-0.6B",
+    "tok": 0,
+    "shown": 0,
+    "caret": false,
+    "busy": null,
+    "rect": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+    },
+    "rows": [
+      {
+        "engine": "sensevoice",
+        "x": 259,
+        "y": 460,
+        "w": 384,
+        "h": 39
+      },
+      {
+        "engine": "qwen",
+        "x": 259,
+        "y": 500,
+        "w": 384,
+        "h": 39
+      },
+      {
+        "engine": "firered",
+        "x": 259,
+        "y": 539,
+        "w": 384,
+        "h": 39
+      }
+    ]
+  },
+  "focusShow": {
+    "hidden": false,
+    "show": true,
+    "static": true,
+    "placement": "bottom",
+    "name": "Qwen3-ASR-0.6B",
+    "tok": 0,
+    "shown": 0,
+    "caret": false,
+    "busy": null,
+    "rect": {
+      "x": 265,
+      "y": 561,
+      "w": 328,
+      "h": 152
+    },
+    "rows": [
+      {
+        "engine": "sensevoice",
+        "x": 247,
+        "y": 463,
+        "w": 408,
+        "h": 42
+      },
+      {
+        "engine": "qwen",
+        "x": 247,
+        "y": 505,
+        "w": 408,
+        "h": 42
+      },
+      {
+        "engine": "firered",
+        "x": 247,
+        "y": 547,
+        "w": 408,
+        "h": 42
+      }
+    ]
+  },
+  "escClosed": {
+    "hidden": true,
+    "show": false,
+    "static": true,
+    "placement": "bottom",
+    "name": "Qwen3-ASR-0.6B",
+    "tok": 0,
+    "shown": 0,
+    "caret": false,
+    "busy": null,
+    "rect": {
+      "x": 0,
+      "y": 0,
+      "w": 0,
+      "h": 0
+    },
+    "rows": [
+      {
+        "engine": "sensevoice",
+        "x": 259,
+        "y": 460,
+        "w": 384,
+        "h": 39
+      },
+      {
+        "engine": "qwen",
+        "x": 259,
+        "y": 500,
+        "w": 384,
+        "h": 39
+      },
+      {
+        "engine": "firered",
+        "x": 259,
+        "y": 539,
+        "w": 384,
+        "h": 39
+      }
+    ]
+  },
+  "rowsUnchanged": true
+}

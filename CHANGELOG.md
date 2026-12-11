@@ -5,10 +5,11 @@
 格式遵循 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/)，
 版本号遵循 [Semantic Versioning 2.0.0](https://semver.org/)。
 
-## [0.2.1-beta.2] - 2026-12-10
+## [0.2.1-beta.2] - 2026-12-12
 
 ### Added
 
+- 模型说明浮层（T69）：模型列表悬停显示用途/强项/弱项，原列表名称、快/准点、已下载按钮和行高间距不变；默认逐词出现 + 小光标 + 行间连续非线性移动，开启“减小动效”或系统 `prefers-reduced-motion` 时静态直出。新增 `verify/model-tip-check.js`；证据 `docs/evidence/2026-12-12-model-tooltip/`。仅此组件，不改预览 T56。
 - 预览模型升级为 X-ASR 160ms 中英流式 int8（下载约 134MB，比旧模型更小）；旧的 Zipformer 模型保留回退，设置页可提示下载新版。
 - 预览首字时延与命中统计：日志新增 `first_ms`、`partial=hit/miss`；新增 `verify/preview-partial-stats.js`。
 - 拼音模糊匹配 P0：字符拼音缓存、热词拼音预计算、惰性替换；输出不变，100 热词 p50 7.1→4.1ms。新增 `--selftest-perf`。
@@ -19,6 +20,7 @@
 
 ### Changed
 
+- 热词页补齐使用说明：正确词填汉字、拼音由程序自动生成；表头标注“拼音（自动）”；新增“模型支持情况”（SenseVoice/Qwen/FireRed 支持精确替换和拼音模糊，不支持解码期热词；流式预览 X-ASR 只做精确替换）。不改变列表结构。
 - 文本规则拆成三层：数字转换、单位保留、英文大小写。数字只转数字；单位保留中文（五公里→5公里、五两→5两、千米/千克不拆）；英文改为句首大小写（hello world→Hello world），不再每个词都 Title Case。
 
 ### Fixed

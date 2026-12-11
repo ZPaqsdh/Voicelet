@@ -40,6 +40,16 @@
 | `tray-buttons.ps1`、`tray-hygiene-check.ps1` | 托盘按钮文本/数量/进程清单（读不到“点击退出”） |
 | `voicelet-exit-cdp.js` | 通过 CDP 发 `exit` 命令，不是托盘菜单点击 |
 
+### 按需无头 UI 检查（file:// + CDP，不启动 GUI）
+
+| 脚本 | 用途 |
+|---|---|
+| `pack-page-check.js` | 本地词库页对象/启停/词条/文案 |
+| `pinyin-search-check.js` | 热词全拼/首字母搜索 |
+| `model-tip-check.js` | 模型说明浮层：默认逐词、减少动效静态、行间移动、键盘/Esc、搜索/滚动、原行坐标不变 |
+
+这些脚本不属于 `run-all.ps1` 默认集，按需运行；每个脚本用独立 Edge profile，避免旧页面缓存。
+
 ### G3 需 WAV / 麦克风 / ffmpeg
 
 `bar-sync-wav.ps1`、`bar-ux-check.ps1`、`preview-wav-sync.ps1`、`textnorm-e2e.ps1`、`textnorm-speed-e2e.ps1`、`voice-gate-check.ps1`。运行前先确认 VB-Cable / 测试 WAV / ffmpeg 可用。

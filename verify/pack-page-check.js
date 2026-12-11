@@ -37,7 +37,7 @@ function connect(url) {
   const child = spawn(EDGE, [
     '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
     `--remote-debugging-port=${PORT}`,
-    `--user-data-dir=${path.join(ROOT, '_tmp', 'pack-page-profile')}`,
+    `--user-data-dir=${path.join(ROOT, '_tmp', `pack-page-profile-${process.pid}`)}`,
     'file:///D:/AAA/APP/Voicelet/app/ui/index.html',
   ], { windowsHide: true });
   let ws;
@@ -90,11 +90,13 @@ function connect(url) {
       title:document.getElementById('pack-detail-title').textContent,
       body:document.getElementById('pack-detail-body').textContent
     })`));
+    const guide = await ev(`JSON.stringify({help:document.body.textContent.includes('拼音由程序自动生成'), models:document.body.textContent.includes('模型支持情况'), preview:document.body.textContent.includes('流式预览 X-ASR')})`);
     const result = {
       ok: view.summary.includes('基础 2') && view.summary.includes('自定义 1') && view.summary.includes('已启用 2') && view.summary.includes('共 5 词') &&
         view.rows === 3 && view.deleteButtons === 1 && view.viewButtons === 3 &&
-        detail.hidden === false && detail.title.includes('基础聊天') && detail.body.includes('千问') && detail.body.includes('精确'),
-      view, detail,
+        detail.hidden === false && detail.title.includes('基础聊天') && detail.body.includes('千问') && detail.body.includes('精确') &&
+        JSON.parse(guide).help && JSON.parse(guide).models && JSON.parse(guide).preview,
+      view, detail, guide,
     };
     fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify(result, null, 2));
     console.log(JSON.stringify(result, null, 2));
