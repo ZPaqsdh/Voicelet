@@ -15,6 +15,7 @@ $required = @(
   $SourceExe,
   (Join-Path $root "app\WebView2Loader.dll"),
   (Join-Path $root "app\ui"),
+  (Join-Path $root "app\packs"),
   (Join-Path $root "app\runtime"),
   (Join-Path $root "models"),
   (Join-Path $root "app\config.json")
@@ -41,6 +42,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $stageFull "data") | Out-Nu
 Copy-Item -LiteralPath $SourceExe -Destination (Join-Path $stageFull "voicelet.exe") -Force
 Copy-Item -LiteralPath (Join-Path $root "app\WebView2Loader.dll") -Destination $stageFull -Force
 Copy-Item -LiteralPath (Join-Path $root "app\ui") -Destination (Join-Path $stageFull "ui") -Recurse -Force
+Copy-Item -LiteralPath (Join-Path $root "app\packs") -Destination (Join-Path $stageFull "packs") -Recurse -Force
 New-Item -ItemType Junction -Path (Join-Path $stageFull "runtime") -Target (Join-Path $root "app\runtime") | Out-Null
 New-Item -ItemType Junction -Path (Join-Path $stageFull "models") -Target (Join-Path $root "models") | Out-Null
 $cfg = Get-Content -LiteralPath (Join-Path $root "app\config.json") -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -61,6 +63,7 @@ $ready = @(
   (Join-Path $stageFull "voicelet.exe"),
   (Join-Path $stageFull "WebView2Loader.dll"),
   (Join-Path $stageFull "ui\index.html"),
+  (Join-Path $stageFull "packs\base-chat.vpack"),
   (Join-Path $stageFull "runtime\sherpa-onnx-c-api.dll"),
   (Join-Path $stageFull "models"),
   (Join-Path $stageFull "config.json")

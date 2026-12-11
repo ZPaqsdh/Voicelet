@@ -269,6 +269,17 @@ impl Shared {
                     &self.root,
                     &format!("[{}] [packs] {} 不可用：{}", now_cn().0, p.meta.name, e),
                 );
+            } else {
+                let _ = append_log(
+                    &self.root,
+                    &format!(
+                        "[{}] [packs] loaded id={} count={} enabled={}",
+                        now_cn().0,
+                        p.meta.id,
+                        p.meta.count,
+                        p.meta.enabled
+                    ),
+                );
             }
         }
         {

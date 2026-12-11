@@ -8,10 +8,12 @@ UTF-8、TSV（制表符分隔），扩展名建议 `.vpack` 或 `.tsv`。前几�
 
 ```text
 # voicelet-pack	v1
+# id	ai-dev
 # name	AI / 开发术语
 # version	1
 # license	CC0-1.0
 # mode	replace
+# fuzzy	1
 # description	可选说明
 # columns	word	wrong	py	ci	tags
 千问			0	AI
@@ -22,7 +24,7 @@ UTF-8、TSV（制表符分隔），扩展名建议 `.vpack` 或 `.tsv`。前几�
 
 | 列 | 必填 | 说明 |
 |---|---|---|
-| `word` | 是 | 正确词；会参与拼音模糊匹配 |
+| `word` | 是 | 正确词；`fuzzy=1` 时参与拼音模糊匹配 |
 | `wrong` | 否 | 常见错写；填了优先做精确替换 |
 | `py` | 否 | 拼音；导入时会由程序重算，留空即可 |
 | `ci` | 否 | 1/0；仅对 ASCII 词生效，大小写不敏感 |
@@ -31,6 +33,7 @@ UTF-8、TSV（制表符分隔），扩展名建议 `.vpack` 或 `.tsv`。前几�
 规则：
 
 - `mode=replace` 是 v1 唯一支持的模式：导入后**会参与自动纠错**，不是只提示。
+- `fuzzy=1` 允许拼音模糊；`fuzzy=0` 只做 `wrong` 精确替换。内置基础聊天/办公包用 0，避免把正常词误纠。
 - `mode=suggest` 预留给后续通用词典/候选提示，v1 会拒绝。
 - 重复的 `word|wrong` 会跳过；空 `word` 行会报错。
 - 最多 500 条。词包越大，模糊匹配越慢，建议只放领域专名和常见错写。
@@ -40,13 +43,13 @@ UTF-8、TSV（制表符分隔），扩展名建议 `.vpack` 或 `.tsv`。前几�
 ## 安装
 
 1. 从仓库 `packs/` 下载 `.vpack` 文件；
-2. Voicelet → 热词与纠错 → 导入词库/词包；
+2. Voicelet → 本地词库 → 导入词包；
 3. 确认词包名、版本和条数；导入后来源显示为 `词包:<名称>@<版本>`；
-4. 不想要时，在词库表里逐条删除，或重置词库。
+4. 不想要时在本地词库停用或删除；基础包只能停用。
 
 ## 自己做
 
-复制 [`_template.vpack`](_template.vpack)，用文本编辑器或 Excel/表格软件按 TSV 填；保存为 UTF-8，再导入。也可以先导入示例，在 Voicelet 里改完再用“导出词包”分享。
+复制 [`_template.vpack`](_template.vpack)，用文本编辑器或 Excel/表格软件按 TSV 填；保存为 UTF-8，再导入。`id` 建议用自己的英文短名，内置 `base-*` 保留。
 
 ## 许可
 

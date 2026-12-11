@@ -3,8 +3,8 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = 'D:/AAA/APP/Voicelet';
-const OUT = path.join(ROOT, '_tmp/pack-import');
-const PORT = 9402;
+const OUT = path.join(ROOT, '_tmp/pack-page');
+const PORT = 9403;
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -37,7 +37,7 @@ function connect(url) {
   const child = spawn(EDGE, [
     '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
     `--remote-debugging-port=${PORT}`,
-    `--user-data-dir=${path.join(ROOT, '_tmp', 'pack-import-profile')}`,
+    `--user-data-dir=${path.join(ROOT, '_tmp', 'pack-page-profile')}`,
     'file:///D:/AAA/APP/Voicelet/app/ui/index.html',
   ], { windowsHide: true });
   let ws;
@@ -62,24 +62,39 @@ function connect(url) {
       return r.result ? r.result.value : null;
     };
     for (let i = 0; i < 80; i++) {
-      if (await ev(`typeof window.__realConfig==='function' && typeof window.parsePack==='function' && typeof window.importPackText==='function'`)) break;
+      if (await ev(`typeof window.__realConfig==='function' && typeof window.renderPacks==='function'`)) break;
       await sleep(100);
     }
     const cfg = {
       onboarded: true,
       settings: { engine: 'sensevoice', desktop_preview: false, reduce_motion: false },
-      hotwords: [], history: [], candidates: [], downloaded: {}, logs: [],
+      hotwords: [],
+      packs: [
+        { id: 'base-chat', name: '基础聊天', version: '1', source: 'builtin', enabled: true, count: 3, description: '内置', mode: 'replace' },
+        { id: 'base-office', name: '办公常用', version: '1', source: 'builtin', enabled: true, count: 2, description: '内置', mode: 'replace' },
+        { id: 'user-one', name: '自定义', version: '2', source: 'user', enabled: false, count: 4, description: '导入', mode: 'replace' },
+      ],
+      history: [], candidates: [], downloaded: {}, logs: [],
     };
-    await ev(`window.__realConfig(${JSON.stringify(cfg)});window.confirm=function(){return true;};true`);
-    const sample = fs.readFileSync(path.join(ROOT, 'packs/example-ai.vpack'), 'utf8');
-    const imported = await ev(`(function(){var r=importPackText(${JSON.stringify(sample)},true);return {ok:r.ok,added:r.added,skipped:r.skipped,name:r.pack&&r.pack.meta.name,count:S.hotwords.length,src:(S.hotwords[0]||{}).src};})()`);
-    const badText = '# voicelet-pack\tv1\n# name\tX\n# mode\tsuggest\n千问\t\t\t0\tAI';
-    const bad = await ev(`(function(){var p=parsePack(${JSON.stringify(badText)});return {header:p.header,errors:p.errors};})()`);
+    await ev(`window.__realConfig(${JSON.stringify(cfg)});goPage('p-packs');true`);
+    await sleep(250);
+    const view = JSON.parse(await ev(`JSON.stringify({
+      summary:document.getElementById('pack-summary').textContent,
+      rows:document.querySelectorAll('#pack-body tr').length,
+      deleteButtons:Array.from(document.querySelectorAll('#pack-body button')).filter(function(b){return b.textContent==='删除';}).length,
+      viewButtons:Array.from(document.querySelectorAll('#pack-body button')).filter(function(b){return b.textContent==='查看词条';}).length
+    })`));
+    await ev(`window.__packEntries({meta:{name:'基础聊天',version:'1',source:'builtin',description:'内置'},entries:[{word:'千问',wrong:'前文',py:'qian wen',fuzzy:false}]},null);true`);
+    const detail = JSON.parse(await ev(`JSON.stringify({
+      hidden:document.getElementById('pack-detail').hidden,
+      title:document.getElementById('pack-detail-title').textContent,
+      body:document.getElementById('pack-detail-body').textContent
+    })`));
     const result = {
-      ok: imported.ok && imported.added === 13 && imported.count === 13 &&
-        String(imported.src || '').includes('词包:AI / 开发术语（示例）@1') &&
-        bad.header === true && bad.errors.some((e) => e.includes('suggest')),
-      imported, bad,
+      ok: view.summary.includes('基础 2') && view.summary.includes('自定义 1') && view.summary.includes('已启用 2') && view.summary.includes('共 5 词') &&
+        view.rows === 3 && view.deleteButtons === 1 && view.viewButtons === 3 &&
+        detail.hidden === false && detail.title.includes('基础聊天') && detail.body.includes('千问') && detail.body.includes('精确'),
+      view, detail,
     };
     fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify(result, null, 2));
     console.log(JSON.stringify(result, null, 2));
@@ -89,4 +104,4 @@ function connect(url) {
     try { child.kill(); } catch (_) {}
     await sleep(500);
   }
-})().catch((e) => { console.error('PACK_IMPORT_ERR', e && e.stack || String(e)); process.exit(1); });
+})().catch((e) => { console.error('PACK_PAGE_ERR', e && e.stack || String(e)); process.exit(1); });

@@ -370,6 +370,41 @@ mod tests {
     }
 
     #[test]
+    fn builtin_packs_load_from_app_packs() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let metas = vec![
+            PackMeta {
+                id: "base-chat".into(),
+                name: "基础聊天".into(),
+                source: "builtin".into(),
+                file: "base-chat.vpack".into(),
+                ..PackMeta::default()
+            },
+            PackMeta {
+                id: "base-office".into(),
+                name: "办公常用".into(),
+                source: "builtin".into(),
+                file: "base-office.vpack".into(),
+                ..PackMeta::default()
+            },
+        ];
+        let got = load_configured(&root.join("app"), &root, &metas);
+        assert_eq!(got.len(), 2);
+        assert!(
+            got.iter().all(|p| p.error.is_none()),
+            "{:?}",
+            got.iter().map(|p| &p.error).collect::<Vec<_>>()
+        );
+        assert_eq!(got[0].meta.count, 16);
+        assert_eq!(got[1].meta.count, 20);
+        assert!(got[0].entries.iter().all(|e| !e.fuzzy));
+        let office = &got[1].entries;
+        assert_eq!(crate::correct::apply("会义", office, true).0, "会议");
+        // fuzzy=0：正常词“会意”不能被拼音纠成“会议”
+        assert_eq!(crate::correct::apply("会意", office, true).0, "会意");
+    }
+
+    #[test]
     fn load_configured_reports_missing_file() {
         let root = std::env::temp_dir().join(format!("voicelet-pack-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);

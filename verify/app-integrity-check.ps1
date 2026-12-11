@@ -17,6 +17,8 @@ $required = @(
   @{ path = "WebView2Loader.dll"; desc = "WebView2 加载器（缺它会在 main 前弹系统错误）" },
   @{ path = "ui\index.html"; desc = "界面唯一交付源" },
   @{ path = "ui\preview.html"; desc = "流式预览浮层" },
+  @{ path = "packs\base-chat.vpack"; desc = "内置基础聊天词包" },
+  @{ path = "packs\base-office.vpack"; desc = "内置办公词包" },
   @{ path = "runtime\sherpa-onnx-offline.exe"; desc = "识别 CLI" },
   @{ path = "runtime\onnxruntime.dll"; desc = "ONNX Runtime" }
 )

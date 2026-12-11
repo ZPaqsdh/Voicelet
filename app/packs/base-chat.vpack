@@ -1,0 +1,25 @@
+# voicelet-pack	v1
+# id	base-chat
+# name	基础聊天
+# version	1
+# license	CC0-1.0
+# mode	replace
+# fuzzy	0
+# description	基础聊天常用词与常见错写；只做精确替换
+# columns	word	wrong	py	ci	tags
+在吗	在么		0	
+谢谢	些些		0	
+没问题	没问提		0	
+可以	可一		0	
+明天	名天		0	
+怎么样	怎么羊		0	
+为什么	为什吗		0	
+知道了	知到了		0	
+不好意思	不好一思		0	
+辛苦了	心苦了		0	
+早上好	枣上好		0	
+下午好	下五好		0	
+晚上好	网上好		0	
+好久不见	好九不见		0	
+不客气	不客汽		0	
+再见	在见		0	

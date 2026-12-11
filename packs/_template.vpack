@@ -1,8 +1,10 @@
 # voicelet-pack	v1
+# id	my-pack
 # name	词包名称
 # version	1
 # license	CC0-1.0
 # mode	replace
+# fuzzy	1
 # description	一句话说明
 # columns	word	wrong	py	ci	tags
 千问			0	AI

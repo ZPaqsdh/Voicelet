@@ -231,7 +231,7 @@ fn copy_payload(payload: &Path, program_root: &Path, cancel: Option<&AtomicBool>
                 .with_context(|| format!("复制 {name} 失败"))?;
         }
     }
-    for dir in ["runtime", "ui"] {
+    for dir in ["runtime", "ui", "packs"] {
         let src = payload.join(dir);
         if !src.is_dir() {
             return Err(anyhow!("载荷缺少 {dir}/：{}", payload.display()));
@@ -475,6 +475,7 @@ mod tests {
         let payload = base.join("payload");
         std::fs::create_dir_all(payload.join("runtime")).unwrap();
         std::fs::create_dir_all(payload.join("ui")).unwrap();
+        std::fs::create_dir_all(payload.join("packs")).unwrap();
         std::fs::write(payload.join("voicelet.exe"), b"x").unwrap();
         let program = base.join("program");
         let data = base.join("data");

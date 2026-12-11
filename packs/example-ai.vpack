@@ -1,8 +1,10 @@
 # voicelet-pack	v1
+# id	ai-dev
 # name	AI / 开发术语（示例）
 # version	1
 # license	CC0-1.0
 # mode	replace
+# fuzzy	1
 # description	常用 AI/开发术语示例；导入前请按需删改
 # columns	word	wrong	py	ci	tags
 千问			0	AI
