@@ -21,6 +21,10 @@
 - `cargo test --workspace --release`：108+3+6 全过（含 `hotword_py_has_full_and_initial_forms`）。
 - `verify/run-all.ps1`：`RUN_ALL_PASS`。
 
+## 部署
+
+- 本机生产已重启 PID 23872，版本 v0.2.1-beta.2；未发布。
+
 ## 边界
 
 - 拼音搜索只覆盖热词/候选，不建历史全文拼音索引。
