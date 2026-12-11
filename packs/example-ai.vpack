@@ -1,0 +1,20 @@
+# voicelet-pack	v1
+# name	AI / 开发术语（示例）
+# version	1
+# license	CC0-1.0
+# mode	replace
+# description	常用 AI/开发术语示例；导入前请按需删改
+# columns	word	wrong	py	ci	tags
+千问			0	AI
+大模型			0	AI
+智能体			0	AI
+提示词			0	AI
+微调			0	AI
+推理			0	AI
+向量			0	AI
+检索增强			0	AI
+上下文			0	AI
+令牌			0	AI
+数据集			0	AI
+训练			0	AI
+部署			0	AI

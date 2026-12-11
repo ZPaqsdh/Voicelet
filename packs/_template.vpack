@@ -1,0 +1,9 @@
+# voicelet-pack	v1
+# name	词包名称
+# version	1
+# license	CC0-1.0
+# mode	replace
+# description	一句话说明
+# columns	word	wrong	py	ci	tags
+千问			0	AI
+上班时间	放时间		0	办公
