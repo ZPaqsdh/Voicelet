@@ -192,6 +192,7 @@ select:disabled{opacity:.55;cursor:not-allowed;background:var(--accent)}
 .engine.downloading .prog{display:block}
 .note{font-size:12px;color:var(--muted);background:var(--accent);border-radius:8px;padding:8px 12px;margin-top:10px;display:flex;gap:7px;align-items:flex-start}
 .note .ic{width:14px;height:14px;margin-top:2px}
+.note+.row{margin-top:12px}
 .micstatus{display:inline-flex;align-items:center;gap:6px;min-height:24px;padding:5px 10px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--muted);font-size:12px;cursor:pointer;font-family:inherit;transition:background-color .15s,border-color .15s,color .15s;white-space:nowrap}
 .micstatus .micdot{width:8px;height:8px;border-radius:50%;background:currentColor;flex:0 0 auto}
 .micstatus.ok{color:var(--ok);background:var(--ok-bg);border-color:var(--ok-border)}
@@ -731,6 +732,91 @@ html.dark .app{box-shadow:none}
 .dlfoot .btn{min-width:96px;justify-content:center}
 .dlfoot .btn.danger{background:var(--rec);color:#fff;border-color:var(--rec)}
 @media (max-width:520px){.dlmodal{padding:12px}.dlcard{width:100%}.dlhead{padding:15px 14px 10px}.dlbody{padding:0 14px 14px}.dlfoot{padding:11px 14px 14px}}
+
+/* ===== v9 动效系统：满动画弹簧 / 减小动效两套 + 自绘 VSelect + 文字输出分类卡片 ===== */
+:root{
+  --spring-move: linear(0, .16 14%, .52 30%, .86 45%, 1.05 60%, 1.03 74%, 1);
+  --spring-soft: linear(0, .2 22%, .62 44%, .92 62%, 1.03 78%, 1);
+  --ease-press: cubic-bezier(.25,.8,.3,1);
+  --dur-press: 110ms;
+  --dur-spring: 360ms;
+  --dur-menu: 300ms;
+}
+.btn{transition:background-color .18s ease,box-shadow .2s ease,transform var(--dur-spring) var(--spring-move)}
+.btn:hover{transform:translateY(-1px)}
+.btn:active{transform:translateY(0) scale(.96);transition-duration:.18s,.2s,var(--dur-press);transition-timing-function:ease,ease,var(--ease-press)}
+.btn[disabled]:active{transform:none}
+.mini{transition:background-color .18s ease,border-color .18s ease,transform var(--dur-spring) var(--spring-move)}
+.mini:hover{transform:translateY(-1px)}
+.mini:active{transform:scale(.95);transition-duration:.18s,.18s,var(--dur-press);transition-timing-function:ease,ease,var(--ease-press)}
+.wb{transition:background-color .15s ease,color .15s ease,transform var(--dur-spring) var(--spring-move)}
+.wb:active{transform:scale(.9);transition-duration:.15s,.15s,var(--dur-press);transition-timing-function:ease,ease,var(--ease-press)}
+.fbtn,.hchev,.dbin,.dyes,.dno,.tclose{transition-property:background-color,color,border-color,transform;transition-duration:.18s,.18s,.18s,var(--dur-spring);transition-timing-function:ease,ease,ease,var(--spring-move)}
+.fbtn:active,.hchev:active,.dbin:active,.dyes:active,.dno:active,.tclose:active{transform:scale(.9)}
+.holdbtn,.tray-btn,.floatpill{transition:transform var(--dur-spring) var(--spring-move),background-color .18s ease,box-shadow .2s ease}
+.holdbtn:hover,.tray-btn:hover,.floatpill:hover{transform:translateY(-1px)}
+.holdbtn:active,.tray-btn:active,.floatpill:active{transform:scale(.96);transition-duration:var(--dur-press),.18s,.2s;transition-timing-function:var(--ease-press),ease,ease}
+.navitem{transition:background-color .2s ease,color .2s ease,transform .28s var(--spring-soft)}
+.mpick .mpill{transition:box-shadow .2s ease,transform var(--dur-spring) var(--spring-move)}
+.mpick .mpill:active{transform:scale(.975)}
+.mpick .mpill .chev{transition:transform .38s var(--spring-move)}
+.mpick .mlist{transition:opacity .18s ease,transform .34s var(--spring-move)}
+.switch .track{transition:background-color .2s ease,transform .32s var(--spring-move)}
+.switch .track::after{transition:left .38s var(--spring-move),transform .26s var(--spring-move),box-shadow .2s ease}
+.switch:active .track{transform:scale(.96)}
+.switch:active .track::after{transform:scale(.88)}
+.seg{position:relative}
+.seg.has-pill label{position:relative;z-index:1}
+.seg.has-pill label span{background:transparent!important;box-shadow:none!important;transition:color .18s ease,transform .3s var(--spring-move)}
+.seg.has-pill input:checked+span{background:transparent!important;box-shadow:none!important;color:var(--fg);font-weight:600}
+.seg.has-pill label:active span{transform:scale(.94)}
+.seg-pill{position:absolute;top:3px;bottom:3px;left:0;width:0;border-radius:7px;background:var(--card);box-shadow:var(--shadow-sm);z-index:0;pointer-events:none;opacity:0;transform:translateX(0);transition:transform .42s var(--spring-move),width .42s var(--spring-move),opacity .2s ease}
+.seg.has-pill .seg-pill{opacity:1}
+.output-surface{border:1px solid var(--border);border-radius:10px;background:var(--bg);padding:13px 14px;margin-bottom:12px;transition:border-color .15s ease,box-shadow .15s ease}
+.output-surface.on{border-color:var(--border-strong);box-shadow:var(--shadow-sm)}
+.output-surface-head{display:flex;align-items:flex-start;gap:10px}
+.output-surface-ic{width:32px;height:32px;border-radius:8px;background:var(--card);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--fg)}
+.output-surface-main{min-width:0;flex:1}
+.output-surface-title{font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.output-surface-title .tag{font-size:11px;font-weight:400;color:var(--faint)}
+.output-surface-desc{font-size:12.5px;color:var(--muted);margin-top:2px}
+.output-surface-head>.switch{margin-left:auto;padding-top:2px}
+.output-surface-body{margin-top:12px;padding-top:12px;border-top:1px dashed var(--border)}
+.output-surface.off .output-surface-body{display:none}
+.output-surface.off .output-surface-ic{color:var(--faint)}
+.output-subblock{border:1px solid var(--border);border-radius:10px;background:var(--bg);padding:12px 14px;margin-top:12px}
+.output-subblock .sub-head{font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.output-subhead{font-size:12px;font-weight:600;color:var(--muted);margin:14px 0 10px;display:flex;align-items:center;gap:8px}
+.output-subhead .tag{font-size:11px;font-weight:400;color:var(--faint)}
+.output-empty-hint{font-size:12px;color:var(--muted);background:var(--accent);border-radius:8px;padding:8px 12px;margin-top:10px}
+.mtip-row.res{margin-top:8px;padding-top:8px;border-top:1px dashed var(--border)}
+.mtip-row.res .mtip-k{color:var(--muted)}
+.mtip-row.res .mtip-v{color:var(--fg)}
+.vsel{position:relative;display:inline-flex;align-items:center;min-width:200px;max-width:100%}
+.vsel-native{position:absolute!important;left:0;top:0;opacity:0!important;pointer-events:none!important;width:1px!important;height:1px!important;min-width:0!important;overflow:hidden}
+.vsel-btn{width:100%;display:flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--input);border-radius:8px;background:var(--card);color:var(--fg);font:inherit;font-size:13px;cursor:pointer;text-align:left;min-height:36px;min-width:200px;transition:border-color .18s ease,box-shadow .18s ease,background-color .18s ease,transform var(--dur-spring) var(--spring-move)}
+.vsel-btn:hover{border-color:var(--border-strong)}
+.vsel-btn:focus-visible{outline:none;border-color:var(--ring);box-shadow:0 0 0 3px rgb(24 24 27 / .08)}
+.vsel-btn[aria-expanded="true"]{border-color:var(--ring);box-shadow:0 0 0 3px rgb(24 24 27 / .08)}
+.vsel-btn:active{transform:scale(.985);transition-duration:.18s,.18s,.18s,var(--dur-press);transition-timing-function:ease,ease,ease,var(--ease-press)}
+.vsel-btn[disabled]{opacity:.55;cursor:not-allowed}
+.vsel-btn .vsel-ic{width:16px;height:16px;color:var(--muted);flex:0 0 auto}
+.vsel-btn .vsel-label{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+.vsel-btn .chev{flex:0 0 auto;color:var(--muted);transition:transform .36s var(--spring-move)}
+.vsel-btn[aria-expanded="true"] .chev{transform:rotate(180deg)}
+.vsel-pop{position:fixed;z-index:400;background:var(--card);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-pop);padding:5px;max-height:280px;overflow:auto;min-width:180px;opacity:0;transform:scale(.96) translateY(-6px);transform-origin:top center;pointer-events:none;transition:opacity .16s ease,transform .28s var(--spring-move)}
+.vsel-pop[data-placement="top"]{transform-origin:bottom center;transform:scale(.96) translateY(6px)}
+.vsel-pop.open{opacity:1;transform:none;pointer-events:auto}
+.vsel-opt{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:8px;font-size:13px;line-height:1.35;color:var(--fg);cursor:pointer;user-select:none}
+.vsel-opt:hover,.vsel-opt.act{background:var(--accent)}
+.vsel-opt .vsel-opt-ic{width:16px;height:16px;color:var(--muted);flex:0 0 auto}
+.vsel-opt.sel .vsel-opt-ic{color:var(--fg)}
+.vsel-opt .vsel-opt-t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vsel-opt.sel .vsel-opt-t{font-weight:600}
+.vsel-opt .vsel-check{width:14px;height:14px;color:var(--primary);flex:0 0 auto;opacity:0;transform:scale(.5);transition:opacity .15s ease,transform .34s var(--spring-move)}
+.vsel-opt.sel .vsel-check{opacity:1;transform:none}
+html.reduce-motion,html.reduce-motion *{animation:none!important;transition:none!important}
+html.reduce-motion *::before,html.reduce-motion *::after{animation:none!important;transition:none!important}
 </style>
 </head>
 <body>
@@ -810,38 +896,60 @@ html.dark .app{box-shadow:none}
             <div class="seg"><label><input type="radio" name="cpu" value="cpu" checked><span>CPU</span></label></div>
             <span style="font-size:12px;color:var(--faint)">GPU(CUDA) 后续版本开放</span></div>
         </div>
-        <div class="group">
-          <h3><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg>文字输出</h3>
+        <div class="group" id="text-output-group">
+          <h3><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg>文字输出 <span class="tag">输入法式上屏为主 · 两种桌面浮层二选一</span></h3>
           <div class="row"><span class="lbl">输出方式</span>
-            <div class="seg">
-              <label><input type="radio" name="out" value="type" id="out-type" checked><span>模拟打字（直输）</span></label>
-              <label><input type="radio" name="out" value="clip" id="out-clip"><span>剪贴板粘贴</span></label>
-            </div></div>
-          <div class="row switch-row"><span class="lbl">语音条</span>
-            <label class="switch"><input type="checkbox" id="sw-desktop-bar" checked aria-label="桌面语音条"><span class="track"></span><span class="sw-label">录音/识别/完成时在桌面底部显示状态胶囊；与文字预览框互斥</span></label>
+            <div class="seg" role="radiogroup" aria-label="输出方式"><span role="radio" aria-checked="true">输入法式上屏（默认）</span></div>
+            <span class="pill ok"><i class="status-dot" aria-hidden="true"></i>TSF 直输</span>
+            <span style="font-size:12.5px;color:var(--muted)">回退通道：剪贴板粘贴</span>
           </div>
-          <div class="row switch-row"><span class="lbl">流式预览框</span>
-            <label class="switch"><input type="checkbox" id="sw-desktop-preview" aria-label="流式预览框"><span class="track"></span><span class="sw-label">剪贴板模式触发即弹出；实时预览、纠错高亮、动画发送；需先下载预览模型</span></label>
+          <div class="note"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg><span>已改为输入法式上屏：优先经系统输入法框架把文字直接写进目标窗口，不再模拟键盘打字、也不依赖 Ctrl+V。目标窗口不支持时自动走回退。</span></div>
+          <div class="row switch-row" style="margin-top:10px"><span class="lbl">失败回退</span><label class="switch"><input type="checkbox" id="sw-fallback" checked aria-label="失败回退"><span class="track"></span><span class="sw-label">输入法式上屏不可用时，自动改用剪贴板粘贴</span></label></div>
+          <div class="output-subhead">桌面显示 <span class="tag">二选一 · 开一个会自动关掉另一个</span></div>
+          <div class="output-surface off" id="card-bar">
+            <div class="output-surface-head">
+              <div class="output-surface-ic" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24"><path d="M2 10v4"/><path d="M6 6v12"/><path d="M10 3v18"/><path d="M14 8v8"/><path d="M18 5v14"/><path d="M22 10v4"/></svg></div>
+              <div class="output-surface-main">
+                <div class="output-surface-title">语音条 <span class="tag">桌面底部状态胶囊</span></div>
+                <div class="output-surface-desc">录音 / 识别 / 完成时在桌面底部显示状态胶囊，不显示文字。</div>
+              </div>
+              <label class="switch"><input type="checkbox" id="sw-desktop-bar" checked aria-label="桌面语音条"><span class="track"></span></label>
+            </div>
+            <div class="output-surface-body">
+              <div class="row" style="margin-bottom:0"><span class="lbl">显示位置</span><span style="font-size:12.5px;color:var(--muted)">桌面底部居中（状态胶囊，固定）</span></div>
+            </div>
           </div>
-          <div class="row"><span class="lbl">预览位置</span>
-            <select id="preview-pos"><option value="bottom">任务栏上方居中</option><option value="caret">跟随输入光标（不可用时回退顶部）</option></select></div>
-          <div class="row"><span class="lbl">发送动画</span>
-            <select id="preview-anim"><option value="float" selected>上浮模糊淡出（最终默认）</option><option value="collapse">收拢发光 + 勾</option><option value="delayed">延迟粘贴（420ms）</option></select></div>
-          <div class="row"><span class="lbl">预览模型</span><span id="pv-model-state" style="font-size:12.5px;color:var(--muted)">检查中…</span><button class="mini" id="pv-model-download" type="button">下载预览模型</button></div>
-          <div class="note" id="pv-model-progress" hidden></div>
-          <div class="row" id="pv-model-actions" hidden>
-            <button class="mini" id="pv-model-cancel" type="button">取消下载</button>
-            <button class="mini" id="pv-model-switch" type="button">换源</button>
-            <button class="mini" id="pv-model-retry" type="button">重试</button>
+          <div class="output-surface on" id="card-preview">
+            <div class="output-surface-head">
+              <div class="output-surface-ic" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M7 8h10"/><path d="M7 12h6"/></svg></div>
+              <div class="output-surface-main">
+                <div class="output-surface-title">流式预览框 <span class="tag">边录边出字 + 纠错高亮 + 动画发送</span></div>
+                <div class="output-surface-desc">触发即弹出；需先下载预览模型。与语音条互斥。</div>
+              </div>
+              <label class="switch"><input type="checkbox" id="sw-desktop-preview" aria-label="流式预览框"><span class="track"></span></label>
+            </div>
+            <div class="output-surface-body">
+              <div class="row"><span class="lbl">预览位置</span>
+                <select id="preview-pos"><option value="bottom">任务栏上方居中</option><option value="caret">跟随输入光标（不可用时回退顶部）</option></select></div>
+              <div class="row"><span class="lbl">发送动画</span>
+                <select id="preview-anim"><option value="float" selected>上浮模糊淡出（最终默认）</option><option value="collapse">收拢发光 + 勾</option><option value="delayed">延迟粘贴（420ms）</option><option value="keep">保留动画（按原速播放）</option></select></div>
+              <div class="row"><span class="lbl">预览模型</span><span id="pv-model-state" style="font-size:12.5px;color:var(--muted)">检查中…</span><button class="mini" id="pv-model-download" type="button">下载预览模型</button></div>
+              <div class="note" id="pv-model-progress" hidden></div>
+              <div class="row" id="pv-model-actions" hidden>
+                <button class="mini" id="pv-model-cancel" type="button">取消下载</button>
+                <button class="mini" id="pv-model-switch" type="button">换源</button>
+                <button class="mini" id="pv-model-retry" type="button">重试</button>
+              </div>
+              <div class="note"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg><span>流式预览模型仅用于预览；最终上屏仍用你在「识别引擎」里选的模型 + 热词纠错。</span></div>
+            </div>
           </div>
-          <div class="note">两个浮层都关闭：桌面不显示任何浮层，主窗“最近一次识别”卡仍正常显示。流式预览模型仅用于预览，最终上屏仍用你选择的识别引擎 + 热词纠错。</div>
-          <div class="row"><span class="lbl" id="speed-label">打字速度</span>
-            <select id="speed"><option value="fast">快（≈80 字/秒）</option><option value="normal" selected>标准（≈22 字/秒）</option><option value="slow">慢（≈7 字/秒）</option></select></div>
-          <div class="note">仅“模拟打字（直输）”生效；剪贴板粘贴为一次性上屏，速度不生效。</div>
-          <div class="row switch-row"><span class="lbl">失败回退</span><label class="switch"><input type="checkbox" id="sw-fallback" checked><span class="track"></span><span class="sw-label">直输失败时自动改用剪贴板粘贴</span></label></div>
-          <div class="row switch-row"><span class="lbl">自动标点</span><label class="switch"><input type="checkbox" id="sw-autopunc" checked aria-label="自动标点"><span class="track"></span><span class="sw-label">开：按停顿和语义补逗号、句末标点；不自动换行。关：保留识别原文，不添加也不删除标点</span></label></div>
-          <div class="row switch-row"><span class="lbl">数字转阿拉伯</span><label class="switch"><input type="checkbox" id="sw-arabnum" checked aria-label="数字转阿拉伯"><span class="track"></span><span class="sw-label">时间/数量/日期/电话/纯数字串转阿拉伯；单位词保留（五公里→5公里，千米/千克不拆）；成语和固定词保留</span></label></div>
-          <div class="row switch-row"><span class="lbl">英文句首大小写</span><label class="switch"><input type="checkbox" id="sw-encap" checked aria-label="英文句首大小写"><span class="track"></span><span class="sw-label">hello world→Hello world；API/CPU/URL 等缩写保留；URL/邮箱/代码/混合大小写词跳过</span></label></div>
+          <div class="output-empty-hint" id="empty-hint" hidden>两个浮层都关闭：桌面不显示任何浮层，主窗“最近一次识别”卡片仍正常显示。</div>
+          <div class="output-subblock">
+            <div class="sub-head">文字处理</div>
+            <div class="row switch-row"><span class="lbl">自动标点</span><label class="switch"><input type="checkbox" id="sw-autopunc" checked aria-label="自动标点"><span class="track"></span><span class="sw-label">开：按停顿和语义补逗号、句末标点；不自动换行。关：保留识别原文，不添加也不删除标点</span></label></div>
+            <div class="row switch-row"><span class="lbl">数字转阿拉伯</span><label class="switch"><input type="checkbox" id="sw-arabnum" checked aria-label="数字转阿拉伯"><span class="track"></span><span class="sw-label">时间/数量/日期/电话/纯数字串转阿拉伯；单位词保留（五公里→5公里，千米/千克不拆）；成语和固定词保留</span></label></div>
+            <div class="row switch-row"><span class="lbl">英文句首大小写</span><label class="switch"><input type="checkbox" id="sw-encap" checked aria-label="英文句首大小写"><span class="track"></span><span class="sw-label">hello world→Hello world；API/CPU/URL 等缩写保留；URL/邮箱/代码/混合大小写词跳过</span></label></div>
+          </div>
         </div>
       </section>
 
@@ -895,9 +1003,9 @@ html.dark .app{box-shadow:none}
           <h3>模型支持情况</h3>
           <table><thead><tr><th>模型 / 层</th><th>精确替换</th><th>拼音模糊</th><th>解码期热词</th></tr></thead><tbody>
             <tr><td>SenseVoice / Qwen / FireRed（上屏）</td><td>支持</td><td>支持（汉字正确词）</td><td>不支持；统一走本地后处理</td></tr>
-            <tr><td>流式预览 X-ASR</td><td>预览阶段支持</td><td>不支持拼音；定稿用你选的上屏模型</td><td>不适用</td></tr>
+            <tr><td>流式预览 X-ASR</td><td>预览阶段支持</td><td>支持（预览草稿与定稿共用拼音模糊规则）</td><td>不适用</td></tr>
           </tbody></table>
-          <p class="sub" style="margin:8px 0 0">三家上屏模型都没有把热词传给 ASR 做解码期偏置；热词纠错都在本地后处理完成。所以拼音纠错换模型效果不变；流式预览模型只负责预览，不代替最终上屏。</p>
+          <p class="sub" style="margin:8px 0 0">三家上屏模型都没有把热词传给 ASR 做解码期偏置；热词精确替换与拼音模糊都在本地后处理完成（预览草稿与定稿同一规则）。最终上屏以你选的识别引擎定稿为准，流式模型负责实时预览与超时/超长兜底。</p>
         </div>
       </section>
 
@@ -920,9 +1028,9 @@ html.dark .app{box-shadow:none}
       <section class="page" id="p-about">
         <h2 class="sec">关于</h2><p class="sub">Voicelet · 本地离线语音输入</p>
         <div class="group">
-          <div class="row"><span class="lbl">版本</span><span id="about-version">v0.2.1 · Rust 原生 · 便携版</span></div>
+          <div class="row"><span class="lbl">版本</span><span id="about-version">v0.2.2 · Rust 原生 · 便携版</span></div>
           <div class="row"><span class="lbl">更新</span><span id="update-state" style="font-size:12px;color:var(--muted)">启动后自动检查</span><button class="mini" id="update-open">打开下载页</button></div>
-          <div class="row"><span class="lbl">减小动效</span><label class="switch"><input type="checkbox" id="sw-reduce-motion"><span class="track"></span><span class="sw-label">关闭常驻动画和过渡，减少 WebView2 空闲渲染</span></label></div>
+          <div class="row"><span class="lbl">减小动效</span><label class="switch"><input type="checkbox" id="sw-reduce-motion"><span class="track"></span><span class="sw-label">切换为简化动效：去掉回弹与常驻动画，减少 WebView2 空闲渲染</span></label></div>
           <div class="row"><span class="lbl">程序目录</span><span id="about-root" class="mono">读取中…</span></div>
           <div class="row"><span class="lbl">模型目录</span><span id="about-models" class="mono">读取中…</span></div>
           <div class="row"><span class="lbl">配置文件</span><span id="about-config" class="mono">读取中…</span></div>
@@ -1002,6 +1110,7 @@ html.dark .app{box-shadow:none}
   <div class="mtip-row"><span class="mtip-k">用途</span><span class="mtip-v" id="mtipUse"></span></div>
   <div class="mtip-row good"><span class="mtip-k">强项</span><span class="mtip-v" id="mtipGood"></span></div>
   <div class="mtip-row bad"><span class="mtip-k">弱项</span><span class="mtip-v" id="mtipBad"></span></div>
+  <div class="mtip-row res"><span class="mtip-k">占用</span><span class="mtip-v" id="mtipRes"></span></div>
   <span class="stream-caret" id="mtipCaret" aria-hidden="true"></span>
 </div>
 
@@ -1012,7 +1121,8 @@ var $=function(s){return document.querySelector(s);}, $$=function(s){return Arra
 var send=function(o){ try{window.ipc.postMessage(JSON.stringify(o));return true;}catch(e){ console.error('IPC send failed',e); return false; } };
 var S={onboarded:false,settings:{hotkey:{mods:[],code:'AltRight',label:'右Alt',modifierOnly:true},mode:'hold',dev:'cable',engine:'sensevoice',compute:'cpu',out:'type',speed:'normal',fallback:true,punc:true,en_cap:true,auto_punc:true,arabic_num:true,fuzzy:true,learn:true,llm:false,mdir:'',theme:'light',orb:false,desktop_bar:true,desktop_preview:false,preview_pos:'bottom',preview_anim:'float',reduce_motion:false},downloaded:{sensevoice:false,qwen:false,firered:false,preview:false},sources:{},hotwords:[],packs:[],history:[],candidates:[],logs:[],previewModelReady:false,previewSources:[],previewDownloadSource:0,previewPendingSource:null,previewDownloadPhase:"idle",previewEngineOk:null};
 var cfgReady=false, savePending=false;
-var ENGINES={sensevoice:{name:'SenseVoice-Small',ds:'中英混说 · 本地断句/数字 · 极速',meta:'约240MB · CPU',size:'约166MB',bytes:165783878,gpu:false,speed:5,intel:3},qwen:{name:'Qwen3-ASR-0.6B',ds:'千问语音 · 多语种/方言',meta:'约1.9GB · CPU',size:'约878MB',bytes:878702423,gpu:false,speed:3,intel:4},firered:{name:'FireRedASR2-CTC',ds:'20+ 方言 · 快速 CTC',meta:'约740MB · CPU',size:'约520MB',bytes:520516278,gpu:false,speed:4,intel:4}};
+function resTokens(memGb,dlGb,instGb){ return ['运行需要占用','内存/显存 ',memGb,' · ','空间：','下载 ',dlGb,' / 安装 ',instGb]; }
+var ENGINES={sensevoice:{name:'SenseVoice-Small',ds:'中英混说 · 本地断句/数字 · 极速',meta:'约240MB · CPU',size:'约166MB',bytes:165783878,gpu:false,speed:5,intel:3,resT:resTokens('0.30 GB','0.17 GB','0.24 GB')},qwen:{name:'Qwen3-ASR-0.6B',ds:'千问语音 · 多语种/方言',meta:'约1.9GB · CPU',size:'约878MB',bytes:878702423,gpu:false,speed:3,intel:4,resT:resTokens('1.50 GB','0.88 GB','1.9 GB')},firered:{name:'FireRedASR2-CTC',ds:'20+ 方言 · 快速 CTC',meta:'约740MB · CPU',size:'约520MB',bytes:520516278,gpu:false,speed:4,intel:4,resT:resTokens('0.81 GB','0.52 GB','0.74 GB')}};
 var MODEL_TIP_INFO={
   sensevoice:{badge:'中文最快',useT:['日常中文、','中英混说'],goodT:['最快、','中文稳、','体积小'],badT:['英文短词、','大小写弱']},
   qwen:{badge:'中英混合首选',useT:['中英混合、','长句、','需要标点'],goodT:['识别最稳，','自带标点和大小写'],badT:['模型 1.9GB；','CPU 比 SenseVoice 慢；','孤立英文短词仍可能错']},
@@ -1026,7 +1136,7 @@ var MTIP=(function(){
   function q(id){return document.getElementById(id);}
   function clearTimers(){ clearTimeout(showTimer);clearTimeout(hideTimer);showTimer=hideTimer=null; streamTimers.forEach(clearTimeout);streamTimers=[];run++; if(tip)tip.removeAttribute('aria-busy'); if(caret)caret.classList.remove('on'); }
   function fill(node,tokens,stream){ if(!node)return; node.textContent=''; if(!stream){node.textContent=(tokens||[]).join('');return;} var f=document.createDocumentFragment(); (tokens||[]).forEach(function(t){var s=document.createElement('span');s.className='tok';s.textContent=t;f.appendChild(s);}); node.appendChild(f); }
-  function build(k){ var m=MODEL_TIP_INFO[k]; if(!m||!tip)return false; currentKey=k; var e=ENGINES[k]||{name:k}; q('mtipName').textContent=e.name; q('mtipBadge').textContent=m.badge||''; var stream=motionEnabled(); fill(q('mtipUse'),m.useT,stream); fill(q('mtipGood'),m.goodT,stream); fill(q('mtipBad'),m.badT,stream); return true; }
+  function build(k){ var m=MODEL_TIP_INFO[k]; if(!m||!tip)return false; currentKey=k; var e=ENGINES[k]||{name:k}; q('mtipName').textContent=e.name; q('mtipBadge').textContent=m.badge||''; var stream=motionEnabled(); fill(q('mtipUse'),m.useT,stream); fill(q('mtipGood'),m.goodT,stream); fill(q('mtipBad'),m.badT,stream); fill(q('mtipRes'),e.resT||[],stream); return true; }
   function tokens(){ return tip?[].slice.call(tip.querySelectorAll('.tok')):[]; }
   function placeCaret(tok,instant){ if(!tok||!tip||!caret)return; var tr=tok.getBoundingClientRect(),cr=tip.getBoundingClientRect(); var x=tr.right-cr.left+4,y=tr.top-cr.top+Math.round(tr.height/2)-2; if(instant)caret.style.transition='none'; caret.style.transform='translate3d('+x+'px,'+y+'px,0)'; if(instant){void caret.offsetWidth;caret.style.transition='';} }
   function startStream(mode){ clearTimers(); var toks=tokens(); if(!motionEnabled()){ tip.classList.add('static'); return; } tip.classList.remove('static'); if(!toks.length)return; var my=run,quick=mode==='quick',gap=quick?Math.max(16,Math.round(340/toks.length)):58; tip.setAttribute('aria-busy','true'); caret.classList.add('on'); placeCaret(toks[0],true); function step(i){ if(my!==run)return; if(i>=toks.length){ tip.removeAttribute('aria-busy'); streamTimers.push(setTimeout(function(){if(my===run)caret.classList.remove('on');},220)); return; } var tok=toks[i];tok.classList.add('in');placeCaret(tok);var pause=0;if(!quick){var last=tok.textContent.slice(-1);if('。！？'.indexOf(last)>=0)pause=180;else if('，、；：'.indexOf(last)>=0)pause=90;}streamTimers.push(setTimeout(function(){step(i+1);},gap+pause)); } streamTimers.push(setTimeout(function(){step(0);},0)); }
@@ -1241,6 +1351,147 @@ $$('#tablist [role=tab]').forEach(function(t){ t.addEventListener('click',functi
   });
 })();
 
+/* ---- v9: VSelect 自绘下拉（替代原生 select，保留原 select 为值源） ---- */
+var VSelect=(function(){
+  var uid=0,instances=[];
+  var VICONS={
+    mic:'<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/>',
+    monitor:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M12 16v4"/>',
+    cursor:'<path d="M4 4l7 17 2.4-6.6L20 12z"/>',
+    anim:'<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
+    collapse:'<path d="M4 14h6v6"/><path d="M20 10h-6V4"/><path d="m14 10 7-7"/><path d="m3 21 7-7"/>',
+    clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    keep:'<circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4z"/>',
+    download:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/>',
+    speed:'<path d="M4 12a8 8 0 1 1 16 0"/><path d="m12 12 4-4"/><circle cx="12" cy="12" r="1"/>'
+  };
+  var CHECK='<svg class="ic vsel-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+  function iconKey(sel,opt){
+    if(sel.id==='dev'||sel.id==='ob-dev')return 'mic';
+    if(sel.id==='preview-pos')return opt.value==='caret'?'cursor':'monitor';
+    if(sel.id==='preview-anim')return opt.value==='float'?'anim':opt.value==='collapse'?'collapse':opt.value==='delayed'?'clock':'keep';
+    if(sel.id==='dlsource')return 'download';
+    if(sel.id==='speed')return 'speed';
+    return '';
+  }
+  function optIcon(sel,opt){var k=iconKey(sel,opt);return k?'<svg class="ic vsel-opt-ic" viewBox="0 0 24 24" aria-hidden="true">'+VICONS[k]+'</svg>':'';}
+  function make(sel){
+    var wrap=document.createElement('span');wrap.className='vsel';
+    if(sel.style.flex)wrap.style.flex=sel.style.flex;
+    if(sel.style.width)wrap.style.width=sel.style.width;
+    if(sel.style.maxWidth)wrap.style.maxWidth=sel.style.maxWidth;
+    sel.parentNode.insertBefore(wrap,sel);wrap.appendChild(sel);
+    sel.classList.add('vsel-native');sel.setAttribute('aria-hidden','true');sel.tabIndex=-1;
+    var btn=document.createElement('button');btn.type='button';btn.className='vsel-btn';
+    btn.setAttribute('aria-haspopup','listbox');btn.setAttribute('aria-expanded','false');
+    btn.innerHTML='<svg class="ic vsel-ic" viewBox="0 0 24 24" aria-hidden="true"></svg><span class="vsel-label"></span><svg class="ic chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+    wrap.appendChild(btn);
+    var pop=document.createElement('div');pop.className='vsel-pop';pop.setAttribute('role','listbox');pop.hidden=true;
+    pop.id='vsel-pop-'+(++uid);btn.setAttribute('aria-controls',pop.id);document.body.appendChild(pop);
+    var inst={sel:sel,wrap:wrap,btn:btn,pop:pop,open:false,act:-1,visOpts:[]};
+    function sync(){
+      var o=sel.options[sel.selectedIndex];var label=o?o.textContent:'';
+      btn.querySelector('.vsel-label').textContent=label;btn.title=label;btn.disabled=!!sel.disabled;
+      var icBox=btn.querySelector('.vsel-ic');var k=o?iconKey(sel,o):'';
+      icBox.innerHTML=k?VICONS[k]:'';icBox.style.display=k?'':'none';
+      if(inst.open)renderPop();
+    }
+    function renderPop(){
+      pop.innerHTML='';inst.visOpts=[];var cur=sel.selectedIndex;
+      Array.prototype.slice.call(sel.options).forEach(function(o,i){
+        var d=document.createElement('div');d.className='vsel-opt'+(i===cur?' sel':'');
+        d.setAttribute('role','option');d.id=pop.id+'-o'+i;d.setAttribute('aria-selected',i===cur?'true':'false');
+        d.innerHTML=(optIcon(sel,o)||'<span class="vsel-opt-ic"></span>')+'<span class="vsel-opt-t"></span>'+CHECK;
+        d.querySelector('.vsel-opt-t').textContent=o.textContent;
+        d.addEventListener('click',function(e){e.stopPropagation();choose(i);});
+        pop.appendChild(d);inst.visOpts.push({el:d,idx:i});
+      });
+      setAct(cur>=0?cur:0);
+    }
+    function setAct(vi){
+      if(!inst.visOpts.length)return;vi=Math.max(0,Math.min(vi,inst.visOpts.length-1));inst.act=vi;
+      inst.visOpts.forEach(function(v,k){v.el.classList.toggle('act',k===vi);});
+      var v=inst.visOpts[vi];if(v){btn.setAttribute('aria-activedescendant',v.el.id);try{v.el.scrollIntoView({block:'nearest'});}catch(_){}}
+    }
+    function place(){
+      var r=btn.getBoundingClientRect();
+      var maxW=0;
+      try{
+        var probe=document.createElement('span');
+        probe.style.cssText='position:absolute;visibility:hidden;white-space:nowrap;font-size:13px;font-weight:600;font-family:inherit;left:-9999px;top:-9999px';
+        document.body.appendChild(probe);
+        pop.querySelectorAll('.vsel-opt-t').forEach(function(t){probe.textContent=t.textContent;var w=probe.getBoundingClientRect().width;if(w>maxW)maxW=w;});
+        probe.remove();
+      }catch(_){}
+      var need=Math.ceil(maxW)+(pop.querySelector('.vsel-opt-ic')?16+9:0)+(pop.querySelector('.vsel-check')?14+9:0)+20+10+10;
+      var pw=Math.min(Math.max(r.width,need,180),420,window.innerWidth-24);
+      pop.style.width=pw+'px';
+      pop.style.left=Math.max(12,Math.min(r.left,window.innerWidth-pw-12))+'px';
+      pop.style.top=(r.bottom+6)+'px';pop.dataset.placement='bottom';
+      var ph=Math.min(pop.scrollHeight||200,280);
+      if(r.bottom+6+ph>window.innerHeight-12&&r.top-6-ph>12){pop.style.top=(r.top-6-ph)+'px';pop.dataset.placement='top';}
+    }
+    function openPop(){
+      if(inst.open||sel.disabled)return;
+      instances.forEach(function(x){if(x!==inst)x.closeNow();});
+      inst.open=true;renderPop();pop.hidden=false;btn.setAttribute('aria-expanded','true');place();
+      requestAnimationFrame(function(){if(!inst.open)return;pop.classList.add('open');place();});
+    }
+    function closePop(){
+      if(!inst.open)return;inst.open=false;btn.setAttribute('aria-expanded','false');btn.removeAttribute('aria-activedescendant');
+      pop.classList.remove('open');var reduced=document.documentElement.classList.contains('reduce-motion');
+      setTimeout(function(){if(!inst.open)pop.hidden=true;},reduced?0:170);
+    }
+    function closeNow(){
+      inst.open=false;pop.classList.remove('open');pop.hidden=true;btn.setAttribute('aria-expanded','false');btn.removeAttribute('aria-activedescendant');
+    }
+    function choose(i){
+      if(sel.selectedIndex!==i){sel.selectedIndex=i;sel.dispatchEvent(new Event('input',{bubbles:true}));sel.dispatchEvent(new Event('change',{bubbles:true}));}
+      sync();closePop();try{btn.focus();}catch(_){}
+    }
+    btn.addEventListener('click',function(e){e.stopPropagation();if(inst.open)closePop();else openPop();});
+    btn.addEventListener('keydown',function(e){
+      if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+        e.preventDefault();if(!inst.open)openPop();
+        var curVi=-1;inst.visOpts.forEach(function(v,k){if(v.idx===sel.selectedIndex)curVi=k;});
+        var base=inst.open&&inst.act>=0?inst.act:(curVi>=0?curVi:0);
+        setAct(e.key==='ArrowDown'?Math.min(base+1,inst.visOpts.length-1):Math.max(base-1,0));
+      }else if(e.key==='Enter'||e.key===' '){
+        e.preventDefault();if(!inst.open)openPop();else if(inst.visOpts[inst.act])choose(inst.visOpts[inst.act].idx);
+      }else if(e.key==='Escape'){if(inst.open){e.preventDefault();closePop();}}
+      else if(e.key==='Home'||e.key==='End'){if(inst.open){e.preventDefault();setAct(e.key==='Home'?0:inst.visOpts.length-1);}}
+      else if(e.key==='Tab'){if(inst.open)closePop();}
+    });
+    sel.addEventListener('change',sync);
+    if(window.MutationObserver){var mo=new MutationObserver(function(){sync();});mo.observe(sel,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['selected','disabled']});}
+    inst.sync=sync;inst.closeNow=closeNow;sel._vsel=inst;instances.push(inst);sync();return inst;
+  }
+  function enhance(sel){if(!sel)return null;return sel._vsel?sel._vsel:make(sel);}
+  function enhanceAll(ids){ids.forEach(function(id){var el=document.getElementById(id);if(el)enhance(el);});}
+  function prune(){for(var i=instances.length-1;i>=0;i--){var x=instances[i];if(!document.body.contains(x.sel)){try{x.pop.remove();}catch(_){}instances.splice(i,1);var w=x.wrap;if(w&&w.parentNode)w.parentNode.removeChild(w);}}}
+  function syncAll(){prune();instances.forEach(function(x){try{x.sync();}catch(_){}});}
+  document.addEventListener('click',function(e){instances.forEach(function(inst){if(inst.open&&!inst.wrap.contains(e.target)&&!inst.pop.contains(e.target))inst.closeNow();});});
+  window.addEventListener('resize',function(){instances.forEach(function(inst){if(inst.open)inst.closeNow();});});
+  document.addEventListener('scroll',function(e){if(e.target&&e.target.classList&&e.target.classList.contains('vsel-pop'))return;instances.forEach(function(inst){if(inst.open)inst.closeNow();});},true);
+  return {enhance:enhance,enhanceAll:enhanceAll,prune:prune,syncAll:syncAll,instances:instances};
+})();
+window.VSelect=VSelect;
+function enhanceSeg(seg){
+  if(!seg||seg._segInit)return;
+  var labels=Array.prototype.slice.call(seg.querySelectorAll('label'));
+  if(!labels.length)return;
+  seg.classList.add('has-pill');
+  var pill=document.createElement('span');pill.className='seg-pill';pill.setAttribute('aria-hidden','true');
+  seg.insertBefore(pill,seg.firstChild);
+  function update(){
+    var checked=seg.querySelector('input:checked');if(!checked){pill.style.opacity='0';return;}
+    var lab=checked.closest('label');var r=lab.getBoundingClientRect(),sr=seg.getBoundingClientRect();
+    if(!r.width)return;pill.style.width=r.width+'px';pill.style.transform='translateX('+(r.left-sr.left)+'px)';
+  }
+  seg.addEventListener('change',update);window.addEventListener('resize',update);seg._segInit=true;
+  requestAnimationFrame(update);seg._segUpdate=update;
+}
+
 /* ---- 设置绑定 ---- */
 function syncDesktopOverlayUi(){
   var bar=$('#sw-desktop-bar'), prev=$('#sw-desktop-preview');
@@ -1248,24 +1499,17 @@ function syncDesktopOverlayUi(){
   if(on && S.settings.out!=='clip') S.settings.out='clip';
   if(bar) bar.checked=!!S.settings.desktop_bar;
   if(prev) prev.checked=on;
-  $$('input[name=out]').forEach(function(r){
-    var dis=on && r.value==='type';
-    r.disabled=dis;
-    var lab=r.closest('label');
-    if(lab){ lab.classList.toggle('disabled',dis); lab.setAttribute('aria-disabled',dis?'true':'false'); lab.title=dis?'文字预览仅支持剪贴板输出':''; }
-    r.checked=(r.value===S.settings.out);
-  });
-  var clip=on || S.settings.out==='clip';
-  var sp=$('#speed'); if(sp) sp.disabled=clip;
-  var sl=$('#speed-label'); if(sl) sl.textContent=clip?(on?'打字速度（预览不使用）':'打字速度（剪贴板不使用）'):'打字速度';
+  var cb=$('#card-bar'), cp=$('#card-preview');
+  if(cb){cb.classList.toggle('on',!!S.settings.desktop_bar);cb.classList.toggle('off',!S.settings.desktop_bar);}
+  if(cp){cp.classList.toggle('on',on);cp.classList.toggle('off',!on);}
+  var eh=$('#empty-hint'); if(eh) eh.hidden=!!(S.settings.desktop_bar||on);
   var pp=$('#preview-pos'), pa=$('#preview-anim');
   if(pp){ pp.value=S.settings.preview_pos||'bottom'; pp.disabled=!on; }
   if(pa){ pa.value=S.settings.preview_anim||'float'; pa.disabled=!on; }
+  try{ if(window.VSelect) VSelect.syncAll(); }catch(_){}
 }
 function bindSettings(){
   $$('input[name=mode]').forEach(function(r){ r.checked=r.value===S.settings.mode; r.onchange=function(){S.settings.mode=r.value;save();refreshChips();}; });
-  $$('input[name=out]').forEach(function(r){ r.checked=r.value===S.settings.out; r.onchange=function(){ if(S.settings.desktop_preview && r.value==='type'){ r.checked=false; return; } S.settings.out=r.value; syncDesktopOverlayUi(); save(); }; });
-  $('#speed').value=S.settings.speed; $('#speed').onchange=function(e){S.settings.speed=e.target.value;save();};
   var _pp=$('#preview-pos'); if(_pp){ _pp.value=S.settings.preview_pos||'bottom'; _pp.onchange=function(e){S.settings.preview_pos=e.target.value;save();}; }
   var _pa=$('#preview-anim'); if(_pa){ _pa.value=S.settings.preview_anim||'float'; _pa.onchange=function(e){S.settings.preview_anim=e.target.value;save();}; }
   var _pd=$('#pv-model-download'); if(_pd){ _pd.onclick=function(){ if(S.previewModelReady && !S.previewModelNeedsUpdate){toast('预览模型已下载');return;} startPreviewDownload(0,false); }; }
@@ -1277,11 +1521,11 @@ function bindSettings(){
   [['sw-fallback','fallback',true],['sw-encap','en_cap',true],['sw-autopunc','auto_punc',true],['sw-arabnum','arabic_num',true],['sw-fuzzy','fuzzy',true],['sw-learn','learn',true],['sw-orb','orb',false],['sw-reduce-motion','reduce_motion',false]].forEach(function(p){ var el=$('#'+p[0]); if(!el)return; var v=S.settings[p[1]]; el.checked=(v===undefined?p[2]:!!v); el.onchange=function(){S.settings[p[1]]=el.checked; if(p[1]==='reduce_motion')applyReduceMotion(el.checked); save();}; });
   var bar=$('#sw-desktop-bar'), prev=$('#sw-desktop-preview');
   if(bar){ bar.onchange=function(){ if(this.checked){ S.settings.desktop_bar=true; S.settings.desktop_preview=false; } else { S.settings.desktop_bar=false; } syncDesktopOverlayUi(); save(); }; }
-  if(prev){ prev.onchange=function(){ if(this.checked && !S.previewModelReady){ this.checked=false; try{toast('请先下载预览模型','err');}catch(_){} return; } if(this.checked){ S.settings.desktop_preview=true; S.settings.desktop_bar=false; S.settings.out='clip'; try{toast('流式预览已开启，输出切换为剪贴板');}catch(_){} } else { S.settings.desktop_preview=false; } syncDesktopOverlayUi(); save(); }; }
+  if(prev){ prev.onchange=function(){ if(this.checked && !S.previewModelReady){ this.checked=false; try{toast('请先下载预览模型','err');}catch(_){} return; } if(this.checked){ S.settings.desktop_preview=true; S.settings.desktop_bar=false; S.settings.out='clip'; try{toast('流式预览已开启');}catch(_){} } else { S.settings.desktop_preview=false; } syncDesktopOverlayUi(); save(); }; }
   syncDesktopOverlayUi();
 }
 function refreshChips(){ $('#chip-engine').textContent=ENGINES[S.settings.engine].name; $('#chip-hotkey').textContent=S.settings.hotkey.label+(S.settings.mode==='hold'?' 按住':' 切换'); $('#keycap').textContent=S.settings.hotkey.label; var dv=$('#dev'); $('#chip-dev-audio').textContent=(dv.selectedOptions[0]?dv.selectedOptions[0].textContent:'CABLE Output').split(' (')[0]; $('#dl-dest').textContent=S.settings.mdir||($('#mdir')?$('#mdir').dataset.defaultDir:''); if(window.__memMB)$('#memval').textContent='内存占用 '+window.__memMB+'MB'; }
-window.__realDevices=function(list){ window.__devices=list; var sel=$('#dev'); var cur=S.settings.dev; sel.textContent=''; list.forEach(function(n){var o=document.createElement('option');o.value=n;o.textContent=n;sel.append(o);}); var match=list.find(function(n){return n===cur;})||list.find(function(n){return /CABLE Output/i.test(n);})||list[0]; if(match){sel.value=match;S.settings.dev=match;if(match!==cur&&window.__micState)window.__micState('idle');} refreshChips(); if(OB.open)obRender(); };
+window.__realDevices=function(list){ window.__devices=list; var sel=$('#dev'); var cur=S.settings.dev; sel.textContent=''; list.forEach(function(n){var o=document.createElement('option');o.value=n;o.textContent=n;sel.append(o);}); var match=list.find(function(n){return n===cur;})||list.find(function(n){return /CABLE Output/i.test(n);})||list[0]; if(match){sel.value=match;S.settings.dev=match;if(match!==cur&&window.__micState)window.__micState('idle');} refreshChips(); try{if(window.VSelect)VSelect.syncAll();}catch(_){} if(OB.open)obRender(); };
 $('#miccheck').addEventListener('click',function(){ window.__micState('checking'); send({cmd:'micTest'}); });
 window.__micState=function(st){ var b=$('#miccheck'),t=$('#micchecktxt'); if(!b||!t)return; b.classList.remove('ok','err'); if(st==='ok'){b.classList.add('ok');t.textContent='设备已连接';b.setAttribute('aria-label','设备已连接');} else if(st==='err'){b.classList.add('err');t.textContent='设备未连接';b.setAttribute('aria-label','设备未连接');} else if(st==='checking'){t.textContent='检测中…';b.setAttribute('aria-label','正在检测设备');} else {t.textContent='点击检测';b.setAttribute('aria-label','点击检测输入设备');} };
 $('#browsebtn').addEventListener('click',function(){ send({cmd:'pickModelDir'}); });
@@ -1404,6 +1648,7 @@ function renderDownloadModal(){
     foot='<button class="btn gray" id="dlclosebtn">关闭</button>'+(DL.done>0?'<button class="btn gray" id="dlrestart">从头下载</button>':'')+'<button class="btn" id="dlprimary">重试</button>';
   }
   $('#dlbody').innerHTML=body; $('#dlfoot').innerHTML=foot;
+  try{ if(window.VSelect){ VSelect.prune(); var _ds=document.getElementById('dlsource'); if(_ds) VSelect.enhance(_ds); } }catch(_){}
   $('#dlx').disabled=(DL.phase==='downloading'||DL.phase==='canceling');
   var c=document.getElementById('dlcancel'); if(c)c.onclick=cancelDownload; var sw=document.getElementById('dlswitch'); if(sw)sw.onclick=switchSource;
   var b=document.getElementById('dlprimary'); if(b)b.onclick=function(){
@@ -1762,6 +2007,7 @@ function obRenderMic(body){
     sel.addEventListener('change',function(){S.settings.dev=sel.value;save();OB.micOk=false;OB.micErr='';obRender();});
     var rf=document.createElement('button'); rf.className='mini'; rf.type='button'; rf.textContent='刷新'; rf.addEventListener('click',function(){send({cmd:'listDevices'});});
     row.append(lbl,sel,rf); g.append(row);
+    try{ if(window.VSelect) VSelect.enhance(sel); }catch(_){}
   }
   var act=document.createElement('div'); act.className='ob2-actions';
   var det=document.createElement('button'); det.className='btn'; det.type='button'; det.disabled=OB.micBusy; det.innerHTML=icon('mic')+(OB.micBusy?'检测中…':'检测设备');
@@ -2079,6 +2325,7 @@ window.__downloadDone=function(k,ok,msg){
   if(DL.open&&DL.engine===k){ if(!ok && DL.pendingSource!==null && /已取消/.test(msg||'')){ DL.source=DL.pendingSource; DL.pendingSource=null; startDownload(); return; } renderDownloadModal(); var fp=document.getElementById('dlprimary')||document.getElementById('dlclosebtn'); if(fp)fp.focus(); }
 };
 
+try{ VSelect.enhanceAll(['dev','preview-pos','preview-anim']); $$('.seg').forEach(enhanceSeg); }catch(_){}
 renderAll();
 send({cmd:'getConfig'}); send({cmd:'getModel'}); send({cmd:'listDevices'}); send({cmd:'mem'}); send({cmd:'getAutostart'});
 

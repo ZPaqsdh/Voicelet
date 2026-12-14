@@ -12,6 +12,7 @@ mod ime_delivery;
 mod lexicon;
 mod live_asr;
 mod long_asr;
+mod offline_worker;
 mod orb;
 mod output;
 mod preflight;
@@ -154,8 +155,12 @@ enum Cmd {
         weak: Vec<(usize, usize)>,
     },
     PreviewStartSend(u64),
-    PreviewPaste(u64),
-    PreviewDoneUi(u64),
+    PreviewDelivered {
+        seq: u64,
+        ok: bool,
+        msg: String,
+        ms: u64,
+    },
     PreviewSendDone {
         anim: String,
     },
@@ -186,6 +191,7 @@ struct Shared {
     rec: Mutex<Option<audio::Recorder>>,
     rec_active: std::sync::atomic::AtomicBool,
     rec_busy: std::sync::atomic::AtomicBool,
+    offline: offline_worker::Client,
     /// 从工作线程往 UI 线程推 JS 的通道（打字进度等）
     tx_typing: Sender<String>,
     /// 工作线程推 Cmd 的通道（桌面流式浮层等）
@@ -234,6 +240,10 @@ struct App {
     #[allow(dead_code)]
     tray: Option<tray_icon::TrayIcon>,
     tray_rec_item: Option<MenuItem>,
+    /// 托盘左键单击待执行时刻（260ms 去抖，等待是否变双击）
+    tray_toggle_at: Option<std::time::Instant>,
+    /// 双击触发后的忽略窗口（避免第二次抬起再排队成一次切换）
+    tray_dbl_until: Option<std::time::Instant>,
     mem_next: Option<std::time::Instant>,
     /// 电平推送限频（30Hz）；事件循环可能被 WebView 消息唤醒得很频繁，
     /// 不能按 tick 次数无脑 evaluate_script，否则会形成"eval→消息→再 eval"风暴。
@@ -253,6 +263,8 @@ struct App {
     preview_target: isize,
     preview_anim: String,
     preview_paste_result: Option<(bool, String)>,
+    preview_anim_done: bool,
+    preview_delivered: Option<(bool, String)>,
     /// 本次松手时刻，用于记录“松手→上屏”真实耗时（流式快路径证据）。
     stop_at: Option<std::time::Instant>,
     preview_demo: bool,
@@ -645,6 +657,7 @@ impl App {
             "collapse" => "collapse",
             "float" => "float",
             "delayed" => "delayed",
+            "keep" => "keep",
             _ => "float",
         }
         .into();
@@ -652,6 +665,8 @@ impl App {
         self.preview_send_started = false;
         self.preview_pasted = false;
         self.preview_paste_result = None;
+        self.preview_anim_done = false;
+        self.preview_delivered = None;
         self.stop_at = None;
         self.preview_armed_at = Some(std::time::Instant::now());
         if let Some(s) = &mut self.stream {
@@ -706,6 +721,8 @@ impl App {
         self.preview_pasted = false;
         self.preview_send_started = false;
         self.preview_paste_result = None;
+        self.preview_anim_done = false;
+        self.preview_delivered = None;
         self.show_preview_arm("正在听…（演示）");
         let tx = self.tx.clone();
         std::thread::spawn(move || {
@@ -735,63 +752,60 @@ impl App {
         });
     }
 
-    fn preview_paste(&mut self, seq: u64) {
+    fn start_preview_delivery(&mut self, seq: u64, delay_ms: u64) {
         if seq != self.preview_seq || self.preview_pasted {
             return;
         }
         self.preview_pasted = true;
-        if self.preview_demo {
-            self.preview_paste_result = Some((true, "演示发送".into()));
-            return;
-        }
         let text = self.preview_final_text.clone();
         let target = self.preview_target;
-        let fg = caret::foreground_hwnd();
+        let root = self.shared.root.clone();
+        let tx = self.tx.clone();
+        let demo = self.preview_demo;
+        let fallback = self.shared.cfg.lock().unwrap().settings.fallback;
+        let _ = std::thread::Builder::new()
+            .name("voicelet-pv-deliver".into())
+            .spawn(move || {
+                if delay_ms > 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+                }
+                let t0 = std::time::Instant::now();
+                let (ok, msg) = if demo {
+                    (true, "演示发送".to_string())
+                } else {
+                    deliver_preview_text(&text, target, &root, fallback)
+                };
+                let _ = tx.send(Cmd::PreviewDelivered {
+                    seq,
+                    ok,
+                    msg,
+                    ms: t0.elapsed().as_millis() as u64,
+                });
+            });
+    }
+
+    /// 勾必须等两件事都完成：发送动画播完 + 文本真的由 TSF 输入法提交/兼容回退落字成功。
+    fn try_finish_preview_ui(&mut self) {
+        if !self.preview_send_started || !self.preview_anim_done {
+            return;
+        }
+        let Some((ok, msg)) = self.preview_delivered.take() else {
+            return;
+        };
+        self.preview_anim_done = false;
+        if let Some(s) = &mut self.stream {
+            s.done(ok, &msg);
+        }
         let _ = append_log(
             &self.shared.root,
             &format!(
-                "[{}] [preview] paste {}字 target={} fg={} {} {}",
+                "[{}] [preview] ui done seq={} ok={} {}",
                 now_cn().0,
-                text.chars().count(),
-                caret::hwnd_info(target),
-                caret::hwnd_info(fg),
-                caret::focus_info(target),
-                caret::modifier_state()
+                self.preview_seq,
+                ok,
+                msg
             ),
         );
-        if target != 0 && fg != target {
-            let _ = output::copy_text(&text);
-            self.preview_paste_result = Some((false, "已复制 · 前台已切换".into()));
-            return;
-        }
-        let res = if crate::ime_delivery::try_ime_deliver(&text, target, &self.shared.root) {
-            Ok(())
-        } else {
-            let focus = caret::focus_hwnd(target).unwrap_or(0);
-            if focus != 0 {
-                output::paste_to_control(&text, focus)
-            } else {
-                output::paste_text(&text)
-            }
-        };
-        match res {
-            Ok(()) => {
-                self.preview_paste_result = Some((true, "已发送".into()));
-            }
-            Err(e) => {
-                self.preview_paste_result = Some((false, format!("粘贴失败：{e}")));
-            }
-        }
-        if let Some(t0) = self.stop_at.take() {
-            let _ = append_log(
-                &self.shared.root,
-                &format!(
-                    "[{}] [quick] stop\u{2192}paste {}ms",
-                    now_cn().0,
-                    t0.elapsed().as_millis()
-                ),
-            );
-        }
     }
 
     fn queue_pending_paste(&mut self, seq: u64, text: String) {
@@ -845,8 +859,11 @@ impl App {
                 );
                 continue;
             }
+            let fallback = self.shared.cfg.lock().unwrap().settings.fallback;
             let res = if crate::ime_delivery::try_ime_deliver(&p.text, fg, &self.shared.root) {
                 Ok(())
+            } else if !fallback {
+                Err(anyhow::anyhow!("输入法式上屏不可用，且未开启失败回退"))
             } else {
                 let focus = caret::focus_hwnd(fg).unwrap_or(0);
                 if focus != 0 {
@@ -930,6 +947,40 @@ impl App {
             w.focus_window();
         }
         self.sync_eco();
+    }
+
+    fn hide_window(&self) {
+        self.eval("document.documentElement.classList.add('win-paused')");
+        if let Some(w) = &self.window {
+            w.set_visible(false);
+        }
+        if let Some(wv) = &self.webview {
+            let _ = wv.set_visible(false);
+        }
+        self.sync_eco();
+    }
+
+    /// 托盘左键切换主窗：显示且未最小化 → 收进托盘；隐藏或最小化 → 显示并前置。
+    fn toggle_window(&self) -> bool {
+        let visible = self
+            .window
+            .as_ref()
+            .and_then(|w| w.is_visible())
+            .unwrap_or(false);
+        let minimized = self
+            .window
+            .as_ref()
+            .and_then(|w| w.is_minimized())
+            .unwrap_or(false);
+        if visible && !minimized {
+            self.hide_window();
+        } else {
+            self.show_window();
+        }
+        self.window
+            .as_ref()
+            .and_then(|w| w.is_visible())
+            .unwrap_or(false)
     }
 
     fn pack_result(&self, value: serde_json::Value) {
@@ -1397,14 +1448,7 @@ impl ApplicationHandler<Cmd> for App {
                 }
             }
             Cmd::WinClose => {
-                self.eval("document.documentElement.classList.add('win-paused')");
-                if let Some(w) = &self.window {
-                    w.set_visible(false);
-                }
-                if let Some(wv) = &self.webview {
-                    let _ = wv.set_visible(false);
-                }
-                self.sync_eco();
+                self.hide_window();
             }
             Cmd::Mem => self.push_mem(),
             Cmd::ListDevices => {
@@ -1416,14 +1460,7 @@ impl ApplicationHandler<Cmd> for App {
             }
             Cmd::ShowWindow => self.show_window(),
             Cmd::HideWindow => {
-                self.eval("document.documentElement.classList.add('win-paused')");
-                if let Some(w) = &self.window {
-                    w.set_visible(false);
-                }
-                if let Some(wv) = &self.webview {
-                    let _ = wv.set_visible(false);
-                }
-                self.sync_eco();
+                self.hide_window();
             }
             Cmd::Exit => {
                 el.exit();
@@ -1528,6 +1565,7 @@ impl ApplicationHandler<Cmd> for App {
             }
             Cmd::StartRec => {
                 use std::sync::atomic::Ordering;
+                let rec_t0 = std::time::Instant::now();
                 let _ = set_eco_qos(false);
                 // 钩子只对“热键触发”置位；球/托盘/测试进来是 false，不参与松开补偿。
                 REC_FROM_HOTKEY.store(HK_STARTED.swap(false, Ordering::SeqCst), Ordering::SeqCst);
@@ -1589,6 +1627,12 @@ impl ApplicationHandler<Cmd> for App {
                     return;
                 }
                 self.session_hotwords = self.shared.effective_hotwords();
+                self.shared.offline.preload(
+                    &engine,
+                    &self.shared.program_root,
+                    &model_dir,
+                    OFFLINE_FINAL_THREADS,
+                );
                 if self.shared.rec_active.swap(true, Ordering::SeqCst) {
                     return;
                 } // 去重：热键/球/胶囊
@@ -1633,9 +1677,13 @@ impl ApplicationHandler<Cmd> for App {
                 if g.as_ref().map(|r| r.pref != dev).unwrap_or(true) {
                     *g = None;
                 }
+                let mut rec_built = false;
                 if g.is_none() {
                     match audio::Recorder::new(&dev) {
-                        Ok(r) => *g = Some(r),
+                        Ok(r) => {
+                            *g = Some(r);
+                            rec_built = true;
+                        }
                         Err(e) => {
                             self.shared.rec_active.store(false, Ordering::SeqCst);
                             let msg = format!("录音设备错误: {e}");
@@ -1684,6 +1732,17 @@ impl ApplicationHandler<Cmd> for App {
                         }
                     }
                     r.start();
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!(
+                            "[{}] [rec] seq={} started ready={}ms built={} dev={}",
+                            now_cn().0,
+                            self.preview_seq,
+                            rec_t0.elapsed().as_millis(),
+                            rec_built,
+                            dev
+                        ),
+                    );
                 }
                 drop(g);
             }
@@ -1915,6 +1974,16 @@ impl ApplicationHandler<Cmd> for App {
                     ),
                 );
                 if ok {
+                    let (eng, mdir) = {
+                        let c = self.shared.cfg.lock().unwrap();
+                        (c.settings.engine.clone(), c.model_dir(&self.shared.root))
+                    };
+                    self.shared.offline.preload(
+                        &eng,
+                        &self.shared.program_root,
+                        &mdir,
+                        OFFLINE_FINAL_THREADS,
+                    );
                     self.sync_eco();
                     self.push_preview_model();
                 } else {
@@ -1936,11 +2005,16 @@ impl ApplicationHandler<Cmd> for App {
                 if seq != self.preview_seq {
                     return;
                 }
-                let (hw, auto_punc) = {
+                let (hw, auto_punc, fuzzy) = {
                     let c = self.shared.cfg.lock().unwrap();
-                    (self.session_hotwords.clone(), c.settings.auto_punc)
+                    (
+                        self.session_hotwords.clone(),
+                        c.settings.auto_punc,
+                        c.settings.fuzzy,
+                    )
                 };
-                let text = textnorm::format_preview_live(&text, &tokens, &ts, &hw, auto_punc);
+                let text =
+                    textnorm::format_preview_live(&text, &tokens, &ts, &hw, auto_punc, fuzzy);
                 let first = self.last_preview.is_empty() && !text.is_empty();
                 self.last_preview = text.clone();
                 if self.preview_mode() {
@@ -2061,63 +2135,54 @@ impl ApplicationHandler<Cmd> for App {
                     return;
                 }
                 self.preview_send_started = true;
+                self.preview_anim_done = false;
+                self.preview_delivered = None;
                 let anim = self.preview_anim.clone();
                 if let Some(s) = &mut self.stream {
                     s.send(&anim);
                 }
-                let duration = match anim.as_str() {
-                    "float" => 90,
-                    "delayed" => 420,
-                    _ => 90,
-                };
-                if anim == "delayed" {
-                    let tx = self.tx.clone();
-                    std::thread::spawn(move || {
-                        std::thread::sleep(std::time::Duration::from_millis(420));
-                        let _ = tx.send(Cmd::PreviewPaste(seq));
-                    });
-                } else {
-                    self.preview_paste(seq);
-                }
-                let tx = self.tx.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_millis(duration + 40));
-                    let _ = tx.send(Cmd::PreviewDoneUi(seq));
-                });
+                let delay = if anim == "delayed" { 420 } else { 0 };
+                self.start_preview_delivery(seq, delay);
             }
-            Cmd::PreviewPaste(seq) => {
-                self.preview_paste(seq);
-            }
-            Cmd::DrainPending => {
-                self.try_drain_pending_pastes();
-            }
-            Cmd::PreviewDoneUi(seq) => {
+            Cmd::PreviewDelivered { seq, ok, msg, ms } => {
                 if seq != self.preview_seq {
                     return;
                 }
-                let (ok, msg) = self
-                    .preview_paste_result
-                    .clone()
-                    .unwrap_or_else(|| (false, "发送超时".into()));
-                if let Some(s) = &mut self.stream {
-                    s.done(ok, &msg);
+                if let Some(t0) = self.stop_at.take() {
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!(
+                            "[{}] [quick] stop→paste {}ms",
+                            now_cn().0,
+                            t0.elapsed().as_millis()
+                        ),
+                    );
                 }
+                self.preview_paste_result = Some((ok, msg.clone()));
+                self.preview_delivered = Some((ok, msg.clone()));
                 let _ = append_log(
                     &self.shared.root,
                     &format!(
-                        "[{}] [preview] done seq={} ok={} {}",
+                        "[{}] [preview] delivered seq={} ok={} ms={} {}",
                         now_cn().0,
                         seq,
                         ok,
+                        ms,
                         msg
                     ),
                 );
+                self.try_finish_preview_ui();
+            }
+            Cmd::DrainPending => {
+                self.try_drain_pending_pastes();
             }
             Cmd::PreviewSendDone { anim } => {
                 let _ = append_log(
                     &self.shared.root,
                     &format!("[{}] [preview] anim done {}", now_cn().0, anim),
                 );
+                self.preview_anim_done = true;
+                self.try_finish_preview_ui();
             }
             Cmd::PreviewHeight(h) => {
                 if let Some(s) = &mut self.stream {
@@ -2237,6 +2302,28 @@ impl ApplicationHandler<Cmd> for App {
                         if hk_changed {
                             let _ = self.tx.send(Cmd::ReregisterHotkey);
                         }
+                        {
+                            let (new_engine, new_model_dir, new_dev) = {
+                                let g = self.shared.cfg.lock().unwrap();
+                                (
+                                    g.settings.engine.clone(),
+                                    g.model_dir(&self.shared.root),
+                                    g.settings.dev.clone(),
+                                )
+                            };
+                            self.shared.offline.preload(
+                                &new_engine,
+                                &self.shared.program_root,
+                                &new_model_dir,
+                                OFFLINE_FINAL_THREADS,
+                            );
+                            if new_dev != old.settings.dev
+                                && !self.shared.rec_active.load(AO::SeqCst)
+                            {
+                                *self.shared.rec.lock().unwrap() = None;
+                                prewarm_recorder(&self.shared);
+                            }
+                        }
                         if let Some(o) = &self.orb {
                             o.set_visible(orb_on);
                         }
@@ -2315,35 +2402,12 @@ impl ApplicationHandler<Cmd> for App {
                     } else {
                         text
                     };
-                    let profile = output::speed_profile(&cfg.settings.speed);
-                    let preview = cfg.settings.desktop_preview;
                     let _ = tx_typing.send(format!(
                         "window.__streamStart&&window.__streamStart({})",
                         serde_json::to_string(&text).unwrap_or_else(|_| "\"\"".into())
                     ));
                     let _ = tx.send(Cmd::StreamStart(text.clone()));
-                    let stream_tx = tx.clone();
-                    let mut gate = ProgressGate::default();
-                    let res = output::deliver_text(
-                        &text,
-                        &cfg.settings.out,
-                        cfg.settings.fallback,
-                        |s| {
-                            output::type_text_animated(s, &profile, |done, total| {
-                                if !gate.ready(done, total) {
-                                    return;
-                                }
-                                let js = format!(
-                                    "window.__typing&&window.__typing({done},{total});window.__streamProgress&&window.__streamProgress({done},{total})"
-                                );
-                                let _ = tx_typing.send(js);
-                                if preview {
-                                    let _ = stream_tx.send(Cmd::StreamProgress { done, total });
-                                }
-                            })
-                        },
-                        output::paste_text,
-                    );
+                    let res = deliver_ime_primary(&text, 0, &root, cfg.settings.fallback);
                     let ok = res.is_ok();
                     let _ = tx_typing.send(format!(
                         "window.__streamEnd&&window.__streamEnd({});window.__typing&&window.__typing(0,0)",
@@ -2768,6 +2832,18 @@ impl ApplicationHandler<Cmd> for App {
                     ok,
                     serde_json::to_string(&msg).unwrap()
                 ));
+                {
+                    let (engine_now, model_dir_now) = {
+                        let g = self.shared.cfg.lock().unwrap();
+                        (g.settings.engine.clone(), g.model_dir(&self.shared.root))
+                    };
+                    self.shared.offline.preload(
+                        &engine_now,
+                        &self.shared.program_root,
+                        &model_dir_now,
+                        OFFLINE_FINAL_THREADS,
+                    );
+                }
                 self.push_model();
                 self.push_preview_model();
                 self.push_cfg();
@@ -2790,14 +2866,7 @@ impl ApplicationHandler<Cmd> for App {
         }
         match event {
             WindowEvent::CloseRequested => {
-                self.eval("document.documentElement.classList.add('win-paused')");
-                if let Some(w) = &self.window {
-                    w.set_visible(false);
-                }
-                if let Some(wv) = &self.webview {
-                    let _ = wv.set_visible(false);
-                }
-                self.sync_eco();
+                self.hide_window();
             }
             WindowEvent::Resized(size) => {
                 // 最小化时 Windows 会报 0×0，别把 WebView 缩没
@@ -2914,15 +2983,76 @@ impl ApplicationHandler<Cmd> for App {
             };
             self.user_event(el, c);
         }
-        // 托盘左键 → 显示主窗
+        // 托盘左键：单击切换主窗显示/隐藏；快速双击合并为一次切换；右键由 tray-icon 弹菜单。
         while let Ok(ev) = TrayIconEvent::receiver().try_recv() {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = ev
-            {
-                self.show_window();
+            let now = std::time::Instant::now();
+            match ev {
+                TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } => {
+                    if self.tray_dbl_until.map(|t| now < t).unwrap_or(false) {
+                        continue;
+                    }
+                    self.tray_toggle_at = Some(now + std::time::Duration::from_millis(260));
+                }
+                TrayIconEvent::DoubleClick {
+                    button: MouseButton::Left,
+                    ..
+                } => {
+                    self.tray_toggle_at = None;
+                    if self.tray_dbl_until.map(|t| now < t).unwrap_or(false) {
+                        continue;
+                    }
+                    self.tray_dbl_until = Some(now + std::time::Duration::from_millis(450));
+                    let before = self
+                        .window
+                        .as_ref()
+                        .and_then(|w| w.is_visible())
+                        .unwrap_or(false);
+                    let after = self.toggle_window();
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!(
+                            "[{}] [tray] 双击 → {}（visible {} → {}）",
+                            now_cn().0,
+                            if after {
+                                "显示主窗"
+                            } else {
+                                "隐藏主窗"
+                            },
+                            before,
+                            after
+                        ),
+                    );
+                }
+                _ => {}
+            }
+        }
+        if let Some(t) = self.tray_toggle_at {
+            if std::time::Instant::now() >= t {
+                self.tray_toggle_at = None;
+                let before = self
+                    .window
+                    .as_ref()
+                    .and_then(|w| w.is_visible())
+                    .unwrap_or(false);
+                let after = self.toggle_window();
+                let _ = append_log(
+                    &self.shared.root,
+                    &format!(
+                        "[{}] [tray] 单击 → {}（visible {} → {}）",
+                        now_cn().0,
+                        if after {
+                            "显示主窗"
+                        } else {
+                            "隐藏主窗"
+                        },
+                        before,
+                        after
+                    ),
+                );
             }
         }
         // 电平推送（仅录音中）：主界面 + 桌面语音条都吃这一份真实电平
@@ -3498,7 +3628,7 @@ unsafe extern "system" fn frameless_subclass_proc(
     use windows::Win32::UI::WindowsAndMessaging::{
         GWL_EXSTYLE, GWL_STYLE, STYLESTRUCT, WM_NCACTIVATE, WM_NCPAINT, WM_STYLECHANGING,
         WS_CAPTION, WS_EX_CLIENTEDGE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_WINDOWEDGE,
-        WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
+        WS_MAXIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
     };
     // 非客户区一律不画：系统标题栏长条就是从 WM_NCPAINT / 主题 NC 绘制来的。
     // 这是无边框窗口的经典做法，和样式位剥离叠加后，任何 show/最小化/还原都不会再出长条。
@@ -3515,11 +3645,9 @@ unsafe extern "system" fn frameless_subclass_proc(
         let ss = unsafe { &mut *(lparam.0 as *mut STYLESTRUCT) };
         let index = wparam.0 as i32;
         if index == GWL_STYLE.0 {
-            ss.styleNew &= !(WS_CAPTION.0
-                | WS_THICKFRAME.0
-                | WS_SYSMENU.0
-                | WS_MAXIMIZEBOX.0
-                | WS_MINIMIZEBOX.0);
+            // 保留 WS_MINIMIZEBOX：任务栏按钮单击最小化/恢复正常工作依赖它；
+            // 它只影响系统菜单能力，不会画标题栏（CAPTION/THICKFRAME/NC 绘制仍剥掉）。
+            ss.styleNew &= !(WS_CAPTION.0 | WS_THICKFRAME.0 | WS_SYSMENU.0 | WS_MAXIMIZEBOX.0);
         } else if index == GWL_EXSTYLE.0 {
             ss.styleNew &= !(WS_EX_WINDOWEDGE.0 | WS_EX_CLIENTEDGE.0);
             if dwrefdata == 1 {
@@ -3549,14 +3677,12 @@ pub(crate) fn strip_window_styles(hwnd: windows::Win32::Foundation::HWND) {
     use windows::Win32::UI::WindowsAndMessaging::{
         GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, GWL_STYLE,
         SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_CAPTION,
-        WS_EX_CLIENTEDGE, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU,
-        WS_THICKFRAME,
+        WS_EX_CLIENTEDGE, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
     };
     unsafe {
         let st = GetWindowLongPtrW(hwnd, GWL_STYLE);
-        let strip =
-            (WS_CAPTION.0 | WS_THICKFRAME.0 | WS_SYSMENU.0 | WS_MAXIMIZEBOX.0 | WS_MINIMIZEBOX.0)
-                as isize;
+        // WS_MINIMIZEBOX 保留（任务栏按钮点击最小化/恢复要用），其余框架位照剥。
+        let strip = (WS_CAPTION.0 | WS_THICKFRAME.0 | WS_SYSMENU.0 | WS_MAXIMIZEBOX.0) as isize;
         SetWindowLongPtrW(hwnd, GWL_STYLE, st & !strip);
         // 扩展样式里的 3D 凸起边/客户区凹边也会画方框（悬浮球实测带 WS_EX_WINDOWEDGE）
         let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
@@ -4530,6 +4656,77 @@ HOTWORD corrected={text} changes={} ms={ms}",
         print!("{line}");
         return Ok(());
     }
+    if let Some(path) = args
+        .iter()
+        .find_map(|a| a.strip_prefix("--selftest-offline-inproc="))
+    {
+        let cfg = config::Config::load(&root);
+        let (samples, rate) = read_wav_mono(std::path::Path::new(path))?;
+        let s16 = asr::resample_to_16k(&samples, rate);
+        let engine = args
+            .iter()
+            .find_map(|a| a.strip_prefix("--engine="))
+            .unwrap_or(&cfg.settings.engine)
+            .to_string();
+        let model_dir = cfg.model_dir(&root);
+        let client = offline_worker::Client::spawn(
+            &engine,
+            &program_root,
+            &root,
+            &model_dir,
+            OFFLINE_FINAL_THREADS,
+        );
+        let mut times = Vec::new();
+        let mut last_text = String::new();
+        for i in 0..2u64 {
+            let t0 = std::time::Instant::now();
+            let rx = client
+                .start_recognize(
+                    900 + i,
+                    s16.clone(),
+                    16000,
+                    &engine,
+                    &program_root,
+                    &model_dir,
+                    OFFLINE_FINAL_THREADS,
+                )
+                .ok_or_else(|| anyhow::anyhow!("offline client closed"))?;
+            match rx.recv_timeout(std::time::Duration::from_secs(60)) {
+                Ok(offline_worker::Reply::Ok {
+                    text, elapsed_ms, ..
+                }) => {
+                    times.push((t0.elapsed().as_millis() as u64, elapsed_ms));
+                    last_text = text.text;
+                }
+                Ok(offline_worker::Reply::Err { msg, .. }) => {
+                    anyhow::bail!("offline inproc error: {msg}")
+                }
+                Err(e) => anyhow::bail!("offline inproc timeout: {e}"),
+            }
+        }
+        let opts = textnorm::Opts {
+            auto_punc: cfg.settings.auto_punc,
+            arabic_num: cfg.settings.arabic_num,
+            en_cap: cfg.settings.en_cap,
+            fuzzy: cfg.settings.fuzzy,
+        };
+        let (final_text, norm_changes) =
+            textnorm::normalize(&last_text, &[], &[], &opts, &cfg.hotwords);
+        let out = serde_json::json!({
+            "engine": engine,
+            "audio_sec": s16.len() as f64 / 16000.0,
+            "first_wait_ms": times.first().map(|x| x.0),
+            "first_engine_ms": times.first().map(|x| x.1),
+            "warm_wait_ms": times.get(1).map(|x| x.0),
+            "warm_engine_ms": times.get(1).map(|x| x.1),
+            "text": last_text,
+            "final": final_text,
+            "fix": norm_changes.len(),
+            "changes": norm_changes.iter().map(|c| format!("[{}]{} => {}", c.layer, c.from, c.to)).collect::<Vec<_>>(),
+        });
+        println!("{}", out);
+        return Ok(());
+    }
     let long_out = args.iter().find_map(|a| a.strip_prefix("--long-asr-out="));
     if let Some(path) = args
         .iter()
@@ -4789,6 +4986,15 @@ HOTWORD corrected={text} changes={} ms={ms}",
     let tx_cmd = tx.clone();
     let initial_packs = lexicon::load_configured(&program_root, &root, &cfg.packs);
     let initial_hotwords = lexicon::merge_hotwords(&cfg.hotwords, &initial_packs);
+    let offline_engine = cfg.settings.engine.clone();
+    let offline_model_dir = cfg.model_dir(&root);
+    let offline_client = offline_worker::Client::spawn(
+        &offline_engine,
+        &program_root,
+        &root,
+        &offline_model_dir,
+        OFFLINE_FINAL_THREADS,
+    );
     let shared = Arc::new(Shared {
         root,
         program_root,
@@ -4798,10 +5004,12 @@ HOTWORD corrected={text} changes={} ms={ms}",
         rec: Mutex::new(None),
         rec_active: std::sync::atomic::AtomicBool::new(false),
         rec_busy: std::sync::atomic::AtomicBool::new(false),
+        offline: offline_client,
         tx_typing,
         tx_cmd,
     });
     shared.reload_packs();
+    prewarm_recorder(&shared);
 
     let event_loop: EventLoop<Cmd> = EventLoop::with_user_event().build()?;
     let proxy = event_loop.create_proxy();
@@ -4886,6 +5094,8 @@ HOTWORD corrected={text} changes={} ms={ms}",
         bar_test_until: None,
         tray,
         tray_rec_item: rec_item,
+        tray_toggle_at: None,
+        tray_dbl_until: None,
         mem_next: None,
         level_next: None,
         orb_drag_base: None,
@@ -4901,6 +5111,8 @@ HOTWORD corrected={text} changes={} ms={ms}",
         preview_target: 0,
         preview_anim: preview_demo_anim,
         preview_paste_result: None,
+        preview_anim_done: false,
+        preview_delivered: None,
         stop_at: None,
         preview_demo,
         session_hotwords: initial_hotwords,
@@ -4958,6 +5170,7 @@ fn build_tray() -> (Option<tray_icon::TrayIcon>, Option<MenuItem>) {
     };
     let tray = match TrayIconBuilder::new()
         .with_menu(Box::new(menu))
+        .with_menu_on_left_click(false)
         .with_tooltip(brand::TOOLTIP)
         .with_icon(icon)
         .build()
@@ -5116,7 +5329,111 @@ fn migrate_legacy_log(root: &PathBuf) {
     }
 }
 
-pub(crate) fn append_log(root: &PathBuf, line: &str) -> std::io::Result<()> {
+pub(crate) const OFFLINE_FINAL_THREADS: i32 = 8;
+const OFFLINE_FINAL_BUDGET_DEFAULT_MS: u64 = 2200;
+
+fn offline_final_budget_ms() -> u64 {
+    std::env::var("VOICELET_FINAL_BUDGET_MS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .unwrap_or(OFFLINE_FINAL_BUDGET_DEFAULT_MS)
+}
+
+/// 非预览上屏：TSF 输入法提交为主；失败且开启失败回退时才走剪贴板粘贴，不再逐字模拟打字。
+fn deliver_ime_primary(
+    text: &str,
+    target: isize,
+    root: &PathBuf,
+    fallback: bool,
+) -> anyhow::Result<()> {
+    if crate::ime_delivery::try_ime_deliver(text, target, root) {
+        return Ok(());
+    }
+    if !fallback {
+        anyhow::bail!("输入法式上屏不可用，且未开启失败回退");
+    }
+    output::paste_text(text)
+}
+
+/// 预览定稿真实上屏：TSF 输入法提交为主，失败才走既有兼容回退（不模拟逐字打字）。
+fn deliver_preview_text(
+    text: &str,
+    target: isize,
+    root: &PathBuf,
+    fallback: bool,
+) -> (bool, String) {
+    let fg = caret::foreground_hwnd();
+    let _ = append_log(
+        root,
+        &format!(
+            "[{}] [preview] paste {}字 target={} fg={} {} {}",
+            now_cn().0,
+            text.chars().count(),
+            caret::hwnd_info(target),
+            caret::hwnd_info(fg),
+            caret::focus_info(target),
+            caret::modifier_state()
+        ),
+    );
+    if target != 0 && fg != target {
+        let _ = output::copy_text(text);
+        return (false, "已复制 · 前台已切换".into());
+    }
+    let res = if crate::ime_delivery::try_ime_deliver(text, target, root) {
+        Ok(())
+    } else if !fallback {
+        return (false, "输入法式上屏不可用（已关闭失败回退）".into());
+    } else {
+        let focus = caret::focus_hwnd(target).unwrap_or(0);
+        if focus != 0 {
+            output::paste_to_control(text, focus)
+        } else {
+            output::paste_text(text)
+        }
+    };
+    match res {
+        Ok(()) => (true, "已发送".into()),
+        Err(e) => (false, format!("粘贴失败：{e}")),
+    }
+}
+
+/// 启动/换设备后提前打开录音流，避免第一次按热键时同步建流吞掉开头一两个字。
+fn prewarm_recorder(sh: &Arc<Shared>) {
+    let dev = sh.cfg.lock().unwrap().settings.dev.clone();
+    let sh2 = sh.clone();
+    let _ = std::thread::Builder::new()
+        .name("voicelet-rec-prewarm".into())
+        .spawn(move || {
+            let t0 = std::time::Instant::now();
+            match audio::Recorder::new(&dev) {
+                Ok(r) => {
+                    {
+                        let mut g = sh2.rec.lock().unwrap();
+                        if g.as_ref().map(|x| x.pref != dev).unwrap_or(true) {
+                            *g = Some(r);
+                        }
+                    }
+                    let _ = append_log(
+                        &sh2.root,
+                        &format!(
+                            "[{}] [rec] prewarm dev={} {}ms",
+                            now_cn().0,
+                            dev,
+                            t0.elapsed().as_millis()
+                        ),
+                    );
+                }
+                Err(e) => {
+                    let _ = append_log(
+                        &sh2.root,
+                        &format!("[{}] [rec] prewarm FAILED dev={}: {e}", now_cn().0, dev),
+                    );
+                }
+            }
+        });
+}
+
+fn append_log(root: &PathBuf, line: &str) -> std::io::Result<()> {
     use std::io::Write;
     let dir = root.join("data").join("logs");
     std::fs::create_dir_all(&dir)?;
@@ -5387,6 +5704,29 @@ fn process_utterance(
     }
     let audio_ms = s16.len() as u64 * 1000 / 16000;
     check_cancel()?;
+    let offline_engine = cfg_snapshot.settings.engine.clone();
+    let caps_pre = asr::caps(&offline_engine);
+    let budget_ms = offline_final_budget_ms();
+    let offline_eligible = budget_ms > 0
+        && matches!(offline_engine.as_str(), "sensevoice" | "qwen" | "firered")
+        && (caps_pre.max_ms == 0 || audio_ms <= caps_pre.max_ms as u64)
+        && crate::download::find_model(&offline_engine, &model_dir).is_some();
+    // 先发起进程内离线定稿（与等流式终稿并行），不阻塞录音线程。
+    let offline_req = if offline_eligible {
+        sh.offline
+            .start_recognize(
+                preview_seq,
+                s16.to_vec(),
+                16000,
+                &offline_engine,
+                &sh.program_root,
+                &model_dir,
+                OFFLINE_FINAL_THREADS,
+            )
+            .map(|rx| (rx, std::time::Instant::now(), offline_engine.clone()))
+    } else {
+        None
+    };
     // 流式终稿通常松手后几十毫秒内进槽；给 250ms，拿不到才退回离线识别。
     let stream_start = std::time::Instant::now();
     let stream_final = match &final_slot {
@@ -5442,69 +5782,147 @@ fn process_utterance(
     std::fs::create_dir_all(root.join("data"))?;
     let wav = root.join("data").join("last.wav");
     asr::write_wav(&wav, s16, 16000)?;
-    let mut raw;
-    let mut tokens;
-    let mut ts;
-    let mut ms;
     let stream_ok = stream_final
         .as_ref()
         .map(|sf| !sf.text.trim().is_empty() && !asr::degenerate(&sf.text))
         .unwrap_or(false);
-    if stream_ok {
-        let sf = stream_final.expect("stream_ok checked above");
-        raw = sf.text;
-        tokens = sf.tokens;
-        ts = sf.timestamps;
-        ms = stream_ms;
-        let _ = append_log(
-            &root,
-            &format!(
-                "[{}] [asr] fast stream seq={} engine=stream audio={}ms chars={}",
-                now_cn().0,
-                preview_seq,
-                audio_ms,
-                raw.chars().filter(|c| !c.is_whitespace()).count()
-            ),
-        );
-    } else if let Some(lr) = long_result {
-        raw = lr.text;
-        tokens = lr.tokens;
-        ts = lr.ts;
-        ms = lr.ms;
-    } else if cfg_snapshot.settings.engine == "qwen" && audio_ms >= 28_000 && preview_usable {
-        raw = preview_text.trim().to_string();
-        tokens = Vec::new();
-        ts = Vec::new();
-        ms = 0;
-        let _ = append_log(
-            &root,
-            &format!(
-                "[{}] [asr] skip engine=qwen audio={}ms fallback=preview-fast",
-                now_cn().0,
-                audio_ms
-            ),
-        );
-    } else {
-        let _ = append_log(
-            &root,
-            &format!(
-                "[{}] [asr] start engine={} audio={}ms timeout=30000ms",
-                now_cn().0,
-                cfg_snapshot.settings.engine,
-                audio_ms
-            ),
-        );
-        let rec = if caps.max_ms > 0 && audio_ms > caps.max_ms as u64 {
-            asr.recognize_segmented(&s16, &root.join("data"), caps)?
+    let mut raw = String::new();
+    let mut tokens: Vec<String> = Vec::new();
+    let mut ts: Vec<f32> = Vec::new();
+    let mut ms = 0u64;
+    let mut offline_used = false;
+    let preview_mode_now =
+        cfg_snapshot.settings.desktop_preview && cfg_snapshot.settings.out == "clip";
+    if offline_req.is_some() && preview_mode_now {
+        let _ = sh.tx_cmd.send(Cmd::Bar {
+            st: "busy".into(),
+            msg: String::new(),
+        });
+    }
+    if let Some((rx, t0, eng)) = offline_req {
+        let remaining = std::time::Duration::from_millis(budget_ms).saturating_sub(t0.elapsed());
+        match rx.recv_timeout(remaining) {
+            Ok(offline_worker::Reply::Ok {
+                seq: s,
+                text: txt,
+                elapsed_ms,
+            }) if s == preview_seq
+                && !txt.text.trim().is_empty()
+                && !asr::degenerate(&txt.text) =>
+            {
+                raw = txt.text;
+                tokens = txt.tokens;
+                ts = txt.timestamps;
+                ms = txt.ms;
+                offline_used = true;
+                let _ = append_log(
+                    &root,
+                    &format!(
+                        "[{}] [asr] final engine={} inproc=ok ms={} wait={}ms audio={}ms chars={} stream_ref={}",
+                        now_cn().0,
+                        eng,
+                        elapsed_ms,
+                        t0.elapsed().as_millis(),
+                        audio_ms,
+                        raw.chars().filter(|c| !c.is_whitespace()).count(),
+                        stream_ok
+                    ),
+                );
+            }
+            Ok(offline_worker::Reply::Ok { .. }) => {
+                let _ = append_log(
+                    &root,
+                    &format!(
+                        "[{}] [asr] final engine={} rejected seq/empty -> fallback",
+                        now_cn().0,
+                        eng
+                    ),
+                );
+            }
+            Ok(offline_worker::Reply::Err {
+                msg, elapsed_ms, ..
+            }) => {
+                let _ = append_log(
+                    &root,
+                    &format!(
+                        "[{}] [asr] final engine={} FAILED ms={} err={} -> fallback",
+                        now_cn().0,
+                        eng,
+                        elapsed_ms,
+                        msg.chars().take(160).collect::<String>()
+                    ),
+                );
+            }
+            Err(_) => {
+                let _ = append_log(
+                    &root,
+                    &format!(
+                        "[{}] [asr] final engine={} timeout budget={}ms -> fallback",
+                        now_cn().0,
+                        eng,
+                        budget_ms
+                    ),
+                );
+            }
+        }
+    }
+    if !offline_used {
+        if stream_ok {
+            let sf = stream_final.expect("stream_ok checked above");
+            raw = sf.text;
+            tokens = sf.tokens;
+            ts = sf.timestamps;
+            ms = stream_ms;
+            let _ = append_log(
+                &root,
+                &format!(
+                    "[{}] [asr] fast stream seq={} engine=stream audio={}ms chars={}",
+                    now_cn().0,
+                    preview_seq,
+                    audio_ms,
+                    raw.chars().filter(|c| !c.is_whitespace()).count()
+                ),
+            );
+        } else if let Some(lr) = long_result {
+            raw = lr.text;
+            tokens = lr.tokens;
+            ts = lr.ts;
+            ms = lr.ms;
+        } else if cfg_snapshot.settings.engine == "qwen" && audio_ms >= 28_000 && preview_usable {
+            raw = preview_text.trim().to_string();
+            tokens = Vec::new();
+            ts = Vec::new();
+            ms = 0;
+            let _ = append_log(
+                &root,
+                &format!(
+                    "[{}] [asr] skip engine=qwen audio={}ms fallback=preview-fast",
+                    now_cn().0,
+                    audio_ms
+                ),
+            );
         } else {
-            asr.recognize_full(&wav)?
-        };
-        let _ = append_log(&root, &format!("[{}] [asr] done ms={}", now_cn().0, rec.ms));
-        check_cancel()?;
-        raw = rec.text;
-        tokens = rec.tokens;
-        ts = rec.ts;
-        ms = rec.ms;
+            let _ = append_log(
+                &root,
+                &format!(
+                    "[{}] [asr] start engine={} audio={}ms timeout=30000ms",
+                    now_cn().0,
+                    cfg_snapshot.settings.engine,
+                    audio_ms
+                ),
+            );
+            let rec = if caps.max_ms > 0 && audio_ms > caps.max_ms as u64 {
+                asr.recognize_segmented(&s16, &root.join("data"), caps)?
+            } else {
+                asr.recognize_full(&wav)?
+            };
+            let _ = append_log(&root, &format!("[{}] [asr] done ms={}", now_cn().0, rec.ms));
+            check_cancel()?;
+            raw = rec.text;
+            tokens = rec.tokens;
+            ts = rec.ts;
+            ms = rec.ms;
+        }
     }
     let bad = asr::degenerate(&raw)
         || asr::long_audio_degenerate(&cfg_snapshot.settings.engine, audio_ms, &raw, preview_chars);
@@ -5616,47 +6034,16 @@ fn process_utterance(
     } else {
         check_cancel()?;
         let tx_typing = sh.tx_typing.clone();
-        let stream_tx = sh.tx_cmd.clone();
-        let profile = output::speed_profile(&cfg_snapshot.settings.speed);
-        let preview_overlay = cfg_snapshot.settings.desktop_preview;
         let _ = tx_typing.send(format!(
             "window.__streamStart&&window.__streamStart({})",
             serde_json::to_string(&text).unwrap_or_else(|_| "\"\"".into())
         ));
         let _ = sh.tx_cmd.send(Cmd::StreamStart(text.clone()));
-        let mut gate = ProgressGate::default();
         let deliver_start = std::time::Instant::now();
-        let res = output::deliver_text_ordered(
-            &text,
-            &cfg_snapshot.settings.out,
-            cfg_snapshot.settings.fallback,
-            |s| {
-                if crate::ime_delivery::try_ime_deliver(s, 0, &root) {
-                    return Ok(());
-                }
-                output::paste_text(s)
-            },
-            |s| {
-                output::type_text_animated(s, &profile, |done, total| {
-                    if !gate.ready(done, total) {
-                        return;
-                    }
-                    let js = format!(
-                        "window.__typing&&window.__typing({done},{total});window.__streamProgress&&window.__streamProgress({done},{total})"
-                    );
-                    let _ = tx_typing.send(js);
-                    if preview_overlay {
-                        let _ = stream_tx.send(Cmd::StreamProgress { done, total });
-                    }
-                })
-            },
-        );
+        let res = deliver_ime_primary(&text, 0, &root, cfg_snapshot.settings.fallback);
         let deliver_ms = deliver_start.elapsed().as_millis();
         let stream_ok = res.is_ok();
-        delivery_mode = match &res {
-            Ok(d) => d.mode(),
-            Err(_) => "",
-        };
+        delivery_mode = if stream_ok { "ime" } else { "" };
         let _ = tx_typing.send(format!(
             "window.__streamEnd&&window.__streamEnd({});window.__typing&&window.__typing(0,0)",
             if stream_ok { "true" } else { "false" }

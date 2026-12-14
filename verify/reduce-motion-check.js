@@ -120,7 +120,7 @@ function connect(url) {
 
     const result = {
       ok: index.cls && index.checked && index.rm === true && index.rollText === '42' &&
-        index.navTransition === navBefore &&
+        parseFloat(index.navTransition) === 0 && parseFloat(navBefore) > 0 &&
         previewOff.anims > 0 && /recbreathe/.test(previewOff.name) &&
         previewOn.anims === 0 && previewOn.name === 'none' && previewOn.cls &&
         previewOn.swTrans.split(',').some((v) => parseFloat(v) > 0),

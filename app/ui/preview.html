@@ -47,7 +47,7 @@
     stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
   .card[data-state="done"] .check{display:block;color:var(--ok)}
   .card[data-state="error"] .x{display:block;color:var(--rec)}
-  .card[data-state="sending"] .check{display:block;color:var(--ok)}
+  .card[data-state="sending"].send-pending .rec-ring{display:block}
   .main{display:contents}
   .txt-window{grid-column:2;grid-row:1;min-width:0;height:var(--preview-line);
     position:relative;overflow:hidden;scrollbar-width:none}
@@ -236,7 +236,7 @@
     }
   }
   function clearSendClass(){
-    ['send-collapse','send-float','send-delayed','sending','pvout'].forEach(function(c){card.classList.remove(c);});
+    ['send-collapse','send-float','send-delayed','sending','send-pending','pvout'].forEach(function(c){card.classList.remove(c);});
     card.removeAttribute('data-send');
   }
   function cancelHide(){
@@ -286,24 +286,23 @@
   };
   window.__pvSend=function(anim){
     anim=anim||S.anim||'float';
-    setState('sending'); card.classList.add('sending','send-'+anim); card.setAttribute('data-send',anim);
+    var base=anim==='keep'?'float':anim;
+    setState('sending'); card.classList.add('sending','send-'+base); card.setAttribute('data-send',anim);
     setMeta(anim==='delayed'?'延迟发送…':'发送中…');
     setVoice('0');
-    var dur= anim==='float'?420: anim==='delayed'?420:320;
+    var dur= base==='float'?420: base==='delayed'?420:320;
     if(reduce.matches) dur=60;
     setTimeout(function(){
-      clearSendClass();
-      txt.textContent='';
-      setState('done');
-      setMeta('已发送');
-      card.querySelector('.check').style.display='block';
+      if(S.state!=='sending') return;
+      card.classList.add('send-pending');
+      setMeta('正在上屏…');
       reportHeight();
       ipc({cmd:'pvSendDone',anim:anim});
     },dur);
   };
   window.__pvDone=function(ok,msg){
     clearSendClass(); setState(ok?'done':'error'); setMeta(msg||(ok?'已发送':'发送失败'));
-    if(!ok) setVoice('0');
+    if(ok){ clearText(); } else { setVoice('0'); }
     reportHeight();
   };
   window.__pvError=function(msg){

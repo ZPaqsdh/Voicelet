@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360" role="img" aria-label="流式预览框 动效占位">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fbfcfd"/>
+      <stop offset="1" stop-color="#f3f5f8"/>
+    </linearGradient>
+  </defs>
+  <rect x="10" y="10" width="620" height="340" rx="18" fill="url(#bg)"/>
+  <rect x="10" y="10" width="620" height="340" rx="18" fill="none" stroke="#8c959f" stroke-width="2" stroke-dasharray="8 7"/>
+  <g transform="translate(546 26)">
+    <rect width="76" height="26" rx="13" fill="#fff" stroke="#d0d7de"/>
+    <text x="38" y="18" text-anchor="middle" font-family="'Segoe UI','Microsoft YaHei','PingFang SC','Noto Sans SC',sans-serif" font-size="12.5" fill="#8c959f">动效占位</text>
+  </g>
+  <g transform="translate(272 84)">
+    <rect width="96" height="96" rx="22" fill="#fff" stroke="#8c959f" stroke-width="2" stroke-dasharray="7 6"/>
+    <g transform="translate(24 24) scale(2)" fill="none" stroke="#57606a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M7 8h10M7 12h6"/>
+    </g>
+  </g>
+  <g font-family="'Segoe UI','Microsoft YaHei','PingFang SC','Noto Sans SC',sans-serif" text-anchor="middle">
+    <text x="320" y="230" font-size="25" font-weight="650" fill="#1f2328">流式预览框</text>
+    <text x="320" y="262" font-size="16" fill="#59636e">说话时出字，松手后写进当前窗口</text>
+    <text x="320" y="322" font-size="12.5" fill="#8c959f">以后换成用代码模拟的试用动效（不是录屏）</text>
+  </g>
+</svg>

@@ -3245,7 +3245,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "voicelet"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "arboard",
@@ -3269,7 +3269,7 @@ dependencies = [
 
 [[package]]
 name = "voicelet-ime"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "windows",
  "windows-core",
@@ -3277,7 +3277,7 @@ dependencies = [
 
 [[package]]
 name = "voicelet-install-core"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "serde",
@@ -3289,7 +3289,7 @@ dependencies = [
 
 [[package]]
 name = "voicelet-installer"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "embed-resource",
@@ -3301,7 +3301,7 @@ dependencies = [
 
 [[package]]
 name = "voicelet-shared"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -3309,7 +3309,7 @@ dependencies = [
 
 [[package]]
 name = "voicelet-ui"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "cpal",
@@ -3323,7 +3323,7 @@ dependencies = [
 
 [[package]]
 name = "voicelet-uninstaller"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "embed-resource",

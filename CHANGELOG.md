@@ -5,6 +5,22 @@
 格式遵循 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/)，
 版本号遵循 [Semantic Versioning 2.0.0](https://semver.org/)。
 
+## [0.2.2-beta.2] - 2026-12-15
+
+### Added
+
+- **输入法式上屏（T74–T76，ADR-027/028/029）**：自研最小 TSF 输入法服务 `crates/voicelet-ime` 和 `src/ime_delivery.rs`；定稿经系统 TSF 提交文字，不模拟键盘、不依赖 Ctrl+V，目标窗口不支持时回退剪贴板。跨机注册 zh-CN/en-US 双语言 profile，按 langid 找用户启用的 TIP 还原，所有顶层窗口 HKL 逐窗还原，激活前落盘崩溃恢复，5s 看门狗兜底。真机 E2E：committed 22–32ms、纠错 3 处、restore ok。
+- **进程内离线定稿 + 启动预热（T78）**：新增 `src/offline_worker.rs`，用 `sherpa-onnx-c-api.dll` 常驻识别 Qwen / SenseVoice / FireRed；流式 X-ASR 只做预览，松手后在进程内用所选引擎定稿（默认 2200ms 预算，超时/失败回退流式），热词精确与拼音模糊照常生效。录音器启动即预热，开始录音就绪 18–21ms、第一帧音频 22ms；离线模型等预览引擎就绪后再加载，不拖慢首字。Qwen 暖态约 0.8s，热词纠错 3 处。
+- **正式 UI 改版（T79）**：`app/ui/index.html` 落地满动画/减小动效两套弹簧令牌；自绘 VSelect 下拉（输入设备、预览位置、发送动画、下载源、首启设备）；文字输出改为 TSF 主通道 + 语音条/流式预览框互斥卡片，发送动画新增“保留动画”，文字处理独立框；模型说明新增占用行（0.30 / 1.50 / 0.81 GB 与下载/安装体积）。`preview.html` 与 `main.rs`：勾只在真实上屏成功且发送动画结束后出现。
+- **托盘与任务栏交互（T80）**：托盘左键切换主窗口显示/隐藏（单击 260ms 去抖，双击合并为一次切换），右键子菜单保留；`frameless_guard` 保留 `WS_MINIMIZEBOX`，任务栏按钮可正常最小化/恢复。
+- **README 重写**：按 GitHub 项目格式重排，顶部 Rust / Windows 10/11 / 版本 / 本机 CPU 离线 / 本体约 32 MB / Apache-2.0 徽章；简化口语化文案，新增 `docs/assets/` 7 张动效占位 SVG。
+- **版本**：基础版本升到 0.2.2，标签 0.2.2-beta.2。
+
+### Fixed
+
+- **预览阶段拼音模糊纠错时有时无（T77）**：`format_preview_live` / `format_preview` 改为跟随 `settings.fuzzy` 执行拼音模糊，与定稿一致；新增单测 `live_preview_applies_pinyin_fuzzy_with_setting`。
+- `verify/reduce-motion-check.js` 适配双版本动效契约（减小动效 = 过渡 0s，原断言要求保留过渡）。
+
 ## [0.2.1-beta.2] - 2026-12-12
 
 ### Added

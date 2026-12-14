@@ -1044,11 +1044,11 @@ fn adjust_colloquial(run: &[char], v: u64) -> u64 {
 // 空格、标点去重、末尾处理
 // ---------------------------------------------------------------------------
 
-/// 实时预览用的轻量整理：数字/空格/英文大小写 + 精确热词；不加标点。
-pub fn format_preview(raw: &str, hotwords: &[Hotword]) -> String {
+/// 实时预览用的轻量整理：数字/空格/英文大小写 + 热词（精确 + 拼音模糊，开关与定稿一致）；不加标点。
+pub fn format_preview(raw: &str, hotwords: &[Hotword], fuzzy: bool) -> String {
     let t = arabic_numbers(raw);
     let t = normalize_spacing(&t);
-    let (t, _) = correct::apply(&t, hotwords, false);
+    let (t, _) = correct::apply(&t, hotwords, fuzzy);
     let t = correct::capitalize_english_words(&t);
     collapse(&t)
 }
@@ -1061,13 +1061,14 @@ pub fn format_preview_live(
     ts: &[f32],
     hotwords: &[Hotword],
     auto_punc: bool,
+    fuzzy: bool,
 ) -> String {
     let mut text = raw.to_string();
     if auto_punc {
         text = auto_punctuate(&text, tokens, ts);
         text = semantic_punct(&text);
     }
-    format_preview(&text, hotwords)
+    format_preview(&text, hotwords, fuzzy)
 }
 
 pub fn collapse(text: &str) -> String {
@@ -1335,7 +1336,7 @@ mod tests {
         let starts = [
             0.0, 0.2, 1.2, 1.4, 2.4, 2.6, 3.6, 3.8, 4.8, 5.0, 6.0, 6.2, 7.2, 7.4, 8.4, 8.6,
         ];
-        let out = format_preview_live(raw, &tokens, &starts, &[], true);
+        let out = format_preview_live(raw, &tokens, &starts, &[], true, false);
         assert!(out.contains("你好，世界"), "{out}");
         assert!(out.matches('，').count() >= 2, "{out}");
         assert!(!out.ends_with('。'), "{out}");
@@ -1349,7 +1350,7 @@ mod tests {
             0.32, 0.52, 0.80, 0.92, 1.80, 1.96, 2.24, 2.44, 2.64, 2.84, 3.44, 3.64, 3.92, 4.12,
             4.28, 4.68,
         ];
-        let out = format_preview_live(raw, &tokens, &starts, &[], true);
+        let out = format_preview_live(raw, &tokens, &starts, &[], true, false);
         println!("LIVE_PREVIEW {out}");
         assert!(out.contains("你好，世界"), "{out}");
         assert!(out.matches('，').count() >= 2, "{out}");
@@ -1361,10 +1362,28 @@ mod tests {
         let raw = "你好世界今天天气不错";
         let tokens: Vec<String> = raw.chars().map(|c| c.to_string()).collect();
         let starts: Vec<f32> = (0..tokens.len()).map(|i| i as f32 * 0.2).collect();
-        let off = format_preview_live(raw, &tokens, &starts, &[], false);
+        let off = format_preview_live(raw, &tokens, &starts, &[], false, false);
         assert!(!off.contains('，') && !off.contains('。'), "{off}");
-        let bad = format_preview_live(raw, &tokens[..1], &[0.0], &[], true);
+        let bad = format_preview_live(raw, &tokens[..1], &[0.0], &[], true, false);
         assert!(bad.contains("你好"), "{bad}");
+    }
+
+    #[test]
+    fn live_preview_applies_pinyin_fuzzy_with_setting() {
+        let hw = vec![Hotword {
+            word: "病娇".into(),
+            wrong: "并娇".into(),
+            py: String::new(),
+            src: "test".into(),
+            ci: false,
+            fuzzy: true,
+        }];
+        let on = format_preview_live("并交很好", &[], &[], &hw, false, true);
+        assert_eq!(on, "病娇很好");
+        let off = format_preview_live("并交很好", &[], &[], &hw, false, false);
+        assert_eq!(off, "并交很好");
+        let exact = format_preview_live("并娇很好", &[], &[], &hw, false, false);
+        assert_eq!(exact, "病娇很好");
     }
 
     #[test]

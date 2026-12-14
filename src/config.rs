@@ -450,7 +450,7 @@ impl Config {
         }
         if !matches!(
             self.settings.preview_anim.as_str(),
-            "collapse" | "float" | "delayed"
+            "collapse" | "float" | "delayed" | "keep"
         ) {
             self.settings.preview_anim = "float".into();
             changed = true;
@@ -699,6 +699,9 @@ mod tests {
         c.settings.preview_anim = "bogus".into();
         assert!(c.normalize());
         assert_eq!(c.settings.preview_anim, "float");
+        c.settings.preview_anim = "keep".into();
+        let _ = c.normalize();
+        assert_eq!(c.settings.preview_anim, "keep");
     }
 
     #[test]
