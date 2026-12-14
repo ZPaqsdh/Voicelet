@@ -7,7 +7,12 @@ use std::time::{Duration, Instant};
 
 use voicelet_ime as ime;
 use voicelet_ime::server::PipeServer;
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+use windows::core::BOOL;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetForegroundWindow, GetWindowThreadProcessId, PostMessageW,
+};
 
 static SERVER: OnceLock<PipeServer> = OnceLock::new();
 /// 最近一次 IME 超时的目标 pid + 时间：同一进程 2 分钟内不再重试（省掉每次 900ms 白等）。
@@ -27,14 +32,68 @@ pub fn start_server(root: &PathBuf) {
     });
 }
 
+/// 切换前的可见窗口 HKL 快照：FORSESSION 激活会把所有窗口线程的输入语言都改掉，
+/// 提交后要逐个还原（不能只还原前台那个窗口）。
+static SNAP: Mutex<Vec<(isize, isize)>> = Mutex::new(Vec::new());
+
+unsafe extern "system" fn snap_enum(hwnd: HWND, _lp: LPARAM) -> BOOL {
+    // 不筛可见性：主窗/托盘态窗口也要拍进去（它们同样会被 FORSESSION 改掉）。
+    let tid = GetWindowThreadProcessId(hwnd, None);
+    if tid != 0 {
+        let hkl = GetKeyboardLayout(tid).0 as isize;
+        if let Ok(mut g) = SNAP.lock() {
+            g.push((hwnd.0 as isize, hkl));
+        }
+    }
+    BOOL(1)
+}
+
+fn snapshot_hkls() -> Vec<(isize, isize)> {
+    if let Ok(mut g) = SNAP.lock() {
+        g.clear();
+    }
+    unsafe {
+        let _ = EnumWindows(Some(snap_enum), LPARAM(0));
+    }
+    SNAP.lock()
+        .map(|mut g| std::mem::take(&mut *g))
+        .unwrap_or_default()
+}
+
+fn restore_window_hkls(snap: &[(isize, isize)]) {
+    for (hwnd, hkl) in snap {
+        if *hkl == 0 {
+            continue;
+        }
+        let h = HWND(*hwnd as *mut core::ffi::c_void);
+        let tid = unsafe { GetWindowThreadProcessId(h, None) };
+        if tid == 0 {
+            continue;
+        }
+        let cur = unsafe { GetKeyboardLayout(tid).0 as isize };
+        if cur != *hkl {
+            unsafe {
+                let _ = PostMessageW(
+                    Some(h),
+                    0x0050, /* WM_INPUTLANGCHANGEREQUEST */
+                    WPARAM(0),
+                    LPARAM(*hkl),
+                );
+            }
+        }
+    }
+}
+
 struct Restore<'a> {
     prev_hkl: isize,
+    snap: Vec<(isize, isize)>,
     root: &'a PathBuf,
 }
 
 impl Drop for Restore<'_> {
     fn drop(&mut self) {
         let ok = ime::restore_input_for_hkl(self.prev_hkl);
+        restore_window_hkls(&self.snap);
         log(
             self.root,
             &format!(
@@ -90,12 +149,17 @@ pub fn try_ime_deliver(text: &str, target_hwnd: isize, root: &PathBuf) -> bool {
         }
     }
 
+    let snap = snapshot_hkls();
     let t0 = Instant::now();
     if !ime::activate_voicelet_ime() {
         log(root, "[ime] activate FAILED -> fallback");
         return false;
     }
-    let _guard = Restore { prev_hkl, root };
+    let _guard = Restore {
+        prev_hkl,
+        snap,
+        root,
+    };
 
     let committed = server.deliver_to_pid(
         pid,

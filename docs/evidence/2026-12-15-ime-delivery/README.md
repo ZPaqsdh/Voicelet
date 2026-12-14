@@ -66,3 +66,9 @@ after: fg hkl 0x8040804
   - Edge title：`这个 Agent 可以帮我写 Skill 也可以整理 GitHub。`（纠错真实进入最终文本）
 - `--gate-selftest` PASS；`cargo test --release` 135 全过。
 - 本机输入法状态已恢复为英文美式键盘（所有可见窗口线程 hkl 0x4090409）。
+
+### 补充：全部窗口一起还原（02:52）
+
+`ActivateProfile(FORSESSION)` 会把会话里**所有**窗口线程的输入语言改掉；只还原前台窗口会留下其它窗口变中文。
+现在 `try_ime_deliver` 在激活前对所有顶层窗口拍 HKL 快照，Drop 时逐窗 `WM_INPUTLANGCHANGEREQUEST` 还原。
+复验：E2E 后所有可见窗口线程 hkl 均回到 0x4090409（Qoder CN / Edge 等 7 个；仅 Voicelet 自身隐藏窗口线程为中文，启动时即为英文、不影响使用）。
