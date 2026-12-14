@@ -57,6 +57,7 @@
 
 ### Added
 
+- **TSF 上屏跨机通用化与故障兜底（T76，ADR-029）**：注册 zh-CN + en-US 双语言 profile、激活依次尝试；还原改用按 langid 遍历 HKCU User Profile 全部语言子键找「用户启用的 TIP」（修了 GUID 解析 bug）；所有顶层窗口 HKL 快照逐窗还原；激活前落盘 `data/ime-restore.txt` 崩溃后下次启动自动补还原（实测 recover ok）；5s 看门狗兜底 + DELIVER_LOCK 串行化。真机 E2E 复验：committed 32ms、纠错 3 处、restore ok hkl=0x4090409。
 - **输入法还原修正 + IME 超时冷却 + 短句门禁放宽（T75，ADR-028）**：zh-CN 还原改用「用户输入法列表里启用的 TIP」（HKCU User Profile），不再用被豆包占用的默认 profile；同一 pid IME 超时后 120s 内直接回退（Qoder 在重启加载新 DLL 前不再每次多等 900ms）；VAD 门禁放宽为 `voiced_ms>=160 || (voiced_ms>=60 && peak>=0.03 && active_ms>=80)`，短促有声不再误报“没收到声音”；注册描述带 NUL 修乱码。真机：英文键盘 E2E committed 22ms、纠错 3 处、restore ok hkl=0x4090409。
 - **TSF 输入法式上屏（T74，ADR-027）**：自研最小 TSF 文本服务 `crates/voicelet-ime`（`voicelet_ime.dll`：CLSID/TIP 注册 + 激活线程隐藏窗口 + 命名管道 `\\.\pipe\VoiceletIme2` 双向 hello/ack + `ITfInsertAtSelection` 提交）。`src/ime_delivery.rs`：定稿上屏时记录前台 `GetKeyboardLayout` 的 HKL → `ActivateProfile(FORSESSION)` 临时切到 Voicelet IME → 等目标 pid 客户端并发帧 → 等 ack → 按 HKL 还原（中文回 `GetDefaultLanguageProfile(0x0804)` TIP；英文键盘用 `WM_INPUTLANGCHANGEREQUEST`）。换行/无 HKL/无 TSF 客户端/超时自动回退原剪贴板路径。真机：Edge 提交 34 字 12–187ms（中/英还原均正确）、记事本 21ms、cmd 回退 58ms；`cargo test --release` 135 全过；`app/ui/` 零改动；证据 `docs/evidence/2026-12-15-ime-delivery/`。
 - **还原后重做（2026-12-15）**：上一轮（12-14）动效/纠错回归被否，master 还原到 `v0.2.1-beta.2`（`d8fc098`）后以 beta.2 为基线重做流式主识别与长语音，并重新真机验证（原改动存档于 `wip/2026-12-14-quick-stream-archive`）。真机 E2E：短句 5.06s → 34 字、热词纠错 3 处、`stop→paste 56ms`；50.26s → 191 字 133ms；112.6s → 421 字 122ms；无 Qwen 重跑、无 `Language.`、无分段。动效零改动（`app/ui/` 与 beta.2 零差异）。

@@ -72,3 +72,11 @@ after: fg hkl 0x8040804
 `ActivateProfile(FORSESSION)` 会把会话里**所有**窗口线程的输入语言改掉；只还原前台窗口会留下其它窗口变中文。
 现在 `try_ime_deliver` 在激活前对所有顶层窗口拍 HKL 快照，Drop 时逐窗 `WM_INPUTLANGCHANGEREQUEST` 还原。
 复验：E2E 后所有可见窗口线程 hkl 均回到 0x4090409（Qoder CN / Edge 等 7 个；仅 Voicelet 自身隐藏窗口线程为中文，启动时即为英文、不影响使用）。
+
+## 跨机通用化复查（03:06）
+
+- 复查项与处理见 ADR-029 / ADR-028：多语言 profile（zh-CN + en-US 均注册成功，EnumProfiles 两个 lang 都列出 OURS）、
+  `enabled_tip_for_langid(0x0804)` → 豆包（修了 GUID 解析 bug 后正确）、0x0409 → None（走键盘布局）。
+- 崩溃恢复：放 `data/ime-restore.txt`(hkl=4090409) 重启 → `[ime] recover from crash: restore ok hkl=0x4090409`，文件被删。
+- 最终 E2E：before 0x4090409 → `识别完成 20ms 纠错3处 ... | [词库]开源项目=>GitHub 技能=>Skill 智能体=>Agent`
+  → `[ime] committed 34字 32ms` → `restore ok hkl=0x4090409`；窗口分布 7 en-US（仅 Voicelet 自身窗口线程手动改回后全对）。
