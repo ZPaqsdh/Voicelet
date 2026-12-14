@@ -556,7 +556,8 @@ pub fn register_server_at(dll: &std::path::Path) -> windows::core::Result<()> {
         let _ = profiles.Unregister(&CLSID_VOICELET_IME);
         profiles.Register(&CLSID_VOICELET_IME)?;
         trace("registered; add language profile...");
-        let desc: Vec<u16> = "Voicelet 输入法".encode_utf16().collect();
+        let mut desc: Vec<u16> = "Voicelet 输入法".encode_utf16().collect();
+        desc.push(0);
         // 空切片 `&[]` 的指针是悬垂的，TSF 可能解引用导致崩溃；给一个真实缓冲区 + 长度 0。
         let icon: Vec<u16> = vec![0];
         profiles.AddLanguageProfile(
@@ -795,6 +796,25 @@ pub fn restore_input_for_hkl(hkl: isize) -> bool {
     };
     let flags = TF_IPPMF_FORSESSION | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE;
     if langid == LANG_ID_ZH_CN {
+        // 优先用用户输入法列表里启用的中文 TIP（第三方 IME 可能把默认 profile 占走，实测切到豆包）；
+        // 没有再退回 GetDefaultLanguageProfile。
+        if let Some((clsid, guid)) = enabled_tip_for_lang("zh-Hans-CN", "0804")
+            .or_else(|| enabled_tip_for_lang("zh-CN", "0804"))
+        {
+            let r = unsafe {
+                mgr.ActivateProfile(
+                    TF_PROFILETYPE_INPUTPROCESSOR,
+                    langid,
+                    &clsid,
+                    &guid,
+                    HKL(std::ptr::null_mut()),
+                    flags,
+                )
+            };
+            if r.is_ok() {
+                return true;
+            }
+        }
         let cat = GUID_TFCAT_TIP_KEYBOARD;
         let mut clsid = GUID::from_u128(0);
         let mut guid = GUID::from_u128(0);
@@ -842,4 +862,90 @@ pub fn restore_input_for_hkl(hkl: isize) -> bool {
         }
     }
     ok
+}
+
+/// 读 HKCU 用户输入法列表里某语言启用的第一个 TIP：
+/// `HKCU\Control Panel\International\User Profile\<lang_key>` 的值名形如 `0804:{CLSID}{GUID}`。
+fn enabled_tip_for_lang(lang_key: &str, lang_hex: &str) -> Option<(GUID, GUID)> {
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegEnumValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
+    };
+    let sub = wide(&format!(
+        r"Control Panel\International\User Profile\{lang_key}"
+    ));
+    let mut h = HKEY::default();
+    unsafe {
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(sub.as_ptr()),
+            None,
+            KEY_READ,
+            &mut h,
+        )
+        .ok()
+        .ok()?;
+    }
+    let mut out = None;
+    let mut idx = 0u32;
+    loop {
+        let mut name = vec![0u16; 256];
+        let mut len = name.len() as u32;
+        let r = unsafe {
+            RegEnumValueW(
+                h,
+                idx,
+                Some(windows::core::PWSTR(name.as_mut_ptr())),
+                &mut len,
+                None,
+                None,
+                None,
+                None,
+            )
+        };
+        if r.0 != 0 {
+            break;
+        }
+        let s = String::from_utf16_lossy(&name[..len as usize]);
+        if let Some(rest) = s.strip_prefix(&format!("{lang_hex}:")) {
+            if let Some(pair) = split_guid_pair(rest) {
+                out = Some(pair);
+                break;
+            }
+        }
+        idx += 1;
+    }
+    unsafe {
+        let _ = RegCloseKey(h);
+    }
+    out
+}
+
+fn split_guid_pair(s: &str) -> Option<(GUID, GUID)> {
+    let close = s.find('}')?;
+    let a = &s[..=close];
+    let rest = s[close + 1..].trim_start();
+    let close2 = rest.find('}')?;
+    let b = &rest[..=close2];
+    Some((parse_guid_str(a)?, parse_guid_str(b)?))
+}
+
+fn parse_guid_str(s: &str) -> Option<GUID> {
+    let t: String = s.chars().filter(|c| *c != '{' && *c != '}').collect();
+    let p: Vec<&str> = t.split('-').collect();
+    if p.len() != 5 {
+        return None;
+    }
+    let d1 = u32::from_str_radix(p[0], 16).ok()?;
+    let d2 = u16::from_str_radix(p[1], 16).ok()?;
+    let d3 = u16::from_str_radix(p[2], 16).ok()?;
+    let hex: String = p[3].chars().chain(p[4].chars()).collect();
+    if hex.len() != 12 {
+        return None;
+    }
+    let mut d4 = [0u8; 8];
+    for i in 0..6 {
+        d4[i * 2] = u8::from_str_radix(&hex[i * 2..i * 2 + 1], 16).ok()? * 16
+            + u8::from_str_radix(&hex[i * 2 + 1..i * 2 + 2], 16).ok()?;
+    }
+    Some(GUID::from_values(d1, d2, d3, d4))
 }

@@ -6,7 +6,7 @@
 //! - 噪声底 = 帧 RMS 的 15 分位；
 //! - 阈值 = max(噪声底 * 1.8, 0.0025)；
 //! - 浊音帧 = RMS > 阈值 && 过零率 < 0.22 && 60–400Hz 归一化自相关 > 0.45；
-//! - voiced_ms >= 160ms 才放行。
+//! - 放行：voiced_ms >= 160ms；或短促但响度够的一句（voiced_ms >= 60 && peak >= 0.03 && active_ms >= 80）。
 
 /// 门禁分析结果。trim 索引基于传入 `analyze` 的原始采样率。
 #[derive(Debug, Clone)]
@@ -288,7 +288,9 @@ pub fn analyze(samples: &[f32], rate: u32) -> Gate {
         trim_start,
         trim_end: trim_end.max(trim_start),
         max_corr,
-        accepted: voiced_ms >= 160,
+        // 短促但有声的一句（如“好”“对”）常只有 60–150ms 浊音，只看 voiced_ms 会误拒；
+        // 补一条“响度够 + 有活动 + 有点浊音”的旁路；白噪/敲击/嗡声峰值或浊音不够仍被拒。
+        accepted: voiced_ms >= 160 || (voiced_ms >= 60 && peak >= 0.03 && active_ms >= 80),
     }
 }
 
