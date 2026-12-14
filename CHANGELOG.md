@@ -57,6 +57,7 @@
 
 ### Added
 
+- **TSF 输入法式上屏（T74，ADR-027）**：自研最小 TSF 文本服务 `crates/voicelet-ime`（`voicelet_ime.dll`：CLSID/TIP 注册 + 激活线程隐藏窗口 + 命名管道 `\\.\pipe\VoiceletIme2` 双向 hello/ack + `ITfInsertAtSelection` 提交）。`src/ime_delivery.rs`：定稿上屏时记录前台 `GetKeyboardLayout` 的 HKL → `ActivateProfile(FORSESSION)` 临时切到 Voicelet IME → 等目标 pid 客户端并发帧 → 等 ack → 按 HKL 还原（中文回 `GetDefaultLanguageProfile(0x0804)` TIP；英文键盘用 `WM_INPUTLANGCHANGEREQUEST`）。换行/无 HKL/无 TSF 客户端/超时自动回退原剪贴板路径。真机：Edge 提交 34 字 12–187ms（中/英还原均正确）、记事本 21ms、cmd 回退 58ms；`cargo test --release` 135 全过；`app/ui/` 零改动；证据 `docs/evidence/2026-12-15-ime-delivery/`。
 - **还原后重做（2026-12-15）**：上一轮（12-14）动效/纠错回归被否，master 还原到 `v0.2.1-beta.2`（`d8fc098`）后以 beta.2 为基线重做流式主识别与长语音，并重新真机验证（原改动存档于 `wip/2026-12-14-quick-stream-archive`）。真机 E2E：短句 5.06s → 34 字、热词纠错 3 处、`stop→paste 56ms`；50.26s → 191 字 133ms；112.6s → 421 字 122ms；无 Qwen 重跑、无 `Language.`、无分段。动效零改动（`app/ui/` 与 beta.2 零差异）。
 - **热键抬起补偿（BUG-102）**：`about_to_wait` 每 33ms 用 `GetAsyncKeyState` 校验物理键状态；录音满 800ms 后连续 15 次（约 500ms）读到已松开即补发 `StopRec`，并写 `[hotkey] 抬起事件丢失（物理键已松开 495ms），补发 StopRec`。**自检门禁**：按下初期就读不到异步键状态时永久禁用补偿并留日志，注入/虚拟键盘/远程桌面环境不会误停。悬浮球/托盘启动的录音不参与。
 - **热键与流式取证日志**：`[hotkey] DOWN/UP vk=… was_down=… other=…`（独立线程写盘，钩子回调不碰 IO）；`[stream] … 第一帧音频 Xms（声卡到流）`、`[stream] … 首字 Yms（声卡 A + 模型 B）`、每秒 `[stream] heartbeat seq audio last_text`。
