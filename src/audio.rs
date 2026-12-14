@@ -17,6 +17,9 @@ pub struct Recorder {
     /// 实时预览 tap：录音回调只 try_send，绝不阻塞声卡线程。
     tap: Arc<Mutex<Option<SyncSender<AudioChunk>>>>,
     tap_seq: Arc<AtomicU64>,
+    /// 长音频分段 tap；与预览 tap 独立，只在无预览模式使用。
+    seg_tap: Arc<Mutex<Option<SyncSender<AudioChunk>>>>,
+    seg_seq: Arc<AtomicU64>,
     dropped: Arc<AtomicU64>,
     pub rate: u32,
     /// 创建时使用的设备偏好（配置原值），用于判断"设置里换了设备"
@@ -84,11 +87,15 @@ impl Recorder {
         let buf = Arc::new(Mutex::new(Vec::<f32>::new()));
         let tap = Arc::new(Mutex::new(None::<SyncSender<AudioChunk>>));
         let tap_seq = Arc::new(AtomicU64::new(0));
+        let seg_tap = Arc::new(Mutex::new(None::<SyncSender<AudioChunk>>));
+        let seg_seq = Arc::new(AtomicU64::new(0));
         let dropped = Arc::new(AtomicU64::new(0));
         let recording = Arc::new(Mutex::new(false));
         let b2 = buf.clone();
         let t2 = tap.clone();
         let t3 = tap_seq.clone();
+        let t4 = seg_tap.clone();
+        let t5 = seg_seq.clone();
         let d3 = dropped.clone();
         let r2 = recording.clone();
         let err_fn = |e| eprintln!("audio stream error: {e}");
@@ -107,6 +114,15 @@ impl Recorder {
             if let Some(tx) = t2.lock().unwrap().as_ref() {
                 let chunk = AudioChunk {
                     seq: t3.load(Ordering::Relaxed),
+                    samples: mono.clone(),
+                };
+                if tx.try_send(chunk).is_err() {
+                    d3.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            if let Some(tx) = t4.lock().unwrap().as_ref() {
+                let chunk = AudioChunk {
+                    seq: t5.load(Ordering::Relaxed),
                     samples: mono,
                 };
                 if tx.try_send(chunk).is_err() {
@@ -144,6 +160,8 @@ impl Recorder {
             buf,
             tap,
             tap_seq,
+            seg_tap,
+            seg_seq,
             dropped,
             rate,
             pref: dev_pref.to_string(),
@@ -153,6 +171,10 @@ impl Recorder {
     pub fn set_tap(&self, tx: Option<SyncSender<AudioChunk>>, seq: u64) {
         self.tap_seq.store(seq, Ordering::Relaxed);
         *self.tap.lock().unwrap() = tx;
+    }
+    pub fn set_seg_tap(&self, tx: Option<SyncSender<AudioChunk>>, seq: u64) {
+        self.seg_seq.store(seq, Ordering::Relaxed);
+        *self.seg_tap.lock().unwrap() = tx;
     }
     pub fn take_dropped(&self) -> u64 {
         self.dropped.swap(0, Ordering::Relaxed)

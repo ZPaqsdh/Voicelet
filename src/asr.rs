@@ -35,6 +35,25 @@ pub struct Asr {
     pub threads: u32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Caps {
+    pub target_ms: u32,
+    pub max_ms: u32,
+}
+
+/// 长音频能力来自唯一的模型注册表；未知引擎按“不分块”处理。
+pub fn caps(engine: &str) -> Caps {
+    download::spec(engine)
+        .map(|s| Caps {
+            target_ms: s.segment_target_ms,
+            max_ms: s.segment_max_ms,
+        })
+        .unwrap_or(Caps {
+            target_ms: 0,
+            max_ms: 0,
+        })
+}
+
 impl Asr {
     /// 按引擎定位运行时与模型；模型目录取 config.model_dir 下满足该引擎必需文件的子目录。
     pub fn locate(root: &Path, model_dir: &Path, engine: &str) -> anyhow::Result<Self> {
@@ -185,10 +204,7 @@ fn run_child_with_timeout(
             let _ = child.wait();
             let _ = std::fs::remove_file(&out_path);
             let _ = std::fs::remove_file(&err_path);
-            anyhow::bail!(
-                "识别超时（{}秒）· 已停止，未上屏；请拆短再试",
-                timeout.as_secs()
-            );
+            anyhow::bail!("识别超时（{}秒）· 已停止，未上屏", timeout.as_secs());
         }
         std::thread::sleep(ASR_POLL_INTERVAL);
     };
@@ -206,6 +222,127 @@ pub struct Recognition {
     pub tokens: Vec<String>,
     pub ts: Vec<f32>,
     pub ms: u64,
+}
+
+pub struct Part {
+    pub rec: Recognition,
+    pub offset_ms: u64,
+}
+
+/// 把同一句的多个块按顺序拼成一次 Recognition；时间戳按块起点偏移。
+/// 任一块缺少 tokens/ts 或长度不一致时，整句放弃时间戳，让 textnorm 走文本标点降级。
+pub fn stitch(parts: &[Part]) -> Recognition {
+    let mut out = Recognition::default();
+    let mut keep_ts = true;
+    for part in parts {
+        if !out.text.is_empty() {
+            let prev = out.text.chars().last();
+            let next = part.rec.text.chars().next();
+            if let (Some(a), Some(b)) = (prev, next) {
+                if a.is_ascii_alphanumeric() && b.is_ascii_alphanumeric() {
+                    out.text.push(' ');
+                }
+            }
+        }
+        out.text.push_str(part.rec.text.trim());
+        out.ms = out.ms.saturating_add(part.rec.ms);
+        if part.rec.tokens.len() != part.rec.ts.len() {
+            keep_ts = false;
+        }
+        let offset = part.offset_ms as f32 / 1000.0;
+        out.tokens.extend(part.rec.tokens.iter().cloned());
+        out.ts.extend(part.rec.ts.iter().map(|t| t + offset));
+    }
+    if !keep_ts {
+        out.tokens.clear();
+        out.ts.clear();
+    }
+    out
+}
+
+impl Asr {
+    /// 无预览文本时对超长音频串行分块识别；块在停顿处切，结果按时间偏移拼接。
+    pub fn recognize_segmented(
+        &self,
+        samples16: &[f32],
+        temp_dir: &Path,
+        caps: Caps,
+    ) -> anyhow::Result<Recognition> {
+        if caps.max_ms == 0 || samples16.len() <= caps.max_ms as usize * 16 {
+            return Ok(Recognition::default());
+        }
+        std::fs::create_dir_all(temp_dir)?;
+        let rate = 16000u32;
+        let mut parts = Vec::new();
+        let mut from = 0usize;
+        let mut idx = 0usize;
+        while from < samples16.len() {
+            let remaining = samples16.len() - from;
+            if remaining <= caps.max_ms as usize * 16 {
+                let path = temp_dir.join(format!("seg-{}-{idx}.wav", std::process::id()));
+                write_wav(&path, &samples16[from..], rate)?;
+                if let Ok(rec) = self.recognize_full(&path) {
+                    if !rec.text.trim().is_empty() && !degenerate(&rec.text) {
+                        parts.push(Part {
+                            rec,
+                            offset_ms: from as u64 * 1000 / rate as u64,
+                        });
+                    }
+                }
+                let _ = std::fs::remove_file(&path);
+                break;
+            }
+            let cut = crate::vad::find_cut(samples16, rate, from, caps.target_ms, caps.max_ms, 300)
+                .unwrap_or(crate::vad::Cut {
+                    at: samples16.len(),
+                    forced: true,
+                });
+            let at = cut.at.min(samples16.len());
+            if at <= from {
+                break;
+            }
+            let path = temp_dir.join(format!("seg-{}-{idx}.wav", std::process::id()));
+            write_wav(&path, &samples16[from..at], rate)?;
+            if let Ok(rec) = self.recognize_full(&path) {
+                if !rec.text.trim().is_empty() && !degenerate(&rec.text) {
+                    parts.push(Part {
+                        rec,
+                        offset_ms: from as u64 * 1000 / rate as u64,
+                    });
+                }
+            }
+            let _ = std::fs::remove_file(&path);
+            from = at;
+            idx += 1;
+        }
+        let out = stitch(&parts);
+        if out.text.trim().is_empty() {
+            anyhow::bail!("分段识别无有效结果");
+        }
+        Ok(out)
+    }
+}
+
+/// 模型在超长/异常音频上可能只吐语言标签；这类文本不能进入上屏链路。
+pub fn degenerate(text: &str) -> bool {
+    let t = text
+        .trim()
+        .trim_end_matches(|c| c == '.' || c == '。' || c == ':' || c == '：')
+        .trim()
+        .to_ascii_lowercase();
+    t == "language" || t == "lang" || t == "languages"
+}
+
+/// Qwen 长音频的退化判定：只有 language、输出过短，或明显短于预览。
+pub fn long_audio_degenerate(engine: &str, audio_ms: u64, raw: &str, preview_chars: usize) -> bool {
+    if engine != "qwen" || audio_ms < 28_000 {
+        return false;
+    }
+    if degenerate(raw) {
+        return true;
+    }
+    let chars = raw.trim().chars().filter(|c| !c.is_whitespace()).count();
+    chars < 12 || (preview_chars >= 20 && chars * 4 < preview_chars * 3)
 }
 
 /// 解析 sherpa-onnx 最后一行 JSON；tokens/timestamps 缺失时返回空数组。
@@ -524,5 +661,106 @@ mod tests {
         let (st, out, _err, _ms) = run_child_with_timeout(cmd, Duration::from_secs(5)).unwrap();
         assert!(st.success());
         assert!(String::from_utf8_lossy(&out).contains("hello"));
+    }
+
+    #[test]
+    fn caps_match_model_specs() {
+        assert_eq!(
+            caps("qwen"),
+            Caps {
+                target_ms: 15_000,
+                max_ms: 20_000
+            }
+        );
+        assert_eq!(caps("sensevoice").max_ms, 48_000);
+        assert_eq!(caps("firered").max_ms, 48_000);
+        assert_eq!(caps("preview").max_ms, 0);
+        assert_eq!(caps("unknown").max_ms, 0);
+    }
+
+    #[test]
+    fn stitch_offsets_timestamps_and_joins_text() {
+        let a = Part {
+            rec: Recognition {
+                text: "你好".into(),
+                tokens: vec!["你".into(), "好".into()],
+                ts: vec![0.1, 0.3],
+                ms: 500,
+            },
+            offset_ms: 0,
+        };
+        let b = Part {
+            rec: Recognition {
+                text: "世界".into(),
+                tokens: vec!["世".into(), "界".into()],
+                ts: vec![0.2, 0.4],
+                ms: 700,
+            },
+            offset_ms: 1000,
+        };
+        let r = stitch(&[a, b]);
+        assert_eq!(r.text, "你好世界");
+        assert_eq!(r.ms, 1200);
+        assert_eq!(r.ts.len(), 4);
+        assert!((r.ts[2] - 1.2).abs() < 1e-6);
+        assert!((r.ts[3] - 1.4).abs() < 1e-6);
+    }
+
+    #[test]
+    fn stitch_adds_space_between_english_words_and_drops_bad_ts() {
+        let a = Part {
+            rec: Recognition {
+                text: "hello".into(),
+                tokens: vec!["hello".into()],
+                ts: vec![0.1],
+                ms: 100,
+            },
+            offset_ms: 0,
+        };
+        let b = Part {
+            rec: Recognition {
+                text: "world".into(),
+                tokens: vec!["world".into()],
+                ts: vec![],
+                ms: 100,
+            },
+            offset_ms: 200,
+        };
+        let r = stitch(&[a, b]);
+        assert_eq!(r.text, "hello world");
+        assert!(r.tokens.is_empty());
+        assert!(r.ts.is_empty());
+    }
+
+    #[test]
+    fn language_token_is_degenerate() {
+        assert!(degenerate("Language."));
+        assert!(degenerate("language"));
+        assert!(degenerate("Language:"));
+        assert!(!degenerate("语言"));
+        assert!(!degenerate("你好，Language 是什么"));
+    }
+
+    #[test]
+    fn qwen_long_audio_guards_degenerate_and_short_output() {
+        assert!(long_audio_degenerate("qwen", 59_710, "Language.", 170));
+        assert!(long_audio_degenerate(
+            "qwen",
+            38_760,
+            "这是一段被严重截断的结果",
+            167
+        ));
+        assert!(!long_audio_degenerate(
+            "qwen",
+            20_000,
+            "正常长度的识别结果",
+            20
+        ));
+        assert!(!long_audio_degenerate(
+            "sensevoice",
+            59_710,
+            "Language.",
+            170
+        ));
     }
 }

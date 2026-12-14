@@ -338,6 +338,17 @@ impl StreamOverlay {
         self.set_visible(false);
     }
 
+    /// 用户主动取消（纯修饰键热键 + 中途按了别的键）：先复位成“已取消”，
+    /// 半秒后再收起，避免预览框直接消失让人以为卡死。
+    pub fn cancel(&mut self) {
+        self.arm_cfg = None;
+        self.last_partial.clear();
+        self.last_draft.clear();
+        self.last_final = None;
+        self.eval("window.__pvCancel&&__pvCancel();");
+        self.schedule_hide(600);
+    }
+
     pub fn ensure_hidden(&self) {
         let _ = self.webview.set_visible(false);
     }

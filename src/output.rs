@@ -30,6 +30,31 @@ fn send_vk_checked(vk: u16, up: bool) -> u32 {
     unsafe { SendInput(&[inp], std::mem::size_of::<INPUT>() as i32) }
 }
 
+/// 把修饰键的“按下”状态清干净（只清物理上已松开的，用户真按着的不动）。
+///
+/// 为什么必须有这一步：目标窗口的修饰键状态是消息驱动的。热键若是纯修饰键
+/// （默认右 Alt），低层钩子会把它的按下/抬起都吞掉，前台窗口可能仍认为
+/// Alt/Ctrl 处于按下状态；这时注入 Ctrl+V 会变成 Alt+Ctrl+V、注入换行会变成
+/// Alt+Enter（浏览器/资源管理器里等于关窗口/关标签）。
+/// 粘字前后各清一次，代价是几个多余的 keyup，不会误伤。
+pub fn release_modifiers() {
+    // Ctrl(左/右) / Shift(左/右) / Alt(左/右) / Win(左/右) / Menu
+    const MODS: [u16; 11] = [
+        0x11, 0xA2, 0xA3, 0x10, 0xA0, 0xA1, 0x12, 0xA4, 0xA5, 0x5B, 0x5C,
+    ];
+    for vk in MODS {
+        let physically_down = unsafe {
+            (windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(vk as i32) as u16
+                & 0x8000)
+                != 0
+        };
+        if physically_down {
+            continue;
+        }
+        let _ = send_vk_checked(vk, true);
+    }
+}
+
 /// 需要真实按键（而不是 Unicode 字符）的控制字符。
 fn vk_for_char(ch: char) -> Option<u16> {
     match ch {
@@ -156,6 +181,8 @@ pub fn type_text_animated(
     profile: &SpeedProfile,
     mut on_progress: impl FnMut(usize, usize),
 ) -> Result<(), usize> {
+    // 逐字注入里换行/Tab 走的是真实 VK，修饰键残留会变成 Alt+Enter 等组合。
+    release_modifiers();
     let chars: Vec<char> = text.chars().collect();
     let total = chars.len();
     let timer = HiResTimer::new();
@@ -247,6 +274,36 @@ where
     }
 }
 
+/// 整段输出优先：先整体粘贴，失败才逐字注入。
+/// 长文不再逐字等待；按“一起输出”的用户体验要求，type 模式也先试整段。
+pub fn deliver_text_ordered<F, G>(
+    text: &str,
+    mode: &str,
+    fallback: bool,
+    mut paste_fn: G,
+    mut type_fn: F,
+) -> anyhow::Result<Delivery>
+where
+    F: FnMut(&str) -> Result<(), usize>,
+    G: FnMut(&str) -> anyhow::Result<()>,
+{
+    if mode == "clip" {
+        paste_fn(text)?;
+        return Ok(Delivery::Pasted);
+    }
+    match paste_fn(text) {
+        Ok(()) => Ok(Delivery::Pasted),
+        Err(paste_err) => {
+            if !fallback {
+                return Err(paste_err.context("整段粘贴失败（未开回退）"));
+            }
+            type_fn(text)
+                .map_err(|typed| anyhow::anyhow!("整段粘贴失败，逐字注入只完成 {typed} 字"))?;
+            Ok(Delivery::Typed)
+        }
+    }
+}
+
 /// 只写剪贴板，不发送 Ctrl+V（前台已切走时保留内容）。
 /// 剪贴板可能被其他程序长期占用；放到独立线程并限时，避免识别 worker 永久卡住。
 pub fn copy_text(text: &str) -> anyhow::Result<()> {
@@ -284,25 +341,8 @@ fn is_edit_like(hwnd: isize) -> bool {
     class == "edit" || class.starts_with("richedit") || class.contains("scintilla")
 }
 
-pub fn dismiss_alt_menu() {
-    for vk in [0x12u16, 0xA4, 0xA5] {
-        let _ = send_vk_checked(vk, true);
-    }
-    // Chrome/Edge 的 Alt 菜单会把焦点移到“设置及更多”；Esc 关闭菜单并还焦点。
-    let _ = send_vk_checked(0x1B, false);
-    let _ = send_vk_checked(0x1B, true);
-    std::thread::sleep(Duration::from_millis(40));
-}
-
 /// 只有标准编辑控件才发 WM_PASTE；浏览器顶层窗口会“成功”吞掉消息，必须走 Ctrl+V。
 pub fn paste_to_control(text: &str, hwnd: isize) -> anyhow::Result<()> {
-    paste_to_control_ex(text, hwnd, false)
-}
-
-pub fn paste_to_control_ex(text: &str, hwnd: isize, dismiss_menu: bool) -> anyhow::Result<()> {
-    if dismiss_menu {
-        dismiss_alt_menu();
-    }
     if hwnd != 0 && is_edit_like(hwnd) {
         copy_text(text)?;
         use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
@@ -319,25 +359,17 @@ pub fn paste_to_control_ex(text: &str, hwnd: isize, dismiss_menu: bool) -> anyho
             return Ok(());
         }
     }
-    paste_text_ex(text, false)
+    paste_text(text)
 }
 
-/// 剪贴板粘贴回退：写剪贴板 + 发送 Ctrl+V
+/// 剪贴板粘贴：写剪贴板 + 发送 Ctrl+V。
+/// 热键已被低层钩子吞掉，不会再有 Alt 落在目标窗口，无需补 Alt 抬起。
 pub fn paste_text(text: &str) -> anyhow::Result<()> {
-    paste_text_ex(text, false)
-}
-
-pub fn paste_text_ex(text: &str, dismiss_menu: bool) -> anyhow::Result<()> {
     copy_text(text)?;
-    if dismiss_menu {
-        dismiss_alt_menu();
-    } else {
-        // 热键是 Alt 时，目标窗口可能仍把 Alt 当作按下（菜单模式），
-        // 先补发 Alt 抬起，避免 Ctrl+V 变成 Alt+Ctrl+V。
-        for vk in [0x12u16, 0xA4, 0xA5] {
-            let _ = send_vk_checked(vk, true);
-        }
-    }
+    // 注入 Ctrl+V 之前把残留修饰键清掉：否则 Alt 还“按着”，
+    // 前台窗口收到的可能是 Alt+Ctrl+V，浏览器里会开菜单/丢焦点，
+    // 严重时组合键直接关掉窗口。
+    release_modifiers();
     // Ctrl down, V down/up, Ctrl up
     let vk = |v: u16, up: bool| {
         let flags = KEYBD_EVENT_FLAGS(if up { KEYEVENTF_KEYUP.0 } else { 0 });
@@ -360,6 +392,8 @@ pub fn paste_text_ex(text: &str, dismiss_menu: bool) -> anyhow::Result<()> {
     ok &= vk(0x56, false) > 0;
     ok &= vk(0x56, true) > 0;
     ok &= vk(0x11, true) > 0;
+    // 收尾再清一次：万一 Ctrl 抬起被吞，别把 Ctrl 的按下状态留给下一个按键。
+    release_modifiers();
     if !ok {
         anyhow::bail!("剪贴板已写入，但 Ctrl+V 注入失败");
     }
@@ -462,6 +496,51 @@ mod tests {
         .unwrap();
         assert_eq!(d, Delivery::Typed);
         assert!(pasted.is_empty());
+    }
+
+    #[test]
+    fn ordered_pastes_whole_text_first() {
+        let mut typed = Vec::new();
+        let d = deliver_text_ordered(
+            "hello world",
+            "type",
+            true,
+            |s: &str| {
+                assert_eq!(s, "hello world");
+                Ok(())
+            },
+            |s: &str| {
+                typed.push(s.to_string());
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(d, Delivery::Pasted);
+        assert!(typed.is_empty());
+    }
+
+    #[test]
+    fn ordered_falls_back_to_typing_when_paste_fails() {
+        let mut typed = Vec::new();
+        let d = deliver_text_ordered(
+            "abc",
+            "type",
+            true,
+            |_| anyhow::bail!("paste failed"),
+            |s: &str| {
+                typed.push(s.to_string());
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(d, Delivery::Typed);
+        assert_eq!(typed, vec!["abc"]);
+    }
+
+    #[test]
+    fn ordered_paste_failure_without_fallback_is_error() {
+        let r = deliver_text_ordered("abc", "type", false, |_| anyhow::bail!("no"), |_| Ok(()));
+        assert!(r.is_err());
     }
 
     #[test]

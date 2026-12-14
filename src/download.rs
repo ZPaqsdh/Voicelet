@@ -29,6 +29,10 @@ pub struct ModelSpec {
     pub required: &'static [&'static str],
     /// 模型目录名里的唯一标记；SenseVoice / FireRed 的文件名相同，必须靠目录名区分。
     pub marker: &'static str,
+    /// 长音频分块目标时长；0 = 不分块（流式预览）。
+    pub segment_target_ms: u32,
+    /// 单块硬上限；超过后必须切块。
+    pub segment_max_ms: u32,
 }
 
 pub const SENSEVOICE_SPEC: ModelSpec = ModelSpec {
@@ -40,6 +44,8 @@ pub const SENSEVOICE_SPEC: ModelSpec = ModelSpec {
     sha256: "7305f7905bfcf77fa0b39388a313f3da35c68d971661a65475b56fb2162c8e63",
     required: &["model.int8.onnx", "tokens.txt"],
     marker: "sense-voice",
+    segment_target_ms: 40_000,
+    segment_max_ms: 48_000,
 };
 
 pub const QWEN_SPEC: ModelSpec = ModelSpec {
@@ -58,6 +64,8 @@ pub const QWEN_SPEC: ModelSpec = ModelSpec {
         "tokenizer/merges.txt",
     ],
     marker: "qwen3-asr",
+    segment_target_ms: 15_000,
+    segment_max_ms: 20_000,
 };
 
 /// FireRedASR2 CTC int8：比 AED 版快、体积小，官方 sherpa-onnx release 直接可用。
@@ -76,6 +84,8 @@ pub const PREVIEW_SPEC: ModelSpec = ModelSpec {
         "tokens.txt",
     ],
     marker: "x-asr-160ms-streaming-zipformer-transducer-zh-en-int8",
+    segment_target_ms: 0,
+    segment_max_ms: 0,
 };
 
 pub const FIRERED_SPEC: ModelSpec = ModelSpec {
@@ -87,6 +97,8 @@ pub const FIRERED_SPEC: ModelSpec = ModelSpec {
     sha256: "1da8b737ecc5e29f36759a4460c754863e7c919a4ba325aea187331fbfc83274",
     required: &["model.int8.onnx", "tokens.txt"],
     marker: "fire-red-asr",
+    segment_target_ms: 40_000,
+    segment_max_ms: 48_000,
 };
 
 pub fn spec(engine: &str) -> Option<&'static ModelSpec> {

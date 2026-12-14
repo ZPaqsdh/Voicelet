@@ -1,0 +1,7 @@
+# GitHub 语言统计：主开发语言按 Rust 计算
+# 产品 UI 页面、设计稿原型、文档 HTML 是运行资源/归档，不计入语言统计
+app/ui/*.html linguist-detectable=false
+app/ui/*.js linguist-detectable=false
+prototype-html/** linguist-vendored
+docs/**/*.html linguist-vendored
+verify/*.js linguist-detectable=false

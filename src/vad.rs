@@ -43,6 +43,92 @@ pub fn preview_rescue(preview_text: &str, peak: f32) -> bool {
             >= 2
 }
 
+/// 长音频切块点：`at` 是绝对采样索引；`forced=true` 表示没找到足够静音。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cut {
+    pub at: usize,
+    pub forced: bool,
+}
+
+/// 从 `from` 开始找下一块的切点：优先在 300ms 左右的非活跃（低 RMS）停留处切。
+/// 只用于分块，不做识别；rate 可以是设备率，调用方负责重采样。
+pub fn find_cut(
+    samples: &[f32],
+    rate: u32,
+    from: usize,
+    target_ms: u32,
+    max_ms: u32,
+    silence_ms: u32,
+) -> Option<Cut> {
+    if rate == 0 || from >= samples.len() || target_ms == 0 || max_ms <= target_ms {
+        return None;
+    }
+    let win = ((rate as u64 * 30 / 1000).max(16)) as usize;
+    let hop = ((rate as u64 * 10 / 1000).max(1)) as usize;
+    let start_frame = from;
+    let end = samples
+        .len()
+        .min(from + (rate as u64 * max_ms as u64 / 1000) as usize);
+    if end.saturating_sub(start_frame) < (rate as u64 * target_ms as u64 / 1000) as usize {
+        return None;
+    }
+    let mut rms = Vec::new();
+    let mut s = start_frame;
+    while s + win <= end {
+        let seg = &samples[s..s + win];
+        let v = (seg.iter().map(|x| x * x).sum::<f32>() / win as f32).sqrt();
+        rms.push(v);
+        s += hop;
+    }
+    if rms.is_empty() {
+        return None;
+    }
+    let mut sorted = rms.clone();
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    // 切点找的是“相对停顿”，用 5 分位而不是门禁的 15 分位：
+    // 长语音里静音可能不足 15%，15 分位会被浊音抬起来。
+    let floor = sorted[((sorted.len() as f32 * 0.05) as usize).min(sorted.len() - 1)];
+    let max_rms = *sorted.last().unwrap_or(&0.0);
+    if max_rms <= 0.0 || floor > max_rms * 0.8 {
+        return Some(Cut {
+            at: end,
+            forced: true,
+        });
+    }
+    let threshold = (floor * 1.3).max(max_rms * 0.15).max(0.0025);
+    let min_frames = ((silence_ms as usize) / 10).max(1);
+    let target_frames = (target_ms as usize) / 10;
+    let mut run_start = None;
+    let mut run_len = 0usize;
+    for (i, v) in rms.iter().enumerate() {
+        let quiet = *v <= threshold;
+        if quiet {
+            if run_start.is_none() {
+                run_start = Some(i);
+                run_len = 0;
+            }
+            run_len += 1;
+        } else {
+            if i >= target_frames && run_len >= min_frames {
+                let at = start_frame + (run_start.unwrap() + run_len / 2) * hop;
+                return Some(Cut { at, forced: false });
+            }
+            run_start = None;
+            run_len = 0;
+        }
+    }
+    if let Some(rs) = run_start {
+        if rms.len() >= target_frames && run_len >= min_frames {
+            let at = start_frame + (rs + run_len / 2) * hop;
+            return Some(Cut { at, forced: false });
+        }
+    }
+    Some(Cut {
+        at: end,
+        forced: true,
+    })
+}
+
 /// 分析一段 16k（或任意采样率）单声道音频。
 pub fn analyze(samples: &[f32], rate: u32) -> Gate {
     let peak = samples.iter().fold(0f32, |m, v| m.max(v.abs()));
@@ -428,5 +514,33 @@ mod tests {
         assert!(!preview_rescue("", 0.02));
         assert!(!preview_rescue("嗯", 0.02));
         assert!(!preview_rescue("你好", 0.001));
+    }
+
+    #[test]
+    fn find_cut_prefers_a_natural_pause() {
+        let rate = 16000;
+        let mut samples = synth_voiced(rate, 8.0, 220.0);
+        samples.extend_from_slice(&vec![0.0; rate as usize / 2]);
+        samples.extend_from_slice(&synth_voiced(rate, 4.0, 220.0));
+        let cut = find_cut(&samples, rate, 0, 6000, 12000, 300).unwrap();
+        assert!(!cut.forced);
+        let at_ms = cut.at as u32 * 1000 / rate;
+        assert!((8000..=8700).contains(&at_ms), "at_ms={at_ms}");
+    }
+
+    #[test]
+    fn find_cut_forces_at_max_without_a_pause() {
+        let rate = 16000;
+        let samples = synth_voiced(rate, 10.0, 220.0);
+        let cut = find_cut(&samples, rate, 0, 6000, 8000, 300).unwrap();
+        assert!(cut.forced);
+        assert_eq!(cut.at, rate as usize * 8);
+    }
+
+    #[test]
+    fn find_cut_ignores_short_audio() {
+        let rate = 16000;
+        let samples = synth_voiced(rate, 2.0, 220.0);
+        assert!(find_cut(&samples, rate, 0, 6000, 12000, 300).is_none());
     }
 }

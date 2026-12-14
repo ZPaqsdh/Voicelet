@@ -7,6 +7,7 @@ use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TryRecvError};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -22,6 +23,9 @@ pub struct PartialResult {
     pub tokens: Vec<String>,
     pub timestamps: Vec<f32>,
 }
+
+/// 流式终稿槽的条目：录音段 seq + 终稿（text/tokens/ts）。
+pub type StreamFinal = (u64, PartialResult);
 
 /// 当前推荐的低延迟中英预览模型（X-ASR 160ms，int8，约 134MB）。
 pub const PREVIEW_MODEL_MARKER: &str = "x-asr-160ms-streaming-zipformer-transducer-zh-en-int8";
@@ -371,14 +375,14 @@ impl LiveAsr {
         self.partial_result(stream).text
     }
 
-    pub fn finish(&self, stream: &LiveStream) -> String {
+    pub fn finish(&self, stream: &LiveStream) -> PartialResult {
         unsafe {
             (self.input_finished)(stream.ptr);
             while (self.is_ready)(self.recognizer, stream.ptr) != 0 {
                 (self.decode_stream)(self.recognizer, stream.ptr);
             }
         }
-        self.partial(stream)
+        self.partial_result(stream)
     }
 }
 
@@ -416,12 +420,17 @@ pub struct LivePreview {
 }
 
 impl LivePreview {
-    pub fn spawn(root: PathBuf, model_dir: PathBuf, tx: Sender<crate::Cmd>) -> Self {
+    pub fn spawn(
+        root: PathBuf,
+        model_dir: PathBuf,
+        tx: Sender<crate::Cmd>,
+        final_slot: Arc<Mutex<Option<StreamFinal>>>,
+    ) -> Self {
         let (audio_tx, audio_rx) = mpsc::sync_channel::<AudioChunk>(1024);
         let (ctrl_tx, ctrl_rx) = mpsc::channel::<LiveCmd>();
         let join = std::thread::Builder::new()
             .name("minivoco-live-asr".into())
-            .spawn(move || live_worker(root, model_dir, tx, audio_rx, ctrl_rx))
+            .spawn(move || live_worker(root, model_dir, tx, audio_rx, ctrl_rx, final_slot))
             .ok();
         Self {
             audio_tx,
@@ -463,6 +472,7 @@ fn live_worker(
     tx: Sender<crate::Cmd>,
     audio_rx: Receiver<AudioChunk>,
     ctrl_rx: Receiver<LiveCmd>,
+    final_slot: Arc<Mutex<Option<StreamFinal>>>,
 ) {
     let asr = match LiveAsr::load(&root, &model_dir) {
         Ok(a) => {
@@ -486,6 +496,12 @@ fn live_worker(
     let mut last_text = String::new();
     let mut last_at = Instant::now() - Duration::from_secs(1);
     let mut pending: Option<LiveCmd> = None;
+    // 首字延迟拆解：Start → 第一帧音频（声卡）→ 第一个字（模型）。
+    let mut rec_start_at = Instant::now();
+    let mut audio_ms: u64 = 0;
+    let mut first_chunk_ms: Option<u128> = None;
+    let mut first_text_ms: Option<u128> = None;
+    let mut last_beat = Instant::now();
     loop {
         // 先处理 Start/Stop，再喂音频。快速“停-再按”时，新 seq 的
         // 音频只能进新 stream，不能把旧 stream 的尾巴和新句开头混在一起。
@@ -502,13 +518,21 @@ fn live_worker(
                 LiveCmd::Start { seq: s, rate: r } => {
                     if let Some(old) = stream.take() {
                         drain_audio(&asr, &old, seq, rate, &audio_rx);
-                        let text = asr.finish(&old);
-                        let _ = tx.send(crate::Cmd::PreviewFinished { seq, text });
+                        let r = asr.finish(&old);
+                        if let Ok(mut slot) = final_slot.lock() {
+                            *slot = Some((seq, r.clone()));
+                        }
+                        let _ = tx.send(crate::Cmd::PreviewFinished { seq, text: r.text });
                     }
                     seq = s;
                     rate = r;
                     last_text.clear();
                     last_at = Instant::now() - Duration::from_secs(1);
+                    rec_start_at = Instant::now();
+                    audio_ms = 0;
+                    first_chunk_ms = None;
+                    first_text_ms = None;
+                    last_beat = Instant::now();
                     match asr.start() {
                         Ok(st) => {
                             stream = Some(st);
@@ -531,8 +555,11 @@ fn live_worker(
                     }
                     if let Some(st) = stream.take() {
                         drain_audio(&asr, &st, seq, rate, &audio_rx);
-                        let text = asr.finish(&st);
-                        let _ = tx.send(crate::Cmd::PreviewFinished { seq, text });
+                        let r = asr.finish(&st);
+                        if let Ok(mut slot) = final_slot.lock() {
+                            *slot = Some((seq, r.clone()));
+                        }
+                        let _ = tx.send(crate::Cmd::PreviewFinished { seq, text: r.text });
                     }
                 }
                 LiveCmd::Shutdown => return,
@@ -547,6 +574,18 @@ fn live_worker(
                             continue;
                         }
                         got = true;
+                        if first_chunk_ms.is_none() {
+                            first_chunk_ms = Some(rec_start_at.elapsed().as_millis());
+                            let _ = crate::append_log(
+                                &root,
+                                &format!(
+                                    "[{}] [stream] seq={seq} 第一帧音频 {}ms（声卡到流）",
+                                    crate::now_cn().0,
+                                    first_chunk_ms.unwrap_or(0)
+                                ),
+                            );
+                        }
+                        audio_ms += (chunk.samples.len() as u64 * 1000) / u64::from(rate.max(1));
                         asr.push(st, rate, &chunk.samples);
                     }
                     Err(TryRecvError::Empty) | Err(TryRecvError::Disconnected) => break,
@@ -558,6 +597,19 @@ fn live_worker(
                     && part.text != last_text
                     && last_at.elapsed() >= Duration::from_millis(70)
                 {
+                    if first_text_ms.is_none() {
+                        first_text_ms = Some(rec_start_at.elapsed().as_millis());
+                        let _ = crate::append_log(
+                            &root,
+                            &format!(
+                                "[{}] [stream] seq={seq} 首字 {}ms（声卡 {}ms + 模型 {}ms）",
+                                crate::now_cn().0,
+                                first_text_ms.unwrap_or(0),
+                                first_chunk_ms.unwrap_or(0),
+                                first_text_ms.unwrap_or(0) - first_chunk_ms.unwrap_or(0)
+                            ),
+                        );
+                    }
                     let _ = tx.send(crate::Cmd::PreviewPartial {
                         seq,
                         text: part.text.clone(),
@@ -567,6 +619,20 @@ fn live_worker(
                     last_text = part.text;
                     last_at = Instant::now();
                 }
+            }
+            // 心跳：每秒一行，录音还在但不出字时（2026-12-14 卡死）能直接看出
+            // 是音频没到、还是模型不吐字。
+            if last_beat.elapsed() >= Duration::from_millis(1000) {
+                last_beat = Instant::now();
+                let _ = crate::append_log(
+                    &root,
+                    &format!(
+                        "[{}] [stream] heartbeat seq={seq} audio={}ms last_text={}ms ago",
+                        crate::now_cn().0,
+                        audio_ms,
+                        last_at.elapsed().as_millis()
+                    ),
+                );
             }
         }
         let wait = if stream.is_some() {
@@ -665,7 +731,7 @@ pub fn spike(wav: &Path, root: &Path, model_dir: &Path, chunk_ms: u64) -> anyhow
         }
         idx = end;
     }
-    let final_text = asr.finish(&stream);
+    let final_res = asr.finish(&stream);
     let elapsed = t0.elapsed();
     let decode_s = decode_ns as f64 / 1_000_000_000.0;
     Ok(json!({
@@ -676,7 +742,7 @@ pub fn spike(wav: &Path, root: &Path, model_dir: &Path, chunk_ms: u64) -> anyhow
         "first_partial_ms": first_partial_ms,
         "partial_count": partials.len(),
         "partials": partials,
-        "final": final_text,
+        "final": final_res.text,
         "elapsed_ms": elapsed.as_millis(),
         "decode_ms": (decode_ns / 1_000_000) as u64,
         "rtf": if audio_dur > 0.0 { decode_s / audio_dur } else { 0.0 },

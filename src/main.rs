@@ -10,6 +10,7 @@ mod correct;
 mod download;
 mod lexicon;
 mod live_asr;
+mod long_asr;
 mod orb;
 mod output;
 mod preflight;
@@ -23,7 +24,7 @@ use std::collections::{HashSet, VecDeque};
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicUsize, Ordering as AO};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::OnceLock;
 use std::sync::{Arc, Mutex};
 use tray_icon::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -196,6 +197,8 @@ struct QueuedUtterance {
     seq: u64,
     preview_text: String,
     hotwords: Vec<config::Hotword>,
+    long_rx: Option<Receiver<long_asr::LongMsg>>,
+    final_slot: Option<Arc<std::sync::Mutex<Option<live_asr::StreamFinal>>>>,
 }
 
 struct PendingPaste {
@@ -235,8 +238,10 @@ struct App {
     /// 不能按 tick 次数无脑 evaluate_script，否则会形成"eval→消息→再 eval"风暴。
     level_next: Option<std::time::Instant>,
     orb_drag_base: Option<(i32, i32)>,
-    /// 实时预览 worker；只在 desktop_preview 开启时创建。
+    /// 实时预览 worker；模型就绪时常驻，识别与展示解耦。
     live: Option<live_asr::LivePreview>,
+    /// 流式终稿槽：录音段 seq + text/tokens/ts；离线 worker 优先取它，取不到才走离线识别。
+    final_slot: Arc<std::sync::Mutex<Option<live_asr::StreamFinal>>>,
     preview_seq: u64,
     last_preview: String,
     preview_armed_at: Option<std::time::Instant>,
@@ -247,9 +252,13 @@ struct App {
     preview_target: isize,
     preview_anim: String,
     preview_paste_result: Option<(bool, String)>,
+    /// 本次松手时刻，用于记录“松手→上屏”真实耗时（流式快路径证据）。
+    stop_at: Option<std::time::Instant>,
     preview_demo: bool,
     /// 本次录音开始时的热词+启用包快照；预览和定稿共用，避免中途开关包漂移。
     session_hotwords: Vec<config::Hotword>,
+    rec_seq: u64,
+    long: Option<long_asr::LongSession>,
 }
 
 impl Shared {
@@ -372,9 +381,6 @@ impl App {
 
     fn prewarm_preview(&mut self) {
         let cfg = self.shared.cfg.lock().unwrap().clone();
-        if !cfg.settings.desktop_preview {
-            return;
-        }
         let model_dir = cfg.model_dir(&self.shared.root);
         let Some(model) = live_asr::find_preview_model(&model_dir) else {
             return;
@@ -395,6 +401,7 @@ impl App {
             self.shared.program_root.clone(),
             model_dir,
             self.tx.clone(),
+            self.final_slot.clone(),
         ));
     }
 
@@ -644,6 +651,7 @@ impl App {
         self.preview_send_started = false;
         self.preview_pasted = false;
         self.preview_paste_result = None;
+        self.stop_at = None;
         self.preview_armed_at = Some(std::time::Instant::now());
         if let Some(s) = &mut self.stream {
             s.show_arm(&stream::ArmCfg {
@@ -756,16 +764,10 @@ impl App {
             return;
         }
         let focus = caret::focus_hwnd(target).unwrap_or(0);
-        let alt_only = {
-            let c = self.shared.cfg.lock().unwrap();
-            let hk = &c.settings.hotkey;
-            (hk.code == "AltLeft" || hk.code == "AltRight")
-                && hk.mods.iter().all(|m| m == "Alt" || m.starts_with("Alt"))
-        };
         let res = if focus != 0 {
-            output::paste_to_control_ex(&text, focus, alt_only)
+            output::paste_to_control(&text, focus)
         } else {
-            output::paste_text_ex(&text, alt_only)
+            output::paste_text(&text)
         };
         match res {
             Ok(()) => {
@@ -774,6 +776,16 @@ impl App {
             Err(e) => {
                 self.preview_paste_result = Some((false, format!("粘贴失败：{e}")));
             }
+        }
+        if let Some(t0) = self.stop_at.take() {
+            let _ = append_log(
+                &self.shared.root,
+                &format!(
+                    "[{}] [quick] stop\u{2192}paste {}ms",
+                    now_cn().0,
+                    t0.elapsed().as_millis()
+                ),
+            );
         }
     }
 
@@ -818,12 +830,6 @@ impl App {
             self.schedule_drain();
             return;
         }
-        let alt_only = {
-            let c = self.shared.cfg.lock().unwrap();
-            let hk = &c.settings.hotkey;
-            (hk.code == "AltLeft" || hk.code == "AltRight")
-                && hk.mods.iter().all(|m| m == "Alt" || m.starts_with("Alt"))
-        };
         while let Some(p) = self.pending_pastes.pop_front() {
             let fg = caret::foreground_hwnd();
             if fg == 0 {
@@ -836,9 +842,9 @@ impl App {
             }
             let focus = caret::focus_hwnd(fg).unwrap_or(0);
             let res = if focus != 0 {
-                output::paste_to_control_ex(&p.text, focus, alt_only)
+                output::paste_to_control(&p.text, focus)
             } else {
-                output::paste_text_ex(&p.text, alt_only)
+                output::paste_text(&p.text)
             };
             match res {
                 Ok(()) => {
@@ -1293,24 +1299,42 @@ impl ApplicationHandler<Cmd> for App {
             }
             Cmd::CancelRec => {
                 use std::sync::atomic::Ordering;
-                if self.shared.rec_active.swap(false, Ordering::SeqCst) {
+                HK_DOWN.store(false, Ordering::SeqCst);
+                REC_FROM_HOTKEY.store(false, Ordering::SeqCst);
+                HK_RELEASE_TICKS.store(0, Ordering::SeqCst);
+                REC_TICKS.store(0, Ordering::SeqCst);
+                let was_active = self.shared.rec_active.swap(false, Ordering::SeqCst);
+                if was_active {
                     let g = self.shared.rec.lock().unwrap();
                     if let Some(r) = g.as_ref() {
                         let _ = r.stop();
                     }
                     drop(g);
                     self.eval("__realState('idle')");
+                    // 预览窗复位到 idle 再收起：直接隐藏会让它下次打开时还带着
+                    // “正在听…”的旧状态（2026-12-14 卡死现场就是停在这个状态）。
+                    if let Some(s) = &mut self.stream {
+                        s.cancel();
+                    }
                     self.hide_bar();
-                    self.hide_stream();
                     self.set_orb("idle");
                     let _ = append_log(
                         &self.shared.root,
                         &format!(
-                            "[{}] trigger CancelRec (modifier-only + other key)",
+                            "[{}] trigger CancelRec (modifier-only + other key) active=true→已收尾",
                             now_cn().0
                         ),
                     );
                     self.sync_eco();
+                } else {
+                    // 状态已经不在录音，也照样留痕：否则“按了没反应”永远查不到。
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!(
+                            "[{}] trigger CancelRec (modifier-only + other key) active=false→忽略（录音已结束或未开始）",
+                            now_cn().0
+                        ),
+                    );
                 }
             }
             Cmd::BarHide(seq) => {
@@ -1496,6 +1520,8 @@ impl ApplicationHandler<Cmd> for App {
             Cmd::StartRec => {
                 use std::sync::atomic::Ordering;
                 let _ = set_eco_qos(false);
+                // 钩子只对“热键触发”置位；球/托盘/测试进来是 false，不参与松开补偿。
+                REC_FROM_HOTKEY.store(HK_STARTED.swap(false, Ordering::SeqCst), Ordering::SeqCst);
                 let _ = append_log(
                     &self.shared.root,
                     &format!("[{}] trigger StartRec", now_cn().0),
@@ -1557,6 +1583,7 @@ impl ApplicationHandler<Cmd> for App {
                 if self.shared.rec_active.swap(true, Ordering::SeqCst) {
                     return;
                 } // 去重：热键/球/胶囊
+                self.rec_seq = self.rec_seq.wrapping_add(1);
                 let busy = self.shared.rec_busy.load(Ordering::SeqCst);
                 if !self.preview_pasted && !self.preview_final_text.trim().is_empty() {
                     let text = self.preview_final_text.clone();
@@ -1578,14 +1605,17 @@ impl ApplicationHandler<Cmd> for App {
                 if let Some(it) = &self.tray_rec_item {
                     let _ = it.set_text("停止录音");
                 }
-                if preview_on {
-                    if self.live.is_none() {
-                        self.live = Some(live_asr::LivePreview::spawn(
-                            self.shared.program_root.clone(),
-                            model_dir,
-                            self.tx.clone(),
-                        ));
-                    }
+                // 流式模型常驻：识别与预览窗解耦，终稿直接用于上屏。
+                let stream_model = live_asr::find_preview_model(&model_dir).is_some();
+                if stream_model && self.live.is_none() {
+                    self.live = Some(live_asr::LivePreview::spawn(
+                        self.shared.program_root.clone(),
+                        model_dir.clone(),
+                        self.tx.clone(),
+                        self.final_slot.clone(),
+                    ));
+                }
+                if stream_model {
                     self.preview_seq = self.preview_seq.wrapping_add(1);
                     self.last_preview.clear();
                 }
@@ -1616,7 +1646,21 @@ impl ApplicationHandler<Cmd> for App {
                     }
                 }
                 if let Some(r) = g.as_ref() {
-                    if preview_on {
+                    let caps = asr::caps(&engine);
+                    // 流式可用时不再启动离线长音频后台，避免两份识别同时跑。
+                    if !preview_on && caps.max_ms > 0 && !stream_model {
+                        let session = long_asr::start(
+                            self.shared.root.clone(),
+                            self.shared.program_root.clone(),
+                            model_dir.clone(),
+                            engine.clone(),
+                            self.rec_seq,
+                            r.rate,
+                        );
+                        r.set_seg_tap(Some(session.audio_tx.clone()), self.rec_seq);
+                        self.long = Some(session);
+                    }
+                    if stream_model {
                         if let Some(live) = &self.live {
                             r.set_tap(Some(live.audio_tx()), self.preview_seq);
                             live.start(self.preview_seq, r.rate);
@@ -1636,6 +1680,12 @@ impl ApplicationHandler<Cmd> for App {
             }
             Cmd::StopRec => {
                 use std::sync::atomic::Ordering;
+                // 抬起事件可能没来（补偿路径 / 球触发 / 托盘触发），这里统一清钩子状态，
+                // 否则下一次按下会被 HK_DOWN 判成“重复按下”而不触发。
+                HK_DOWN.store(false, Ordering::SeqCst);
+                REC_FROM_HOTKEY.store(false, Ordering::SeqCst);
+                HK_RELEASE_TICKS.store(0, Ordering::SeqCst);
+                REC_TICKS.store(0, Ordering::SeqCst);
                 let _ = append_log(
                     &self.shared.root,
                     &format!("[{}] trigger StopRec", now_cn().0),
@@ -1645,20 +1695,16 @@ impl ApplicationHandler<Cmd> for App {
                 } // 去重
                   // 从停下这一刻就进入 busy，堵住“停下→开线程”之间再起一段的竞态。
                 self.shared.rec_busy.store(true, Ordering::SeqCst);
-                let alt_only = {
-                    let c = self.shared.cfg.lock().unwrap();
-                    let hk = &c.settings.hotkey;
-                    (hk.code == "AltLeft" || hk.code == "AltRight")
-                        && hk.mods.iter().all(|m| m == "Alt" || m.starts_with("Alt"))
-                };
-                if alt_only {
-                    // 裸 Alt 松键会把 Chrome/Edge 焦点移到“设置及更多”；松键即还焦点。
-                    output::dismiss_alt_menu();
+                self.stop_at = Some(std::time::Instant::now());
+                // 流式终稿就绪时不再进入“识别中”阶段：语音条停在“正在听…”，
+                // 终稿一到直接上屏；只有离线兜底才显示处理中。
+                let stream_ok = self.live.is_some() && self.preview_engine_ok != Some(false);
+                if !stream_ok {
+                    // 先切圆圈/停波形，再复制音频 buffer；否则松键后还会看到波形残留
+                    self.eval("__realState('busy')");
+                    self.show_bar("busy", "识别中…");
+                    self.set_orb("busy");
                 }
-                // 先切圆圈/停波形，再复制音频 buffer；否则松键后还会看到波形残留
-                self.eval("__realState('busy')");
-                self.show_bar("busy", "识别中…");
-                self.set_orb("busy");
                 if let Some(it) = &self.tray_rec_item {
                     let _ = it.set_text("开始录音");
                 }
@@ -1666,6 +1712,7 @@ impl ApplicationHandler<Cmd> for App {
                     let g = self.shared.rec.lock().unwrap();
                     if let Some(r) = g.as_ref() {
                         r.set_tap(None, 0);
+                        r.set_seg_tap(None, 0);
                     }
                     if let Some(live) = &self.live {
                         live.stop(self.preview_seq);
@@ -1689,6 +1736,10 @@ impl ApplicationHandler<Cmd> for App {
                         ),
                     );
                 }
+                let long_rx = self.long.take().map(|s| {
+                    let _ = s.stop_tx.send(());
+                    s.result_rx
+                });
                 if samples.len() < 1600 {
                     self.shared.rec_busy.store(false, Ordering::SeqCst);
                     self.eval("__realState('idle','未检测到语音')");
@@ -1701,6 +1752,7 @@ impl ApplicationHandler<Cmd> for App {
                 let pseq = self.preview_seq;
                 let ptext = self.last_preview.clone();
                 let session_hotwords = self.session_hotwords.clone();
+                let final_slot = self.final_slot.clone();
                 let preview_on = self.shared.cfg.lock().unwrap().settings.desktop_preview;
                 if preview_on {
                     self.asr_pending.fetch_add(1, AO::SeqCst);
@@ -1712,6 +1764,8 @@ impl ApplicationHandler<Cmd> for App {
                             seq: pseq,
                             preview_text: ptext,
                             hotwords: session_hotwords.clone(),
+                            long_rx,
+                            final_slot: Some(final_slot),
                         })
                         .is_err()
                     {
@@ -1748,7 +1802,7 @@ impl ApplicationHandler<Cmd> for App {
                         }
                         cancel_wd.store(true, AO::SeqCst);
                         sh_wd.rec_busy.store(false, AO::SeqCst);
-                        let msg = "识别超时（45秒）· 已停止，未上屏；请拆短再试".to_string();
+                        let msg = "识别超时（45秒）· 已停止，未上屏".to_string();
                         let _ =
                             append_log(&sh_wd.root, &format!("[{}] [watchdog] {msg}", now_cn().0));
                         let js = serde_json::to_string(&msg).unwrap();
@@ -1780,6 +1834,8 @@ impl ApplicationHandler<Cmd> for App {
                             pseq,
                             &ptext,
                             &hotwords_worker,
+                            long_rx,
+                            Some(final_slot),
                             &cancel_worker,
                             false,
                         );
@@ -1878,8 +1934,10 @@ impl ApplicationHandler<Cmd> for App {
                 let text = textnorm::format_preview_live(&text, &tokens, &ts, &hw, auto_punc);
                 let first = self.last_preview.is_empty() && !text.is_empty();
                 self.last_preview = text.clone();
-                if let Some(s) = &mut self.stream {
-                    s.partial(&text);
+                if self.preview_mode() {
+                    if let Some(s) = &mut self.stream {
+                        s.partial(&text);
+                    }
                 }
                 if first {
                     let first_ms = self
@@ -1912,9 +1970,12 @@ impl ApplicationHandler<Cmd> for App {
                         ),
                     );
                     self.last_preview = text.clone();
+                    let preview_on = self.preview_mode();
                     if !had_partial && !text.trim().is_empty() {
-                        if let Some(s) = &mut self.stream {
-                            s.partial(&text);
+                        if preview_on {
+                            if let Some(s) = &mut self.stream {
+                                s.partial(&text);
+                            }
                         }
                         let _ = append_log(
                             &self.shared.root,
@@ -1927,8 +1988,10 @@ impl ApplicationHandler<Cmd> for App {
                         );
                     }
                     if !text.trim().is_empty() && self.preview_final_text.is_empty() {
-                        if let Some(s) = &mut self.stream {
-                            s.draft(&text);
+                        if preview_on {
+                            if let Some(s) = &mut self.stream {
+                                s.draft(&text);
+                            }
                         }
                         let _ = append_log(
                             &self.shared.root,
@@ -1969,11 +2032,9 @@ impl ApplicationHandler<Cmd> for App {
                     self.show_preview_error("预览窗不可用");
                     return;
                 }
+                // 流式终稿已在手，直接进发送/粘贴，不再等 450ms 动画。
                 let tx = self.tx.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_millis(450));
-                    let _ = tx.send(Cmd::PreviewStartSend(seq));
-                });
+                let _ = tx.send(Cmd::PreviewStartSend(seq));
             }
             Cmd::PreviewStartSend(seq) => {
                 if seq != self.preview_seq {
@@ -1996,9 +2057,9 @@ impl ApplicationHandler<Cmd> for App {
                     s.send(&anim);
                 }
                 let duration = match anim.as_str() {
-                    "float" => 420,
+                    "float" => 90,
                     "delayed" => 420,
-                    _ => 320,
+                    _ => 90,
                 };
                 if anim == "delayed" {
                     let tx = self.tx.clone();
@@ -2145,8 +2206,14 @@ impl ApplicationHandler<Cmd> for App {
                         let (hk_changed, save_res, orb_on, old) = {
                             let mut g = self.shared.cfg.lock().unwrap();
                             let old = g.clone();
-                            let hk_changed = config::hotkey_string(&g.settings.hotkey)
-                                != config::hotkey_string(&nc.settings.hotkey);
+                            // 模式也会改变钩子行为（按下即停 vs 再按一次才停），
+                            // 不能只比较热键字符串，否则设置里切换模式要重启才生效。
+                            let hk_changed = hotkey_binding_changed(
+                                &g.settings.mode,
+                                &g.settings.hotkey,
+                                &nc.settings.mode,
+                                &nc.settings.hotkey,
+                            );
                             *g = nc;
                             (hk_changed, g.save(&self.shared.root), g.settings.orb, old)
                         };
@@ -2745,6 +2812,66 @@ impl ApplicationHandler<Cmd> for App {
             .shared
             .rec_active
             .load(std::sync::atomic::Ordering::SeqCst);
+        // 钩子可能丢抬起事件（Alt 被吞 / 系统抢焦点 / 钩子被系统静默摘除）。
+        // 物理键状态是真相：热键启动的按住录音，连续读到已松开就补发 StopRec，
+        // 否则预览框会永远停在“正在听…”且没有任何日志（2026-12-14 卡死现场）。
+        //
+        // 自检门禁：按下 2 个 tick 后若 GetAsyncKeyState 已显示松开，说明本环境里
+        // 异步键状态不反映该热键（keybd_event/SendInput 注入、部分虚拟键盘/远程桌面），
+        // 此时永久关闭补偿，避免把正常录音误停（注入式自动化测试也靠这道门禁）。
+        {
+            use std::sync::atomic::Ordering;
+            if rec_live {
+                let ticks = REC_TICKS.fetch_add(1, Ordering::SeqCst) + 1;
+                let from_hotkey = REC_FROM_HOTKEY.load(Ordering::SeqCst);
+                let vk = HK_VK.load(Ordering::Relaxed);
+                let physically_down = vk != 0
+                    && unsafe {
+                        (windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(vk as i32)
+                            as u16
+                            & 0x8000)
+                            != 0
+                    };
+                if from_hotkey
+                    && HK_HOLD.load(Ordering::Relaxed)
+                    && WATCHDOG_OK.load(Ordering::SeqCst)
+                {
+                    if ticks == 2 && !physically_down {
+                        WATCHDOG_OK.store(false, Ordering::SeqCst);
+                        let _ = append_log(
+                            &self.shared.root,
+                            &format!(
+                                "[{}] [hotkey] 松开补偿已禁用：GetAsyncKeyState 读不到按下的热键（注入/虚拟键盘环境），录音仍靠钩子抬起事件收尾",
+                                now_cn().0
+                            ),
+                        );
+                    } else if ticks >= 25 {
+                        if physically_down {
+                            HK_RELEASE_TICKS.store(0, Ordering::SeqCst);
+                        } else {
+                            let n = HK_RELEASE_TICKS.fetch_add(1, Ordering::SeqCst) + 1;
+                            if n >= 15 {
+                                HK_RELEASE_TICKS.store(0, Ordering::SeqCst);
+                                REC_FROM_HOTKEY.store(false, Ordering::SeqCst);
+                                HK_DOWN.store(false, Ordering::SeqCst);
+                                let _ = append_log(
+                                    &self.shared.root,
+                                    &format!(
+                                        "[{}] [hotkey] 抬起事件丢失（物理键已松开 {}ms），补发 StopRec",
+                                        now_cn().0,
+                                        15 * 33
+                                    ),
+                                );
+                                self.user_event(el, Cmd::StopRec);
+                            }
+                        }
+                    }
+                }
+            } else {
+                REC_TICKS.store(0, Ordering::SeqCst);
+                HK_RELEASE_TICKS.store(0, Ordering::SeqCst);
+            }
+        }
         let tick_ms = if rec_live { 33 } else { 50 };
         el.set_control_flow(ControlFlow::WaitUntil(
             std::time::Instant::now() + std::time::Duration::from_millis(tick_ms),
@@ -3209,6 +3336,8 @@ impl App {
                         0,
                         "",
                         &hotwords,
+                        None,
+                        None,
                         &std::sync::atomic::AtomicBool::new(false),
                         false,
                     )
@@ -3549,6 +3678,41 @@ static HK_HOLD: AtomicBool = AtomicBool::new(true);
 static HK_DOWN: AtomicBool = AtomicBool::new(false);
 static HK_MODIFIER_ONLY: AtomicBool = AtomicBool::new(true);
 static HK_OTHER_KEY: AtomicBool = AtomicBool::new(false);
+/// 钩子发过一次“开始录音”还没被 StartRec 消费；用来区分热键启动与球/托盘启动。
+static HK_STARTED: AtomicBool = AtomicBool::new(false);
+/// 录音启动来源：热键按住（可以靠物理键状态校验松开）还是球/托盘（不校验）。
+static REC_FROM_HOTKEY: AtomicBool = AtomicBool::new(false);
+/// 连续读到“物理键已松开”的 tick 数；≥10（约 330ms）才补发 StopRec，避免抖动误停。
+static HK_RELEASE_TICKS: AtomicU32 = AtomicU32::new(0);
+/// 本次录音已经历的 tick 数；刚开始的 800ms 内不做松开补偿（按下瞬间状态还没稳定）。
+static REC_TICKS: AtomicU32 = AtomicU32::new(0);
+/// 本进程的松开补偿是否可信：按下初期就读不到异步键状态时永久关闭，
+/// 防止在注入/虚拟键盘/远程桌面环境里把正常录音误停。
+static WATCHDOG_OK: AtomicBool = AtomicBool::new(true);
+/// 钩子日志走独立线程：低层钩子回调里绝不能同步开文件写盘（会超 LowLevelHooksTimeout
+/// 被系统静默摘钩），这里只做一次 try_send。
+static HK_LOG_TX: OnceLock<Sender<String>> = OnceLock::new();
+
+fn hook_log(line: String) {
+    if let Some(tx) = HK_LOG_TX.get() {
+        // unbounded channel：send 不阻塞，钩子回调里也不会等 IO。
+        let _ = tx.send(line);
+    }
+}
+
+fn start_hook_logger(root: PathBuf) {
+    let (tx, rx) = mpsc::channel::<String>();
+    if HK_LOG_TX.set(tx).is_err() {
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name("voicelet-hooklog".into())
+        .spawn(move || {
+            for line in rx {
+                let _ = append_log(&root, &format!("[{}] {line}", now_cn().0));
+            }
+        });
+}
 static DOWNLOAD_ACTIVE: AtomicBool = AtomicBool::new(false);
 static DOWNLOAD_CANCEL: AtomicBool = AtomicBool::new(false);
 static ORB_SEQ: AtomicU32 = AtomicU32::new(0);
@@ -3572,6 +3736,15 @@ fn install_hotkey_hook(tx: Sender<Cmd>) {
             eprintln!("键盘钩子安装失败: {e}");
         }
     }
+}
+
+fn hotkey_binding_changed(
+    old_mode: &str,
+    old_hk: &config::HotkeyCfg,
+    new_mode: &str,
+    new_hk: &config::HotkeyCfg,
+) -> bool {
+    old_mode != new_mode || config::hotkey_string(old_hk) != config::hotkey_string(new_hk)
 }
 
 fn apply_hotkey(hk: &config::HotkeyCfg, hold: bool) {
@@ -3624,7 +3797,11 @@ unsafe extern "system" fn kbd_proc(
             // 纯修饰键热键（如左 Alt）开始录音后，若 220ms 内又按了别的键
             // （Alt+Tab、Alt+菜单字母等），标记并在定时器里取消，避免系统快捷键误触发识别。
             if is_down && HK_DOWN.load(AO::Relaxed) {
-                HK_OTHER_KEY.store(true, AO::SeqCst);
+                if !HK_OTHER_KEY.swap(true, AO::SeqCst) {
+                    hook_log(format!(
+                        "[hotkey] 录音中按下其他键 vk=0x{vk:02X}（标记为取消候选）"
+                    ));
+                }
             }
             return unsafe {
                 windows::Win32::UI::WindowsAndMessaging::CallNextHookEx(None, code, wparam, lparam)
@@ -3646,6 +3823,9 @@ unsafe extern "system" fn kbd_proc(
                         || down(0x5C)
                     {
                         HK_DOWN.store(false, AO::SeqCst);
+                        hook_log(
+                            "[hotkey] DOWN 拒绝：Ctrl/Shift/Win 同时按着（AltGr 等）".to_string(),
+                        );
                         return unsafe {
                             windows::Win32::UI::WindowsAndMessaging::CallNextHookEx(
                                 None, code, wparam, lparam,
@@ -3654,7 +3834,13 @@ unsafe extern "system" fn kbd_proc(
                     }
                 }
                 HK_OTHER_KEY.store(false, AO::SeqCst);
+                hook_log(format!(
+                    "[hotkey] DOWN vk=0x{vk:02X} hold={} modifier_only={}",
+                    HK_HOLD.load(AO::Relaxed),
+                    HK_MODIFIER_ONLY.load(AO::Relaxed)
+                ));
                 if let Some(tx) = HK_TX.get() {
+                    HK_STARTED.store(true, AO::SeqCst);
                     let cmd = if HK_HOLD.load(AO::Relaxed) {
                         Cmd::StartRec
                     } else {
@@ -3671,9 +3857,20 @@ unsafe extern "system" fn kbd_proc(
                         });
                     }
                 }
+                // 吞掉热键按键：Alt 不落到前台软件，Chromium 不再开菜单，
+                // 也就不需要再用 Esc 去关（否则 Esc 会误关其他软件）。
+                return windows::Win32::Foundation::LRESULT(1);
             }
+            // 长按 auto-repeat 也吞，避免松手前再触发一次。
+            return windows::Win32::Foundation::LRESULT(1);
         } else if is_up {
-            if HK_DOWN.swap(false, AO::SeqCst) && HK_HOLD.load(AO::Relaxed) {
+            let was_down = HK_DOWN.swap(false, AO::SeqCst);
+            hook_log(format!(
+                "[hotkey] UP vk=0x{vk:02X} was_down={was_down} other={} hold={}",
+                HK_OTHER_KEY.load(AO::SeqCst),
+                HK_HOLD.load(AO::Relaxed)
+            ));
+            if was_down && HK_HOLD.load(AO::Relaxed) {
                 if let Some(tx) = HK_TX.get() {
                     let cmd = if HK_MODIFIER_ONLY.load(AO::Relaxed) && HK_OTHER_KEY.load(AO::SeqCst)
                     {
@@ -3683,6 +3880,10 @@ unsafe extern "system" fn kbd_proc(
                     };
                     let _ = tx.send(cmd);
                 }
+            }
+            if was_down {
+                // 这次抬键属于被吞的那次按下，一并吞掉，避免 APP 端认为 Alt 仍按下。
+                return windows::Win32::Foundation::LRESULT(1);
             }
         }
     }
@@ -4319,6 +4520,153 @@ HOTWORD corrected={text} changes={} ms={ms}",
         print!("{line}");
         return Ok(());
     }
+    let long_out = args.iter().find_map(|a| a.strip_prefix("--long-asr-out="));
+    if let Some(path) = args
+        .iter()
+        .find_map(|a| a.strip_prefix("--long-session-test="))
+    {
+        let (samples, rate) = read_wav_mono(std::path::Path::new(path))?;
+        let s16 = asr::resample_to_16k(&samples, rate);
+        let cfg = std::fs::read_to_string(root.join("config.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str::<config::Config>(&t).ok())
+            .map(|mut c| {
+                c.normalize();
+                c
+            })
+            .unwrap_or_default();
+        let engine = args
+            .iter()
+            .find_map(|a| a.strip_prefix("--long-engine="))
+            .unwrap_or(&cfg.settings.engine)
+            .to_string();
+        let model_dir = cfg.model_dir(&root);
+        let started = std::time::Instant::now();
+        let session = long_asr::start(
+            root.clone(),
+            program_root.clone(),
+            model_dir,
+            engine.clone(),
+            1,
+            16000,
+        );
+        for chunk in s16.chunks(16000) {
+            if session
+                .audio_tx
+                .send(audio::AudioChunk {
+                    seq: 1,
+                    samples: chunk.to_vec(),
+                })
+                .is_err()
+            {
+                break;
+            }
+        }
+        let _ = session.stop_tx.send(());
+        let mut parts = Vec::new();
+        let mut done = false;
+        let mut error = String::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        while std::time::Instant::now() < deadline {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            match session.result_rx.recv_timeout(left) {
+                Ok(long_asr::LongMsg::Part(p)) => parts.push(p),
+                Ok(long_asr::LongMsg::Done) => {
+                    done = true;
+                    break;
+                }
+                Ok(long_asr::LongMsg::Error(e)) => {
+                    error = e;
+                    break;
+                }
+                Err(_) => break,
+            }
+        }
+        let rec = asr::stitch(&parts);
+        let out = serde_json::json!({
+            "wav": path,
+            "engine": engine,
+            "audio_sec": s16.len() as f64 / 16000.0,
+            "parts": parts.len(),
+            "done": done,
+            "error": error,
+            "text": rec.text,
+            "chars": rec.text.chars().filter(|c| !c.is_whitespace()).count(),
+            "degenerate": asr::degenerate(&rec.text),
+            "elapsed_ms": started.elapsed().as_millis() as u64,
+        });
+        let line = format!(
+            "{}
+",
+            out
+        );
+        if let Some(p) = long_out {
+            let _ = std::fs::write(p, &line);
+        }
+        print!("{line}");
+        return Ok(());
+    }
+    if let Some(path) = args.iter().find_map(|a| a.strip_prefix("--long-asr-test=")) {
+        let (samples, rate) = read_wav_mono(std::path::Path::new(path))?;
+        let s16 = asr::resample_to_16k(&samples, rate);
+        let audio_ms = s16.len() as u64 * 1000 / 16000;
+        let cfg = std::fs::read_to_string(root.join("config.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str::<config::Config>(&t).ok())
+            .map(|mut c| {
+                c.normalize();
+                c
+            })
+            .unwrap_or_default();
+        let engine = args
+            .iter()
+            .find_map(|a| a.strip_prefix("--long-engine="))
+            .unwrap_or(&cfg.settings.engine)
+            .to_string();
+        let model_dir = cfg.model_dir(&root);
+        let asr = asr::Asr::locate(&program_root, &model_dir, &engine)?;
+        let caps = asr::caps(&engine);
+        let started = std::time::Instant::now();
+        let rec = if caps.max_ms > 0 && audio_ms > caps.max_ms as u64 {
+            asr.recognize_segmented(&s16, &root.join("data"), caps)?
+        } else {
+            let tmp =
+                std::env::temp_dir().join(format!("voicelet-long-{}.wav", std::process::id()));
+            asr::write_wav(&tmp, &s16, 16000)?;
+            let r = asr.recognize_full(&tmp)?;
+            let _ = std::fs::remove_file(&tmp);
+            r
+        };
+        let opts = textnorm::Opts {
+            auto_punc: cfg.settings.auto_punc,
+            arabic_num: cfg.settings.arabic_num,
+            en_cap: cfg.settings.en_cap,
+            fuzzy: cfg.settings.fuzzy,
+        };
+        let (final_text, _changes) =
+            textnorm::normalize(&rec.text, &rec.tokens, &rec.ts, &opts, &cfg.hotwords);
+        let out = serde_json::json!({
+            "wav": path,
+            "engine": engine,
+            "audio_sec": audio_ms as f64 / 1000.0,
+            "caps": {"target_ms": caps.target_ms, "max_ms": caps.max_ms},
+            "raw": rec.text,
+            "final": final_text,
+            "ms": rec.ms,
+            "elapsed_ms": started.elapsed().as_millis() as u64,
+            "degenerate": asr::degenerate(&rec.text),
+        });
+        let line = format!(
+            "{}
+",
+            out
+        );
+        if let Some(p) = long_out {
+            let _ = std::fs::write(p, &line);
+        }
+        print!("{line}");
+        return Ok(());
+    }
     if !acquire_singleton() {
         // 开机自启动撞上已运行实例时静默退出，不能把用户主窗拉到前台抢焦点。
         let activated = if autostart_launch {
@@ -4468,6 +4816,7 @@ HOTWORD corrected={text} changes={} ms={ms}",
             ),
         );
     } else {
+        start_hook_logger(shared.root.clone());
         install_hotkey_hook(tx.clone());
         apply_hotkey(&cfg_hk, cfg_hold);
         let hk_dbg = config::hotkey_string(&cfg_hk);
@@ -4531,6 +4880,7 @@ HOTWORD corrected={text} changes={} ms={ms}",
         level_next: None,
         orb_drag_base: None,
         live: None,
+        final_slot: Arc::new(std::sync::Mutex::new(None)),
         preview_seq: 0,
         last_preview: String::new(),
         preview_armed_at: None,
@@ -4541,8 +4891,11 @@ HOTWORD corrected={text} changes={} ms={ms}",
         preview_target: 0,
         preview_anim: preview_demo_anim,
         preview_paste_result: None,
+        stop_at: None,
         preview_demo,
         session_hotwords: initial_hotwords,
+        rec_seq: 0,
+        long: None,
     };
     event_loop.run_app(&mut app)?;
     Ok(())
@@ -4752,7 +5105,7 @@ fn migrate_legacy_log(root: &PathBuf) {
     }
 }
 
-fn append_log(root: &PathBuf, line: &str) -> std::io::Result<()> {
+pub(crate) fn append_log(root: &PathBuf, line: &str) -> std::io::Result<()> {
     use std::io::Write;
     let dir = root.join("data").join("logs");
     std::fs::create_dir_all(&dir)?;
@@ -4899,6 +5252,8 @@ fn asr_queue_worker(
             u.seq,
             &u.preview_text,
             &u.hotwords,
+            u.long_rx,
+            u.final_slot,
             &cancel,
             true,
         ) {
@@ -4925,6 +5280,32 @@ fn asr_queue_worker(
     }
 }
 
+/// 等流式终稿进槽（live worker 在识别收尾时写入），非空才算数；超时返回 None。
+fn wait_stream_final(
+    slot: &Arc<std::sync::Mutex<Option<live_asr::StreamFinal>>>,
+    seq: u64,
+    timeout: std::time::Duration,
+) -> Option<live_asr::PartialResult> {
+    let start = std::time::Instant::now();
+    loop {
+        {
+            let g = match slot.lock() {
+                Ok(g) => g,
+                Err(_) => return None,
+            };
+            if let Some((s, r)) = g.as_ref() {
+                if *s == seq && !r.text.trim().is_empty() {
+                    return Some(r.clone());
+                }
+            }
+        }
+        if start.elapsed() >= timeout {
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
 fn process_utterance(
     sh: &Arc<Shared>,
     samples: &[f32],
@@ -4932,6 +5313,8 @@ fn process_utterance(
     preview_seq: u64,
     preview_text: &str,
     hotwords: &[config::Hotword],
+    long_rx: Option<Receiver<long_asr::LongMsg>>,
+    final_slot: Option<Arc<std::sync::Mutex<Option<live_asr::StreamFinal>>>>,
     cancel: &AtomicBool,
     queued: bool,
 ) -> anyhow::Result<(String, usize, u64)> {
@@ -4993,24 +5376,172 @@ fn process_utterance(
     }
     let audio_ms = s16.len() as u64 * 1000 / 16000;
     check_cancel()?;
+    // 流式终稿通常松手后几十毫秒内进槽；给 250ms，拿不到才退回离线识别。
+    let stream_start = std::time::Instant::now();
+    let stream_final = match &final_slot {
+        Some(slot) => wait_stream_final(slot, preview_seq, std::time::Duration::from_millis(250)),
+        None => None,
+    };
+    let stream_ms = stream_start.elapsed().as_millis() as u64;
     let asr = asr::Asr::locate(&sh.program_root, &model_dir, &cfg_snapshot.settings.engine)?;
+    let caps = asr::caps(&cfg_snapshot.settings.engine);
+    let preview_usable = preview_chars >= 10 && !asr::degenerate(preview_text.trim());
+    let long_result = if let Some(rx) = long_rx {
+        let mut parts = Vec::new();
+        let mut done = false;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                let _ = append_log(&root, &format!("[{}] [long] wait timeout", now_cn().0));
+                break;
+            }
+            match rx.recv_timeout(left) {
+                Ok(long_asr::LongMsg::Part(p)) => parts.push(p),
+                Ok(long_asr::LongMsg::Done) => {
+                    done = true;
+                    break;
+                }
+                Ok(long_asr::LongMsg::Error(e)) => {
+                    let _ =
+                        append_log(&root, &format!("[{}] [long] worker error: {e}", now_cn().0));
+                    break;
+                }
+                Err(_) => break,
+            }
+        }
+        if done && !parts.is_empty() {
+            let rec = asr::stitch(&parts);
+            let _ = append_log(
+                &root,
+                &format!(
+                    "[{}] [long] use parts={} chars={}",
+                    now_cn().0,
+                    parts.len(),
+                    rec.text.chars().filter(|c| !c.is_whitespace()).count()
+                ),
+            );
+            Some(rec)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     std::fs::create_dir_all(root.join("data"))?;
     let wav = root.join("data").join("last.wav");
     asr::write_wav(&wav, s16, 16000)?;
-    let _ = append_log(
-        &root,
-        &format!(
-            "[{}] [asr] start engine={} audio={}ms timeout=30000ms",
-            now_cn().0,
-            cfg_snapshot.settings.engine,
-            audio_ms
-        ),
-    );
-    let rec = asr.recognize_full(&wav)?;
-    let _ = append_log(&root, &format!("[{}] [asr] done ms={}", now_cn().0, rec.ms));
-    check_cancel()?;
-    let raw = rec.text.clone();
-    let ms = rec.ms;
+    let mut raw;
+    let mut tokens;
+    let mut ts;
+    let mut ms;
+    let stream_ok = stream_final
+        .as_ref()
+        .map(|sf| !sf.text.trim().is_empty() && !asr::degenerate(&sf.text))
+        .unwrap_or(false);
+    if stream_ok {
+        let sf = stream_final.expect("stream_ok checked above");
+        raw = sf.text;
+        tokens = sf.tokens;
+        ts = sf.timestamps;
+        ms = stream_ms;
+        let _ = append_log(
+            &root,
+            &format!(
+                "[{}] [asr] fast stream seq={} engine=stream audio={}ms chars={}",
+                now_cn().0,
+                preview_seq,
+                audio_ms,
+                raw.chars().filter(|c| !c.is_whitespace()).count()
+            ),
+        );
+    } else if let Some(lr) = long_result {
+        raw = lr.text;
+        tokens = lr.tokens;
+        ts = lr.ts;
+        ms = lr.ms;
+    } else if cfg_snapshot.settings.engine == "qwen" && audio_ms >= 28_000 && preview_usable {
+        raw = preview_text.trim().to_string();
+        tokens = Vec::new();
+        ts = Vec::new();
+        ms = 0;
+        let _ = append_log(
+            &root,
+            &format!(
+                "[{}] [asr] skip engine=qwen audio={}ms fallback=preview-fast",
+                now_cn().0,
+                audio_ms
+            ),
+        );
+    } else {
+        let _ = append_log(
+            &root,
+            &format!(
+                "[{}] [asr] start engine={} audio={}ms timeout=30000ms",
+                now_cn().0,
+                cfg_snapshot.settings.engine,
+                audio_ms
+            ),
+        );
+        let rec = if caps.max_ms > 0 && audio_ms > caps.max_ms as u64 {
+            asr.recognize_segmented(&s16, &root.join("data"), caps)?
+        } else {
+            asr.recognize_full(&wav)?
+        };
+        let _ = append_log(&root, &format!("[{}] [asr] done ms={}", now_cn().0, rec.ms));
+        check_cancel()?;
+        raw = rec.text;
+        tokens = rec.tokens;
+        ts = rec.ts;
+        ms = rec.ms;
+    }
+    let bad = asr::degenerate(&raw)
+        || asr::long_audio_degenerate(&cfg_snapshot.settings.engine, audio_ms, &raw, preview_chars);
+    if bad && preview_usable {
+        let _ = append_log(
+            &root,
+            &format!(
+                "[{}] [asr] fallback=preview engine={} audio={}ms raw={}字 preview={}字",
+                now_cn().0,
+                cfg_snapshot.settings.engine,
+                audio_ms,
+                raw.chars().filter(|c| !c.is_whitespace()).count(),
+                preview_chars
+            ),
+        );
+        raw = preview_text.trim().to_string();
+        tokens.clear();
+        ts.clear();
+    } else if bad {
+        match asr::Asr::locate(&sh.program_root, &model_dir, "sensevoice")
+            .and_then(|fb| fb.recognize_full(&wav))
+        {
+            Ok(fb) => {
+                let _ = append_log(
+                    &root,
+                    &format!(
+                        "[{}] [asr] fallback=sensevoice engine={} audio={}ms",
+                        now_cn().0,
+                        cfg_snapshot.settings.engine,
+                        audio_ms
+                    ),
+                );
+                raw = fb.text;
+                tokens = fb.tokens;
+                ts = fb.ts;
+                ms = fb.ms;
+            }
+            Err(e) => {
+                let _ = append_log(
+                    &root,
+                    &format!("[{}] [asr] fallback=sensevoice failed: {e}", now_cn().0),
+                );
+            }
+        }
+        if asr::degenerate(&raw) {
+            anyhow::bail!("没听清 · 再说一遍");
+        }
+    }
     if raw.trim().is_empty() {
         let _ = append_log(
             &root,
@@ -5036,7 +5567,7 @@ fn process_utterance(
         en_cap: cfg_snapshot.settings.en_cap,
         fuzzy: cfg_snapshot.settings.fuzzy,
     };
-    let (text, changes) = textnorm::normalize(&raw, &rec.tokens, &rec.ts, &opts, hotwords);
+    let (text, changes) = textnorm::normalize(&raw, &tokens, &ts, &opts, hotwords);
     check_cancel()?;
     let preview_mode = cfg_snapshot.settings.desktop_preview && cfg_snapshot.settings.out == "clip";
     let _ = append_log(
@@ -5084,10 +5615,11 @@ fn process_utterance(
         let _ = sh.tx_cmd.send(Cmd::StreamStart(text.clone()));
         let mut gate = ProgressGate::default();
         let deliver_start = std::time::Instant::now();
-        let res = output::deliver_text(
+        let res = output::deliver_text_ordered(
             &text,
             &cfg_snapshot.settings.out,
             cfg_snapshot.settings.fallback,
+            output::paste_text,
             |s| {
                 output::type_text_animated(s, &profile, |done, total| {
                     if !gate.ready(done, total) {
@@ -5102,7 +5634,6 @@ fn process_utterance(
                     }
                 })
             },
-            output::paste_text,
         );
         let deliver_ms = deliver_start.elapsed().as_millis();
         let stream_ok = res.is_ok();
@@ -5232,11 +5763,23 @@ fn set_eco_qos(on: bool) -> bool {
     }
 }
 
-fn now_cn() -> (String, String) {
+pub(crate) fn now_cn() -> (String, String) {
     // 用系统本地时间，避免 UI 本地日期与后端硬编码 UTC+8 在非东八区错位。
     let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
     (
         format!("{:02}:{:02}:{:02}", t.wHour, t.wMinute, t.wSecond),
         format!("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mode_change_requires_hotkey_reapply() {
+        let hk = config::HotkeyCfg::default();
+        assert!(hotkey_binding_changed("hold", &hk, "toggle", &hk));
+        assert!(!hotkey_binding_changed("toggle", &hk, "toggle", &hk));
+    }
 }
