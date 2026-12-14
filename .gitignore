@@ -7,6 +7,7 @@ __pycache__/
 *.pyc
 .pytest_cache/
 target/
+target-ime/
 
 # 运行时数据（跑起来才产生，属于这台机器）
 .env

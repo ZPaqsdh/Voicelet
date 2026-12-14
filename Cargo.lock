@@ -3267,6 +3267,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "voicelet-ime"
+version = "0.2.1"
+dependencies = [
+ "windows",
+ "windows-core",
+]
+
+[[package]]
 name = "voicelet-install-core"
 version = "0.2.1"
 dependencies = [

@@ -1,0 +1,41 @@
+[package]
+name = "voicelet-ime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Voicelet minimal TSF text service (input-method style commit)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "ime-feed"
+path = "src/bin/ime-feed.rs"
+
+[[bin]]
+name = "ime-register"
+path = "src/bin/ime-register.rs"
+
+[[bin]]
+name = "ime-probe"
+path = "src/bin/ime-probe.rs"
+
+[dependencies]
+windows-core = "0.62"
+
+[dependencies.windows]
+version = "0.62"
+features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_Security",
+  "Win32_System_Com",
+  "Win32_System_IO",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Pipes",
+  "Win32_System_Registry",
+  "Win32_Storage_FileSystem",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_TextServices",
+  "Win32_UI_WindowsAndMessaging",
+]

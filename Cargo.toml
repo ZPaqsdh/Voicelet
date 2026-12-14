@@ -13,6 +13,7 @@ members = [
   "crates/voicelet-install-core",
   "crates/voicelet-installer",
   "crates/voicelet-uninstaller",
+  "crates/voicelet-ime",
 ]
 exclude = ["experiments/voicelet-native"]
 
