@@ -41,6 +41,14 @@ fn main() {
     } else {
         println!("EnumLanguageProfiles failed");
     }
+    if std::env::args().any(|a| a == "--enabled") {
+        for lg in [0x0804u16, 0x0409u16] {
+            println!(
+                "enabled_tip_for_langid(0x{lg:04X}) = {:?}",
+                voicelet_ime::enabled_tip_for_langid(lg)
+            );
+        }
+    }
     if std::env::args().any(|a| a == "--defaults") {
         let cat = windows::Win32::UI::TextServices::GUID_TFCAT_TIP_KEYBOARD;
         let mut clsid = windows::core::GUID::from_u128(0);

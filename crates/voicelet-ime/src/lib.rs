@@ -46,6 +46,8 @@ pub const CLSID_VOICELET_IME: GUID = GUID::from_u128(0xa0c488b8_6afb_493d_9541_b
 pub const GUID_VOICELET_PROFILE: GUID = GUID::from_u128(0x7c350ebb_8fbc_4b4c_a7fb_928090d2288c);
 /// 简体中文。
 pub const LANG_ID_ZH_CN: u16 = 0x0804;
+/// 英语（美国）：给非中文系统留一个可激活的 profile。
+pub const LANG_ID_EN_US: u16 = 0x0409;
 
 /// 主程序 → 输入法 的命名管道名。
 pub const PIPE_NAME: &str = r"\\.\pipe\VoiceletIme2";
@@ -548,11 +550,10 @@ pub fn register_server_at(dll: &std::path::Path) -> windows::core::Result<()> {
         unsafe { CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)? };
     trace("profiles ok; register...");
     unsafe {
-        let _ = profiles.RemoveLanguageProfile(
-            &CLSID_VOICELET_IME,
-            LANG_ID_ZH_CN,
-            &GUID_VOICELET_PROFILE,
-        );
+        // 多语言 profile：zh-CN + en-US（非中文系统也能激活我们的 TIP）。
+        for lg in [LANG_ID_ZH_CN, LANG_ID_EN_US] {
+            let _ = profiles.RemoveLanguageProfile(&CLSID_VOICELET_IME, lg, &GUID_VOICELET_PROFILE);
+        }
         let _ = profiles.Unregister(&CLSID_VOICELET_IME);
         profiles.Register(&CLSID_VOICELET_IME)?;
         trace("registered; add language profile...");
@@ -560,21 +561,22 @@ pub fn register_server_at(dll: &std::path::Path) -> windows::core::Result<()> {
         desc.push(0);
         // 空切片 `&[]` 的指针是悬垂的，TSF 可能解引用导致崩溃；给一个真实缓冲区 + 长度 0。
         let icon: Vec<u16> = vec![0];
-        profiles.AddLanguageProfile(
-            &CLSID_VOICELET_IME,
-            LANG_ID_ZH_CN,
-            &GUID_VOICELET_PROFILE,
-            &desc,
-            &icon[..0],
-            0,
-        )?;
-        trace("profile added; enable...");
-        let _ = profiles.EnableLanguageProfile(
-            &CLSID_VOICELET_IME,
-            LANG_ID_ZH_CN,
-            &GUID_VOICELET_PROFILE,
-            true,
-        );
+        for lg in [LANG_ID_ZH_CN, LANG_ID_EN_US] {
+            profiles.AddLanguageProfile(
+                &CLSID_VOICELET_IME,
+                lg,
+                &GUID_VOICELET_PROFILE,
+                &desc,
+                &icon[..0],
+                0,
+            )?;
+            let _ = profiles.EnableLanguageProfile(
+                &CLSID_VOICELET_IME,
+                lg,
+                &GUID_VOICELET_PROFILE,
+                true,
+            );
+        }
     }
     trace("cocreate category...");
     let cat: ITfCategoryMgr =
@@ -604,11 +606,10 @@ pub fn unregister_server() -> windows::core::Result<()> {
         )
     } {
         unsafe {
-            let _ = profiles.RemoveLanguageProfile(
-                &CLSID_VOICELET_IME,
-                LANG_ID_ZH_CN,
-                &GUID_VOICELET_PROFILE,
-            );
+            for lg in [LANG_ID_ZH_CN, LANG_ID_EN_US] {
+                let _ =
+                    profiles.RemoveLanguageProfile(&CLSID_VOICELET_IME, lg, &GUID_VOICELET_PROFILE);
+            }
             let _ = profiles.Unregister(&CLSID_VOICELET_IME);
         }
     }
@@ -723,17 +724,22 @@ pub fn activate_voicelet_ime() -> bool {
         return false;
     };
     let flags = TF_IPPMF_FORSESSION | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE;
-    unsafe {
-        mgr.ActivateProfile(
-            TF_PROFILETYPE_INPUTPROCESSOR,
-            LANG_ID_ZH_CN,
-            &CLSID_VOICELET_IME,
-            &GUID_VOICELET_PROFILE,
-            HKL(std::ptr::null_mut()),
-            flags,
-        )
+    for lg in [LANG_ID_ZH_CN, LANG_ID_EN_US] {
+        let r = unsafe {
+            mgr.ActivateProfile(
+                TF_PROFILETYPE_INPUTPROCESSOR,
+                lg,
+                &CLSID_VOICELET_IME,
+                &GUID_VOICELET_PROFILE,
+                HKL(std::ptr::null_mut()),
+                flags,
+            )
+        };
+        if r.is_ok() {
+            return true;
+        }
     }
-    .is_ok()
+    false
 }
 
 /// 还原到之前保存的 profile（TIP 或键盘布局都支持）。
@@ -795,45 +801,42 @@ pub fn restore_input_for_hkl(hkl: isize) -> bool {
         return false;
     };
     let flags = TF_IPPMF_FORSESSION | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE;
-    if langid == LANG_ID_ZH_CN {
-        // 优先用用户输入法列表里启用的中文 TIP（第三方 IME 可能把默认 profile 占走，实测切到豆包）；
-        // 没有再退回 GetDefaultLanguageProfile。
-        if let Some((clsid, guid)) = enabled_tip_for_lang("zh-Hans-CN", "0804")
-            .or_else(|| enabled_tip_for_lang("zh-CN", "0804"))
-        {
-            let r = unsafe {
-                mgr.ActivateProfile(
-                    TF_PROFILETYPE_INPUTPROCESSOR,
-                    langid,
-                    &clsid,
-                    &guid,
-                    HKL(std::ptr::null_mut()),
-                    flags,
-                )
-            };
-            if r.is_ok() {
-                return true;
-            }
+    // 1) 该语言下用户启用的第一个 TIP（全部语言通用：从 HKCU User Profile 读 `0804:{CLSID}{GUID}`）。
+    //    比“默认语言 profile”准——第三方 IME 可能把默认占走（实测豆包）。
+    if let Some((clsid, guid)) = enabled_tip_for_langid(langid) {
+        let r = unsafe {
+            mgr.ActivateProfile(
+                TF_PROFILETYPE_INPUTPROCESSOR,
+                langid,
+                &clsid,
+                &guid,
+                HKL(std::ptr::null_mut()),
+                flags,
+            )
+        };
+        if r.is_ok() {
+            return true;
         }
-        let cat = GUID_TFCAT_TIP_KEYBOARD;
-        let mut clsid = GUID::from_u128(0);
-        let mut guid = GUID::from_u128(0);
-        if unsafe { profiles.GetDefaultLanguageProfile(langid, &cat, &mut clsid, &mut guid) }
-            .is_ok()
-        {
-            let r = unsafe {
-                mgr.ActivateProfile(
-                    TF_PROFILETYPE_INPUTPROCESSOR,
-                    langid,
-                    &clsid,
-                    &guid,
-                    HKL(std::ptr::null_mut()),
-                    flags,
-                )
-            };
-            if r.is_ok() {
-                return true;
-            }
+    }
+    // 2) 系统默认语言 profile 兜底（空 CLSID 表示该语言没有默认 TIP，跳过）。
+    let cat = GUID_TFCAT_TIP_KEYBOARD;
+    let mut clsid = GUID::from_u128(0);
+    let mut guid = GUID::from_u128(0);
+    if unsafe { profiles.GetDefaultLanguageProfile(langid, &cat, &mut clsid, &mut guid) }.is_ok()
+        && clsid != GUID::from_u128(0)
+    {
+        let r = unsafe {
+            mgr.ActivateProfile(
+                TF_PROFILETYPE_INPUTPROCESSOR,
+                langid,
+                &clsid,
+                &guid,
+                HKL(std::ptr::null_mut()),
+                flags,
+            )
+        };
+        if r.is_ok() {
+            return true;
         }
     }
     // 键盘布局（英文 en-US 等）：ActivateProfile(KEYBOARDLAYOUT) 返回成功但实测不改线程
@@ -864,20 +867,19 @@ pub fn restore_input_for_hkl(hkl: isize) -> bool {
     ok
 }
 
-/// 读 HKCU 用户输入法列表里某语言启用的第一个 TIP：
-/// `HKCU\Control Panel\International\User Profile\<lang_key>` 的值名形如 `0804:{CLSID}{GUID}`。
-fn enabled_tip_for_lang(lang_key: &str, lang_hex: &str) -> Option<(GUID, GUID)> {
+/// 读 HKCU 用户输入法列表里某语言（按 langid）启用的第一个 TIP：
+/// 遍历 `HKCU\Control Panel\International\User Profile\<tag>` 的所有子键，
+/// 值名形如 `0804:{CLSID}{GUID}` 或 `0409:...`；只看 `{langid:04x}:` 前缀。
+pub fn enabled_tip_for_langid(langid: u16) -> Option<(GUID, GUID)> {
     use windows::Win32::System::Registry::{
-        RegCloseKey, RegEnumValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
+        RegCloseKey, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
     };
-    let sub = wide(&format!(
-        r"Control Panel\International\User Profile\{lang_key}"
-    ));
+    let root = wide(r"Control Panel\International\User Profile");
     let mut h = HKEY::default();
     unsafe {
         RegOpenKeyExW(
             HKEY_CURRENT_USER,
-            PCWSTR(sub.as_ptr()),
+            PCWSTR(root.as_ptr()),
             None,
             KEY_READ,
             &mut h,
@@ -885,17 +887,18 @@ fn enabled_tip_for_lang(lang_key: &str, lang_hex: &str) -> Option<(GUID, GUID)> 
         .ok()
         .ok()?;
     }
+    let prefix = format!("{langid:04x}:");
     let mut out = None;
-    let mut idx = 0u32;
+    let mut i = 0u32;
     loop {
-        let mut name = vec![0u16; 256];
-        let mut len = name.len() as u32;
+        let mut kname = vec![0u16; 128];
+        let mut klen = kname.len() as u32;
         let r = unsafe {
-            RegEnumValueW(
+            RegEnumKeyExW(
                 h,
-                idx,
-                Some(windows::core::PWSTR(name.as_mut_ptr())),
-                &mut len,
+                i,
+                Some(windows::core::PWSTR(kname.as_mut_ptr())),
+                &mut klen,
                 None,
                 None,
                 None,
@@ -905,14 +908,47 @@ fn enabled_tip_for_lang(lang_key: &str, lang_hex: &str) -> Option<(GUID, GUID)> 
         if r.0 != 0 {
             break;
         }
-        let s = String::from_utf16_lossy(&name[..len as usize]);
-        if let Some(rest) = s.strip_prefix(&format!("{lang_hex}:")) {
-            if let Some(pair) = split_guid_pair(rest) {
-                out = Some(pair);
+        i += 1;
+        let sub = wide(&String::from_utf16_lossy(&kname[..klen as usize]));
+        let mut sh = HKEY::default();
+        let opened =
+            unsafe { RegOpenKeyExW(h, PCWSTR(sub.as_ptr()), None, KEY_READ, &mut sh) }.is_ok();
+        if opened {
+            let mut j = 0u32;
+            loop {
+                let mut vname = vec![0u16; 256];
+                let mut vlen = vname.len() as u32;
+                let r = unsafe {
+                    RegEnumValueW(
+                        sh,
+                        j,
+                        Some(windows::core::PWSTR(vname.as_mut_ptr())),
+                        &mut vlen,
+                        None,
+                        None,
+                        None,
+                        None,
+                    )
+                };
+                if r.0 != 0 {
+                    break;
+                }
+                j += 1;
+                let v = String::from_utf16_lossy(&vname[..vlen as usize]);
+                if v.len() > prefix.len() && v[..prefix.len()].eq_ignore_ascii_case(&prefix) {
+                    if let Some(pair) = split_guid_pair(&v[prefix.len()..]) {
+                        out = Some(pair);
+                        break;
+                    }
+                }
+            }
+            unsafe {
+                let _ = RegCloseKey(sh);
+            }
+            if out.is_some() {
                 break;
             }
         }
-        idx += 1;
     }
     unsafe {
         let _ = RegCloseKey(h);
@@ -938,14 +974,16 @@ fn parse_guid_str(s: &str) -> Option<GUID> {
     let d1 = u32::from_str_radix(p[0], 16).ok()?;
     let d2 = u16::from_str_radix(p[1], 16).ok()?;
     let d3 = u16::from_str_radix(p[2], 16).ok()?;
-    let hex: String = p[3].chars().chain(p[4].chars()).collect();
-    if hex.len() != 12 {
+    // {8-4-4-4-12}：p[3] 是 2 字节、p[4] 是 6 字节
+    if p[3].len() != 4 || p[4].len() != 12 {
         return None;
     }
     let mut d4 = [0u8; 8];
+    for i in 0..2 {
+        d4[i] = u8::from_str_radix(&p[3][i * 2..i * 2 + 2], 16).ok()?;
+    }
     for i in 0..6 {
-        d4[i * 2] = u8::from_str_radix(&hex[i * 2..i * 2 + 1], 16).ok()? * 16
-            + u8::from_str_radix(&hex[i * 2 + 1..i * 2 + 2], 16).ok()?;
+        d4[2 + i] = u8::from_str_radix(&p[4][i * 2..i * 2 + 2], 16).ok()?;
     }
     Some(GUID::from_values(d1, d2, d3, d4))
 }
