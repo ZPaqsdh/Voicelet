@@ -55,3 +55,14 @@ after: fg hkl 0x8040804
 - `cargo test --release`：135 全过（target-ime 与默认 target 各跑一次）。
 - `git diff d8fc098 -- app/ui/` = 0 行（动效零改动）。
 - 部署：`app/voicelet.exe`（新）、`app/voicelet_ime3.dll`（注册指向它，InprocServer32）。
+
+## 使用反馈后的修正（02:47 复验）
+
+- 用户真实使用反馈：被切到豆包输入法（状态被测试污染成 zh-CN + GetDefaultLanguageProfile=豆包）、Qoder 每次 timeout 0.9s、短促语音被拒。
+- 修正后 E2E（英文美式键盘，hkl 0x4090409）：
+  - `预览定稿 34字 纠错3处`
+  - `识别完成 20ms 纠错3处 输出34字 | [词库]开源项目=>GitHub [词库]技能=>Skill [词库]智能体=>Agent`
+  - `[ime] committed 34字 22ms` → `[ime] restore ok hkl=0x4090409` → after hkl 0x4090409
+  - Edge title：`这个 Agent 可以帮我写 Skill 也可以整理 GitHub。`（纠错真实进入最终文本）
+- `--gate-selftest` PASS；`cargo test --release` 135 全过。
+- 本机输入法状态已恢复为英文美式键盘（所有可见窗口线程 hkl 0x4090409）。
