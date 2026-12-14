@@ -17,6 +17,10 @@ name = "ime-register"
 path = "src/bin/ime-register.rs"
 
 [[bin]]
+name = "ime-pipe-test"
+path = "src/bin/ime-pipe-test.rs"
+
+[[bin]]
 name = "ime-probe"
 path = "src/bin/ime-probe.rs"
 

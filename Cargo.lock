@@ -3259,6 +3259,7 @@ dependencies = [
  "sha2",
  "tar",
  "tray-icon",
+ "voicelet-ime",
  "voicelet-shared",
  "windows",
  "windows-numerics",

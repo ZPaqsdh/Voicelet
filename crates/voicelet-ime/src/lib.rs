@@ -18,19 +18,22 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use windows::core::{implement, Interface, IUnknown, GUID, PCWSTR};
+use windows::core::{implement, IUnknown, Interface, GUID, PCWSTR};
 use windows::Win32::Foundation::{
-    CLASS_E_CLASSNOTAVAILABLE, E_POINTER, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM, S_FALSE, S_OK,
+    CLASS_E_CLASSNOTAVAILABLE, E_POINTER, HINSTANCE, HWND, LPARAM, LRESULT, S_FALSE, S_OK, WPARAM,
 };
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, IClassFactory, IClassFactory_Impl, CLSCTX_INPROC_SERVER,
     COINIT_APARTMENTTHREADED,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayout, HKL};
 use windows::Win32::UI::TextServices::{
-    ITfCategoryMgr, ITfContext, ITfEditSession, ITfEditSession_Impl, ITfInputProcessorProfiles,
+    CLSID_TF_CategoryMgr, CLSID_TF_InputProcessorProfiles, ITfCategoryMgr, ITfContext,
+    ITfEditSession, ITfEditSession_Impl, ITfInputProcessorProfileMgr, ITfInputProcessorProfiles,
     ITfInsertAtSelection, ITfTextInputProcessor, ITfTextInputProcessor_Impl, ITfThreadMgr,
-    CLSID_TF_CategoryMgr, CLSID_TF_InputProcessorProfiles, GUID_TFCAT_TIP_KEYBOARD,
-    INSERT_TEXT_AT_SELECTION_FLAGS, TF_CONTEXT_EDIT_CONTEXT_FLAGS, TF_ES_READWRITE, TF_ES_SYNC,
+    GUID_TFCAT_TIP_KEYBOARD, INSERT_TEXT_AT_SELECTION_FLAGS, TF_CONTEXT_EDIT_CONTEXT_FLAGS,
+    TF_ES_READWRITE, TF_ES_SYNC, TF_INPUTPROCESSORPROFILE, TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE,
+    TF_IPPMF_FORSESSION, TF_LANGUAGEPROFILE, TF_PROFILETYPE_INPUTPROCESSOR,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, GetForegroundWindow, GetWindowThreadProcessId, PostMessageW,
@@ -45,11 +48,13 @@ pub const GUID_VOICELET_PROFILE: GUID = GUID::from_u128(0x7c350ebb_8fbc_4b4c_a7f
 pub const LANG_ID_ZH_CN: u16 = 0x0804;
 
 /// 主程序 → 输入法 的命名管道名。
-pub const PIPE_NAME: &str = r"\\.\pipe\VoiceletIme";
+pub const PIPE_NAME: &str = r"\\.\pipe\VoiceletIme2";
+
+pub mod server;
 
 const WM_APP_COMMIT: u32 = WM_APP + 0x21;
 
-fn wide(s: &str) -> Vec<u16> {
+pub(crate) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
@@ -73,7 +78,7 @@ unsafe impl Send for TmSlot {}
 struct State {
     thread_mgr: Mutex<TmSlot>,
     tid: AtomicU32,
-    queue: Mutex<VecDeque<String>>,
+    queue: Mutex<VecDeque<(String, std::sync::mpsc::Sender<bool>)>>,
     hwnd: AtomicIsize,
     reader_started: AtomicBool,
     window_tried: AtomicBool,
@@ -191,21 +196,21 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
 }
 
 fn drain_queue_and_commit() {
-    dll_trace("wndproc WM_APP_COMMIT");
     loop {
-        let text = {
+        let item = {
             let st = state();
             match st.queue.lock() {
                 Ok(mut q) => q.pop_front(),
                 Err(_) => return,
             }
         };
-        let Some(text) = text else { break };
-        commit_text(&text);
+        let Some((text, tx)) = item else { break };
+        let ok = commit_text(&text);
+        let _ = tx.send(ok);
     }
 }
 
-fn commit_text(text: &str) {
+fn commit_text(text: &str) -> bool {
     let st = state();
     dll_trace(&format!("commit_text enter chars={}", text.chars().count()));
     // 只有当前进程拥有的窗口在前台时才提交（服务端广播时其它实例自然忽略）。
@@ -221,7 +226,7 @@ fn commit_text(text: &str) {
     };
     if fg_pid != std::process::id() {
         dll_trace(&format!("skip: fg_pid={fg_pid} me={}", std::process::id()));
-        return;
+        return false;
     }
     let tm = match st.thread_mgr.lock() {
         Ok(g) => g.0.clone(),
@@ -229,27 +234,27 @@ fn commit_text(text: &str) {
     };
     let Some(tm) = tm else {
         dll_trace("skip: no thread_mgr");
-        return;
+        return false;
     };
     let tid = st.tid.load(Ordering::SeqCst);
     let dim = match unsafe { tm.GetFocus() } {
         Ok(d) => d,
         Err(e) => {
             dll_trace(&format!("skip: GetFocus err={e:?}"));
-            return;
+            return false;
         }
     };
     let ctx = match unsafe { dim.GetTop() } {
         Ok(c) => c,
         Err(e) => {
             dll_trace(&format!("skip: GetTop err={e:?}"));
-            return;
+            return false;
         }
     };
     dll_trace("got ctx");
     let utf16: Vec<u16> = text.encode_utf16().collect();
     if utf16.is_empty() {
-        return;
+        return false;
     }
     let session: ITfEditSession = CommitEditSession {
         ctx: ctx.clone(),
@@ -258,7 +263,16 @@ fn commit_text(text: &str) {
     .into();
     let flags = TF_CONTEXT_EDIT_CONTEXT_FLAGS(TF_ES_SYNC.0 | TF_ES_READWRITE.0);
     let r = unsafe { ctx.RequestEditSession(tid, &session, flags) };
-    dll_trace(&format!("commit chars={} result={:?}", text.chars().count(), r));
+    let ok = match &r {
+        Ok(hr) => hr.0 == 0,
+        Err(_) => false,
+    };
+    dll_trace(&format!(
+        "commit chars={} result={:?} ok={ok}",
+        text.chars().count(),
+        r
+    ));
+    ok
 }
 
 #[implement(ITfEditSession)]
@@ -271,7 +285,8 @@ impl ITfEditSession_Impl for CommitEditSession_Impl {
     fn DoEditSession(&self, ec: u32) -> windows::core::Result<()> {
         let insert: ITfInsertAtSelection = self.ctx.cast()?;
         unsafe {
-            let _ = insert.InsertTextAtSelection(ec, INSERT_TEXT_AT_SELECTION_FLAGS(0), &self.text)?;
+            let _ =
+                insert.InsertTextAtSelection(ec, INSERT_TEXT_AT_SELECTION_FLAGS(0), &self.text)?;
         }
         Ok(())
     }
@@ -282,43 +297,58 @@ impl ITfEditSession_Impl for CommitEditSession_Impl {
 // ---------------------------------------------------------------------------
 
 fn pipe_reader_loop() {
-    use std::io::Read;
+    use std::io::{Read, Write};
     loop {
-        match std::fs::OpenOptions::new().read(true).open(PIPE_NAME) {
-            Ok(mut f) => { dll_trace("pipe connected"); loop {
-                let mut len = [0u8; 4];
-                if f.read_exact(&mut len).is_err() {
-                    break;
-                }
-                let n = u32::from_le_bytes(len) as usize;
-                if n == 0 || n > 1_000_000 {
-                    break;
-                }
-                let mut buf = vec![0u8; n];
-                if f.read_exact(&mut buf).is_err() {
-                    break;
-                }
-                if let Ok(text) = String::from_utf8(buf) {
-                    let chars = text.chars().count();
-                    let st = state();
-                    if let Ok(mut q) = st.queue.lock() {
-                        q.push_back(text);
+        match std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(PIPE_NAME)
+        {
+            Ok(mut f) => {
+                dll_trace("pipe connected");
+                let _ = f.write_all(&std::process::id().to_le_bytes());
+                let _ = f.flush();
+                loop {
+                    let mut len = [0u8; 4];
+                    if f.read_exact(&mut len).is_err() {
+                        break;
                     }
-                    let hwnd = st.hwnd.load(Ordering::SeqCst);
-                    dll_trace(&format!("frame received chars={chars} hwnd={hwnd}"));
-                    if hwnd != 0 {
-                        let r = unsafe {
-                            PostMessageW(
-                                Some(HWND(hwnd as *mut c_void)),
-                                WM_APP_COMMIT,
-                                WPARAM(0),
-                                LPARAM(0),
-                            )
-                        };
-                        dll_trace(&format!("postmessage {:?}", r));
+                    let n = u32::from_le_bytes(len) as usize;
+                    if n == 0 || n > 1_000_000 {
+                        break;
+                    }
+                    let mut buf = vec![0u8; n];
+                    if f.read_exact(&mut buf).is_err() {
+                        break;
+                    }
+                    if let Ok(text) = String::from_utf8(buf) {
+                        let chars = text.chars().count();
+                        let (tx, rx) = std::sync::mpsc::channel::<bool>();
+                        let st = state();
+                        if let Ok(mut q) = st.queue.lock() {
+                            q.push_back((text, tx));
+                        }
+                        let hwnd = st.hwnd.load(Ordering::SeqCst);
+                        dll_trace(&format!("frame received chars={chars} hwnd={hwnd}"));
+                        let mut ok = false;
+                        if hwnd != 0 {
+                            let r = unsafe {
+                                PostMessageW(
+                                    Some(HWND(hwnd as *mut c_void)),
+                                    WM_APP_COMMIT,
+                                    WPARAM(0),
+                                    LPARAM(0),
+                                )
+                            };
+                            dll_trace(&format!("postmessage {:?}", r));
+                            ok = rx.recv_timeout(Duration::from_secs(3)).unwrap_or(false);
+                        }
+                        let ack = if ok { 1u8 } else { 0u8 };
+                        if f.write_all(&[ack]).is_err() || f.flush().is_err() {
+                            break;
+                        }
                     }
                 }
-            }
             }
             Err(_) => {}
         }
@@ -383,14 +413,26 @@ pub extern "system" fn DllCanUnloadNow() -> windows::core::HRESULT {
 // ---------------------------------------------------------------------------
 
 fn reg_sub() -> String {
-    format!(r"SOFTWARE\Classes\CLSID\{}", format_guid(&CLSID_VOICELET_IME))
+    format!(
+        r"SOFTWARE\Classes\CLSID\{}",
+        format_guid(&CLSID_VOICELET_IME)
+    )
 }
 
 fn format_guid(g: &GUID) -> String {
     format!(
         "{{{:08X}-{:04X}-{:04X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}}}",
-        g.data1, g.data2, g.data3, g.data4[0], g.data4[1], g.data4[2], g.data4[3],
-        g.data4[4], g.data4[5], g.data4[6], g.data4[7]
+        g.data1,
+        g.data2,
+        g.data3,
+        g.data4[0],
+        g.data4[1],
+        g.data4[2],
+        g.data4[3],
+        g.data4[4],
+        g.data4[5],
+        g.data4[6],
+        g.data4[7]
     )
 }
 
@@ -457,13 +499,19 @@ fn dll_path() -> windows::core::Result<std::path::PathBuf> {
         if n == 0 {
             return Err(windows::core::Error::from_thread());
         }
-        Ok(std::path::PathBuf::from(String::from_utf16_lossy(&buf[..n as usize])))
+        Ok(std::path::PathBuf::from(String::from_utf16_lossy(
+            &buf[..n as usize],
+        )))
     }
 }
 
 fn trace(msg: &str) {
     use std::io::Write;
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::env::temp_dir().join("voicelet-ime-reg.log")) {
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(std::env::temp_dir().join("voicelet-ime-reg.log"))
+    {
         let _ = writeln!(f, "{msg}");
     }
 }
@@ -477,7 +525,7 @@ pub fn register_server() -> windows::core::Result<()> {
 pub fn register_server_at(dll: &std::path::Path) -> windows::core::Result<()> {
     trace("start");
     use windows::Win32::UI::TextServices::{
-        ITfInputProcessorProfiles, CLSID_TF_InputProcessorProfiles,
+        CLSID_TF_InputProcessorProfiles, ITfInputProcessorProfiles,
     };
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -489,7 +537,11 @@ pub fn register_server_at(dll: &std::path::Path) -> windows::core::Result<()> {
     reg_set_sz(&sub, None, "Voicelet IME")?;
     trace("reg inproc...");
     reg_set_sz(&format!(r"{sub}\InprocServer32"), None, &dll_s)?;
-    reg_set_sz(&format!(r"{sub}\InprocServer32"), Some("ThreadingModel"), "Apartment")?;
+    reg_set_sz(
+        &format!(r"{sub}\InprocServer32"),
+        Some("ThreadingModel"),
+        "Apartment",
+    )?;
     trace("reg done; cocreate profiles...");
 
     let profiles: ITfInputProcessorProfiles =
@@ -605,4 +657,189 @@ pub extern "system" fn DllUnregisterServer() -> windows::core::HRESULT {
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// 活动输入法 profile（切到 Voicelet IME → 提交 → 切回原输入法）
+// ---------------------------------------------------------------------------
+
+/// 当前活动输入法 profile 快照（用于语音上屏前后切换/还原）。
+#[derive(Clone, Debug)]
+pub struct ActiveProfile {
+    pub profile_type: u32,
+    pub langid: u16,
+    pub clsid: GUID,
+    pub guid_profile: GUID,
+    pub hkl: isize,
+}
+
+fn tsf_profiles() -> Option<ITfInputProcessorProfiles> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER).ok()
+    }
+}
+
+/// 取当前活动（键盘类）输入法 profile。失败时退而枚举 zh-CN 的 active 项。
+pub fn get_active_profile() -> Option<ActiveProfile> {
+    let profiles = tsf_profiles()?;
+    let mgr: ITfInputProcessorProfileMgr = profiles.cast().ok()?;
+    let mut p = TF_INPUTPROCESSORPROFILE::default();
+    if unsafe { mgr.GetActiveProfile(&GUID_TFCAT_TIP_KEYBOARD, &mut p) }.is_ok() {
+        return Some(ActiveProfile {
+            profile_type: p.dwProfileType,
+            langid: p.langid,
+            clsid: p.clsid,
+            guid_profile: p.guidProfile,
+            hkl: p.hkl.0 as isize,
+        });
+    }
+    if let Ok(e) = unsafe { profiles.EnumLanguageProfiles(LANG_ID_ZH_CN) } {
+        let mut buf = [TF_LANGUAGEPROFILE::default(); 32];
+        let mut fetched = 0u32;
+        let _ = unsafe { e.Next(&mut buf, &mut fetched) };
+        for p in buf.iter().take(fetched as usize) {
+            if p.fActive.as_bool() {
+                return Some(ActiveProfile {
+                    profile_type: TF_PROFILETYPE_INPUTPROCESSOR,
+                    langid: p.langid,
+                    clsid: p.clsid,
+                    guid_profile: p.guidProfile,
+                    hkl: 0,
+                });
+            }
+        }
+    }
+    None
+}
+
+/// 把会话活动输入法切到 Voicelet IME（全局 FORSESSION）。
+pub fn activate_voicelet_ime() -> bool {
+    let Some(profiles) = tsf_profiles() else {
+        return false;
+    };
+    let Ok(mgr) = profiles.cast::<ITfInputProcessorProfileMgr>() else {
+        return false;
+    };
+    let flags = TF_IPPMF_FORSESSION | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE;
+    unsafe {
+        mgr.ActivateProfile(
+            TF_PROFILETYPE_INPUTPROCESSOR,
+            LANG_ID_ZH_CN,
+            &CLSID_VOICELET_IME,
+            &GUID_VOICELET_PROFILE,
+            HKL(std::ptr::null_mut()),
+            flags,
+        )
+    }
+    .is_ok()
+}
+
+/// 还原到之前保存的 profile（TIP 或键盘布局都支持）。
+pub fn restore_profile(p: &ActiveProfile) -> bool {
+    let Some(profiles) = tsf_profiles() else {
+        return false;
+    };
+    let Ok(mgr) = profiles.cast::<ITfInputProcessorProfileMgr>() else {
+        return false;
+    };
+    // TF_PROFILETYPE_KEYBOARDLAYOUT = 2：clsid/guidProfile 必须为 NULL，用 hkl。
+    let (clsid, guid) = if p.profile_type == 2 {
+        (GUID::from_u128(0), GUID::from_u128(0))
+    } else {
+        (p.clsid, p.guid_profile)
+    };
+    let flags = TF_IPPMF_FORSESSION | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE;
+    unsafe {
+        mgr.ActivateProfile(
+            p.profile_type,
+            p.langid,
+            &clsid,
+            &guid,
+            HKL(p.hkl as *mut c_void),
+            flags,
+        )
+    }
+    .is_ok()
+}
+
+/// 前台窗口所在线程的输入法键盘布局（HKL）。用于切换前记录“用户原来的输入法”。
+pub fn foreground_hkl() -> isize {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.0.is_null() {
+            return 0;
+        }
+        let tid = GetWindowThreadProcessId(fg, None);
+        if tid == 0 {
+            return 0;
+        }
+        GetKeyboardLayout(tid).0 as isize
+    }
+}
+
+/// 按 HKL 把会话输入法还原：
+/// - 中文（zh-CN）布局 → 激活 zh-CN 默认输入法 TIP（GetDefaultLanguageProfile，通常微软拼音）
+/// - 其它（英文键盘等）→ 按键盘布局还原。
+pub fn restore_input_for_hkl(hkl: isize) -> bool {
+    if hkl == 0 {
+        return false;
+    }
+    let h = hkl as u32;
+    let langid = (h & 0xFFFF) as u16;
+    let Some(profiles) = tsf_profiles() else {
+        return false;
+    };
+    let Ok(mgr) = profiles.cast::<ITfInputProcessorProfileMgr>() else {
+        return false;
+    };
+    let flags = TF_IPPMF_FORSESSION | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE;
+    if langid == LANG_ID_ZH_CN {
+        let cat = GUID_TFCAT_TIP_KEYBOARD;
+        let mut clsid = GUID::from_u128(0);
+        let mut guid = GUID::from_u128(0);
+        if unsafe { profiles.GetDefaultLanguageProfile(langid, &cat, &mut clsid, &mut guid) }
+            .is_ok()
+        {
+            let r = unsafe {
+                mgr.ActivateProfile(
+                    TF_PROFILETYPE_INPUTPROCESSOR,
+                    langid,
+                    &clsid,
+                    &guid,
+                    HKL(std::ptr::null_mut()),
+                    flags,
+                )
+            };
+            if r.is_ok() {
+                return true;
+            }
+        }
+    }
+    // 键盘布局（英文 en-US 等）：ActivateProfile(KEYBOARDLAYOUT) 返回成功但实测不改线程
+    // 布局（2026-12-15 实测），再给前台窗口发 WM_INPUTLANGCHANGEREQUEST 才真正生效。
+    let z = GUID::from_u128(0);
+    let ok = unsafe {
+        mgr.ActivateProfile(
+            2, // TF_PROFILETYPE_KEYBOARDLAYOUT
+            langid,
+            &z,
+            &z,
+            HKL(hkl as *mut c_void),
+            flags,
+        )
+    }
+    .is_ok();
+    unsafe {
+        let fg = GetForegroundWindow();
+        if !fg.0.is_null() {
+            let _ = PostMessageW(
+                Some(fg),
+                0x0050, /* WM_INPUTLANGCHANGEREQUEST */
+                WPARAM(0),
+                LPARAM(hkl),
+            );
+        }
+    }
+    ok
 }

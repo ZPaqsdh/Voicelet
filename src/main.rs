@@ -8,6 +8,7 @@ mod caret;
 mod config;
 mod correct;
 mod download;
+mod ime_delivery;
 mod lexicon;
 mod live_asr;
 mod long_asr;
@@ -763,11 +764,15 @@ impl App {
             self.preview_paste_result = Some((false, "已复制 · 前台已切换".into()));
             return;
         }
-        let focus = caret::focus_hwnd(target).unwrap_or(0);
-        let res = if focus != 0 {
-            output::paste_to_control(&text, focus)
+        let res = if crate::ime_delivery::try_ime_deliver(&text, target, &self.shared.root) {
+            Ok(())
         } else {
-            output::paste_text(&text)
+            let focus = caret::focus_hwnd(target).unwrap_or(0);
+            if focus != 0 {
+                output::paste_to_control(&text, focus)
+            } else {
+                output::paste_text(&text)
+            }
         };
         match res {
             Ok(()) => {
@@ -840,11 +845,15 @@ impl App {
                 );
                 continue;
             }
-            let focus = caret::focus_hwnd(fg).unwrap_or(0);
-            let res = if focus != 0 {
-                output::paste_to_control(&p.text, focus)
+            let res = if crate::ime_delivery::try_ime_deliver(&p.text, fg, &self.shared.root) {
+                Ok(())
             } else {
-                output::paste_text(&p.text)
+                let focus = caret::focus_hwnd(fg).unwrap_or(0);
+                if focus != 0 {
+                    output::paste_to_control(&p.text, focus)
+                } else {
+                    output::paste_text(&p.text)
+                }
             };
             match res {
                 Ok(()) => {
@@ -4103,6 +4112,7 @@ fn main() -> anyhow::Result<()> {
     }
     let program_root = paths.program_root.clone();
     let root = paths.data_root.clone();
+    let ime_root = root.clone();
     if let Ok(true) = voicelet_shared::paths::migrate_from_program_root(&paths) {
         let _ = append_log(
             &root,
@@ -4897,6 +4907,7 @@ HOTWORD corrected={text} changes={} ms={ms}",
         rec_seq: 0,
         long: None,
     };
+    ime_delivery::start_server(&ime_root);
     event_loop.run_app(&mut app)?;
     Ok(())
 }
@@ -5619,7 +5630,12 @@ fn process_utterance(
             &text,
             &cfg_snapshot.settings.out,
             cfg_snapshot.settings.fallback,
-            output::paste_text,
+            |s| {
+                if crate::ime_delivery::try_ime_deliver(s, 0, &root) {
+                    return Ok(());
+                }
+                output::paste_text(s)
+            },
             |s| {
                 output::type_text_animated(s, &profile, |done, total| {
                     if !gate.ready(done, total) {

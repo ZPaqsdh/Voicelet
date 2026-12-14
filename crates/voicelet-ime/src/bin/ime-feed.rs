@@ -10,9 +10,7 @@ use std::time::Duration;
 
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::HANDLE;
-use windows::Win32::Storage::FileSystem::{
-    FlushFileBuffers, WriteFile, PIPE_ACCESS_OUTBOUND,
-};
+use windows::Win32::Storage::FileSystem::{FlushFileBuffers, WriteFile, PIPE_ACCESS_OUTBOUND};
 use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, NAMED_PIPE_MODE, PIPE_READMODE_BYTE, PIPE_TYPE_BYTE,
     PIPE_WAIT,
@@ -46,7 +44,7 @@ fn main() {
 
     let handles: Arc<Mutex<Vec<isize>>> = Arc::new(Mutex::new(Vec::new()));
     let connected = Arc::new(AtomicI32::new(0));
-    let name = wide(r"\\.\pipe\VoiceletIme");
+    let name = wide(voicelet_ime::PIPE_NAME);
 
     for _ in 0..instances {
         let handles = handles.clone();
