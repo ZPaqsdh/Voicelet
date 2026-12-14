@@ -1,6 +1,6 @@
 # Voicelet · BUG 记录表（物理目录 MiniVoco）
 
-> 更新：2026-12-07 ｜ 本表一条 = 一个 bug，不合并、不串案
+> 更新：2026-12-14 ｜ 本表一条 = 一个 bug，不合并、不串案
 > 历史条目中的 MiniVoco 是迁移前名称，保留原文；新条目用 Voicelet。
 
 ## 一、索引表
@@ -105,6 +105,11 @@
 | BUG-096 | 单位与数字混淆：五两→52；百公里/百米/百克不转 | Major | CLOSED | 0.2.1-beta.2 | 数字+单位 | 用户 2026-12-10 | BUG-095 |
 | BUG-097 | 英文每个词都 Title Case，不是句首大写 | Normal | CLOSED | 0.2.1-beta.2 | 英文输入 | 用户 2026-12-10 | BUG-070 |
 | BUG-098 | 长停顿被自动换行，用户只是停下来想下一句 | Normal | CLOSED | 0.2.1-beta.2 | 口述多句 | 用户 2026-12-10 | BUG-097 |
+| BUG-099 | Qwen 长音频最终只出 Language./截断 | Major | CLOSED | 0.2.1-beta.2 | 音频 >30s | AI | ADR-025/T70 |
+| BUG-100 | 设置切换触发模式不重注册热键，需重启才生效 | Major | CLOSED | 0.2.1-beta.2 | always | AI | BUG-020 |
+| BUG-101 | 传送链路注入 Esc 误关其他软件（Chromium 补丁外溢） | Major | CLOSED | 0.2.1-beta.2 | 热键=Alt+非 Chromium 前台 | AI | BUG-087/ADR-026 |
+| BUG-102 | 纯修饰键热键抬起事件丢失：录音不结束、预览停在“正在听…”且零日志 | Blocker | FIXED（待实机验收） | 0.2.1-beta.2+ | 偶发（按住期间按过其他键） | AI | BUG-020/101 |
+| BUG-103 | 热键修饰键残留，上屏注入变 Alt+Enter / Ctrl+W，误关窗口或标签 | Critical | FIXED（待实机验收） | 0.2.1-beta.2+ | 部分窗口 | 用户 2026-12-14 | BUG-101/ADR-027 |
 
 > 严重度参考：Blocker=完全不可用；Critical=主功能坏无绕行；Major=主功能坏有绕行；Normal=一般；Minor=体验/文案。
 
@@ -1623,6 +1628,73 @@
 
 **验证**：单测 `long_pause_adds_period_not_newline`：长停顿输入得到 `第1行内容。第2行内容。`，不含 `
 `；`cargo test --release` 108 全过。证据 `docs/evidence/2026-12-10-text-rules/`。
+
+### BUG-099 · 长音频最终只出 `Language.` / 截断
+
+**Overview**：用户说长句（38.76s、59.71s）时，预览窗已有 166/170 字完整文字；最终上屏却变成 `Language.`（9 字）。20s 以内同引擎正常；Qwen3-ASR 合成音频 20s 正常、35s 截断、50s 只出 `language`；SenseVoice/FireRed 50s 正常。
+
+**根因**：Qwen3-ASR 约 30 秒输入上限；`process_utterance` 没有“最终文本退化 / 明显短于预览”的守卫，也没有长音频分块或预览兜底；`preview_text` 只用于门禁救援和 diff 高亮。
+
+**处置**：新增 `asr::degenerate` / `long_audio_degenerate`；引擎 Qwen 且音频 ≥28s、预览可用时直接保留预览全文；无预览时按 `ModelSpec` 能力表分块（Qwen 15/20s；SenseVoice/FireRed 40/48s），在停顿处切块、`stitch` 拼接；移除“请拆短再试”文案。头部/历史仍显示所选引擎，日志记 `[asr] skip/fallback`。
+
+**验证**：`cargo test --release` 129 全过；真实 exe `--long-asr-test`：20/35/50/113.5s Qwen 均 `degenerate=false`，20/35/50s 全文；50s/113.5s 无 `Language.`（分块边界标点仍有少量可继续优化）。用户 38/59s 日志见 `docs/evidence/2026-12-12-long-audio/`。
+
+### BUG-100 · 设置切换触发模式不重注册热键
+
+**Overview**：设置页把“按住说话”改成“按一次开/再按关”，保存后仍是按一下开始、松开立即结束；日志里 `StartRec` 与 `StopRec` 相隔约 1 秒。配置本身已写成 `toggle`，重启软件后才正常。
+
+**根因**：`SaveConfig` 只在热键字符串变化时发送 `ReregisterHotkey`；`HK_HOLD` 只在 `apply_hotkey()` 时更新，所以单改 `settings.mode` 不会重装钩子，进程一直沿用启动时读到的 `hold`。
+
+**处置**：抽出 `hotkey_binding_changed()`：热键字符串或模式任一变化都要求重注册；`SaveConfig` 按此判断发送 `ReregisterHotkey`。新增单测 `mode_change_requires_hotkey_reapply`。
+
+**验证**：`cargo test --release` 132 全过；重启后在真实全局钩子上注入两次右 Alt 轻点，日志 `01:27:14 StartRec`、`01:27:16 StopRec`，第一次松开不停止、第二次按下才停止。证据 `docs/evidence/2026-12-14-toggle-mode/`。
+
+### BUG-101 · 传送链路注入 Esc 误关其他软件
+
+**Overview**：热键为 Alt 时，停止录音（`StopRec`）与预览粘贴都会调用 `output::dismiss_alt_menu()` 注入 **Alt 抬起 + Esc**（BUG-087 为关 Chromium Alt 菜单而加）。Esc 在非 Chromium 软件里是“关闭窗口/退出菜单/退出全屏”，因此“发送消息时偶尔把某些软件关掉”。
+
+**根因**：低层键盘钩子从不吞掉热键按键（Alt 落到前台软件，Chromium 才开菜单），补救手段又选了最危险的键 Esc。
+
+**处置**：①`kbd_proc` 在触发瞬间及热键持有期间吞掉热键按键（`LRESULT(1)` 不上抛），Alt 根本到不了前台软件，Chromium 不再开菜单；②删除 `dismiss_alt_menu()`、`paste_to_control_ex`/`paste_text_ex` 的 `dismiss_menu` 参数与 Alt 抬起注入；③配合流式主识别（ADR-026），上屏只剩 Ctrl+V 整段粘贴 + 逐字回退两条注入。
+
+**验证**：`cargo test --release` 135 全过；`run-all.ps1` RUN_ALL_PASS；生产实例重启后热键触发/取消日志正常，无 Esc 相关调用。真实软件“不再被关”需用户在实际前台应用里验证，证据 `docs/evidence/2026-12-14-quick-stream/`。
+
+---
+
+### BUG-102 · 纯修饰键热键抬起事件丢失，录音不结束、预览停在“正在听…”
+
+**Overview**：用户按住右 Alt 说话约 20 字后松手，预览框停在“正在听…”，不上屏、不报错、无提示，必须再按一次热键加别的键才恢复（那一按把它判成取消）。
+
+**现场证据**（`app/data/logs/voicelet.log`）：
+
+```text
+[21:18:49] trigger StartRec
+[21:18:50] [preview] first partial seq=32 1字 first_ms=984
+      …… 78 秒：无 StopRec、无定稿、无 partial 心跳、无报错 ……
+[21:20:08] trigger CancelRec (modifier-only + other key)
+```
+
+`seq=32` 从头到尾没有 `finished`/`draft`/`paste`/`error`，被 `CancelRec` 静默收尾。
+
+**根因**：①`kbd_proc` 的抬起分支只有在 `HK_DOWN` 仍为 true 时才发命令，抬起事件一旦没进钩子（Alt 被吞后系统键状态机、焦点切换、钩子被系统按 LowLevelHooksTimeout 静默摘除），`HK_DOWN` 不会再被清，录音永挂；②`CancelRec` 只在 `rec_active` 为 true 时干活，其余情况一行日志都不留，症状无法归因；③取消路径不给预览页发状态复位，预览框会保留“正在听…”。
+
+**处置**：①`about_to_wait` 每 tick（录音中 33ms）用 `GetAsyncKeyState` 校验物理键状态，录音满 800ms 后连续 15 次（约 500ms）读到已松开即补发 `StopRec` 并写 `[hotkey] 抬起事件丢失（物理键已松开 495ms），补发 StopRec`；②**自检门禁**：按下第 2 个 tick 若异步键状态已显示松开，说明本环境读不到该键（注入/部分虚拟键盘/远程桌面），永久置 `WATCHDOG_OK=false` 并写 `[hotkey] 松开补偿已禁用…`，录音退回只靠钩子抬起事件收尾，绝不误停；③补偿只对“热键启动的按住录音”生效（`REC_FROM_HOTKEY`，球/托盘启动不参与）；③`StopRec`/`CancelRec` 统一清 `HK_DOWN`/`REC_FROM_HOTKEY`/`HK_RELEASE_TICKS`，防止下一次按下被判定为重复按下；④`CancelRec` 无论状态都留痕（`active=true→已收尾` / `active=false→忽略`），并新增 `stream::cancel()`：预览框先显示“已取消”600ms 再收起，不再突然消失；⑤钩子加 `[hotkey] DOWN/UP` 原始事件日志（独立线程写盘，回调只 send，不碰 IO）。
+
+**验证**：cargo fmt / check 全绿；`cargo test --release` 134 通过、1 失败（`autostart` 注册表往返测试，沙箱禁止 `reg.exe`，非代码问题）；**真机 E2E 通过**（CABLE 注入 WAV + 右 Alt 注入）：`[hotkey] DOWN` → 录音 7.77s 全程 `heartbeat` → `[hotkey] UP was_down=true` → `trigger StopRec` → 17 字上屏，`stop→paste 75ms`，`[preview] done ok=true`，**补偿没有误停**；同一轮 20 秒音频 `audio=20270ms chars=75` 整段上屏 `stop→paste 68ms`。
+
+---
+
+### BUG-103 · 热键修饰键残留导致上屏注入变 Alt+Enter / Ctrl+W
+
+**Overview**：用户反馈“在某些窗口发送时窗口直接关掉了”。T71 只删掉了 Esc 注入（BUG-101），仍保留 `Ctrl↓V↓V↑Ctrl↑` 整段粘贴与 `VK_RETURN`/`VK_TAB` 逐字注入。
+
+**根因**：低层钩子吞掉热键（默认右 Alt）的按下/抬起只阻止**消息传递**，目标窗口的修饰键状态仍可能认为 Alt/Ctrl 处于按下。此时注入 `VK_RETURN` 会被解析成 **Alt+Enter**、注入 `V` 变成 **Ctrl+W / Ctrl+F4**；在浏览器、资源管理器里这几个组合就是关标签、关窗口。
+
+**处置**：新增 `output::release_modifiers()`——在 `paste_text` 注入前后、`type_text_animated` 开始前，把 Ctrl/Shift/Alt/Win/Menu 的“按下”状态逐个清掉（只清 `GetAsyncKeyState` 显示已松开的，用户真按着的不动）。
+
+**已知限制（如实记录）**：UIA 客户端侧**没有** `InsertText`（`IUIAutomationTextRange` 只有 GetText/Select/Move/ScrollIntoView 等，InsertText 是 provider 侧接口），`IValueProvider::SetValue` 只能整体重写、无法在光标处插入，Chromium/Electron/Office 对 `WM_SETTEXT`/`EM_REPLACESEL`/`WM_PASTE` 均不认。**因此“完全不注入键盘”在 Windows 上无法对 Chromium 系做到**；当前方案是把误触组合键的根因（修饰键残留）拔掉，注入仍保留剪贴板 Ctrl+V 一条主路、逐字一条兜底。
+
+**验证**：cargo check/fmt 全绿；134 单测通过；真实“不再关窗口”需用户在各前台应用实机验证。
 
 ## 三、已修复记录
 > 根因/修复/验证详见上文各条「处置」；证据统一存 `docs/evidence/2026-11-21-*/`。此处不重复列表，避免编号重号。

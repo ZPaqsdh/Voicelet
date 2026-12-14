@@ -57,6 +57,17 @@
 
 ### Added
 
+- **还原后重做（2026-12-15）**：上一轮（12-14）动效/纠错回归被否，master 还原到 `v0.2.1-beta.2`（`d8fc098`）后以 beta.2 为基线重做流式主识别与长语音，并重新真机验证（原改动存档于 `wip/2026-12-14-quick-stream-archive`）。真机 E2E：短句 5.06s → 34 字、热词纠错 3 处、`stop→paste 56ms`；50.26s → 191 字 133ms；112.6s → 421 字 122ms；无 Qwen 重跑、无 `Language.`、无分段。动效零改动（`app/ui/` 与 beta.2 零差异）。
+- **热键抬起补偿（BUG-102）**：`about_to_wait` 每 33ms 用 `GetAsyncKeyState` 校验物理键状态；录音满 800ms 后连续 15 次（约 500ms）读到已松开即补发 `StopRec`，并写 `[hotkey] 抬起事件丢失（物理键已松开 495ms），补发 StopRec`。**自检门禁**：按下初期就读不到异步键状态时永久禁用补偿并留日志，注入/虚拟键盘/远程桌面环境不会误停。悬浮球/托盘启动的录音不参与。
+- **热键与流式取证日志**：`[hotkey] DOWN/UP vk=… was_down=… other=…`（独立线程写盘，钩子回调不碰 IO）；`[stream] … 第一帧音频 Xms（声卡到流）`、`[stream] … 首字 Yms（声卡 A + 模型 B）`、每秒 `[stream] heartbeat seq audio last_text`。
+- **取消留痕与预览收起**：`stream::cancel()` 清空预览状态并延迟 600ms 收起（2026-12-15 重做时保持 beta.2 的 `preview.html` 原样，不带“已取消”文案）；`CancelRec` 无论是否在录音都留痕。
+
+### Fixed
+
+- **发送动效还原**：`app/ui/preview.html` 上浮模糊淡出恢复 420ms（曾被压到 120ms）、`float/delayed` 时长恢复 420/320、文案恢复“已校正 N 处 · 正在发送…”/“已定稿 · 正在发送…”。提速只在识别链路，动画不参与。真机 E2E 实测上屏 `stop→paste` 68–79ms 与动画时长无关。
+- **修饰键残留导致误关窗口（BUG-103）**：新增 `output::release_modifiers()`，在 `paste_text` 前后、`type_text_animated` 之前清掉 Ctrl/Shift/Alt/Win/Menu 的按下状态（只清物理已松开的）。此前 Alt 残留会让注入换行变成 Alt+Enter、注入 V 变成 Ctrl+W，在浏览器/资源管理器里等于关窗口。
+- **流式主识别（ADR-026）**：流式 X-ASR 常驻并总启动，识别终稿写入共享槽，松手后最多 250ms 取终稿直接上屏（`[asr] fast stream`）；离线 Qwen/分块只作流式缺失或退化时的兜底。识别速度从松开后 4–6s 降到 ≤400ms（短句 ≥12 倍，长文整段粘贴 ≥30 倍）；>60s 长话连续无分段、无“识别中/正在处理”阶段。证据 `docs/evidence/2026-12-14-quick-stream/`。
+
 - **AI 纠错研究轨（R1）**：新增 `docs/research/ai-correction.md` 与 ADR-016 草案；明确解码期偏置/本地小模型/云 LLM 三路线、数据不出机、diff 预览+人工采纳、金标集评估与超时回退。仅研究，不实现。
 - **版本一致性（P7）**：安装器/卸载器通过 `build-support/winres.rs` 生成版本资源（OriginalFilename 分别为 voicelet-setup.exe/uninstall.exe）；主窗关于页版本由 `__appVersion` 推送；新增 `verify/version-consistency.ps1` 并纳入 run-all。证据 `docs/evidence/2026-12-07-version-consistency/`。
 - **三资产本地 dry-run（P6）**：`packaging/build.ps1` 构建在线安装器、完整安装包（含 WebView2 x64 离线安装器）与便携 ZIP；`fetch-webview2.ps1` 拉取 294MB 离线安装器；`verify-release.ps1` 校验 manifest/SHA256/包内结构。在线安装器内置卸载器，完整包为 setup-full.zip（解压运行）；签名/真实 Release 上传待 P8。证据 `docs/evidence/2026-12-07-release-assets/`。
@@ -76,6 +87,9 @@
 
 ### Fixed
 
+- **BUG-101 传送链路注入 Esc 误关软件**：删除 `dismiss_alt_menu` 及全部 Esc/Alt 注入点；低层钩子吞掉热键自身按键，Alt 不再落到前台软件（Chromium 菜单从根上不再弹出）。上屏只剩整段粘贴 + 逐字回退。ADR-026。
+- **BUG-100 切换触发模式不生效**：设置里从“按住说话”改成“按一次开/再按关”后，热键钩子仍按旧模式运行，必须重启才生效。`SaveConfig` 现在在热键字符串或模式任一变化时重注册钩子；新增单测 `mode_change_requires_hotkey_reapply`。验证：`cargo test --release` 132 全过；真实钩子两次右 Alt 轻点，第一次开始、松开不停止、第二次才停止。证据 `docs/evidence/2026-12-14-toggle-mode/`。
+- **BUG-099 长音频最终只出 `Language.`/截断**：Qwen3-ASR 约 30 秒上限；用户 38.76s/59.71s 记录预览 166/170 字、最终 9 字 `Language.`。新增 `asr::degenerate` 与长音频守卫：Qwen 超过 28s 且预览可用时直接保留预览全文；无预览时按模型能力表分块（Qwen 15/20s，SenseVoice/FireRed 40/48s）并在停顿处切块；非预览模式仅在流式模型缺失时启动录音期后台 LongSession 兜底；移除“请拆短再试”。证据 `docs/evidence/2026-12-12-long-audio/`。
 - **0.2.0-beta.2**：数字后处理不再把单字 `千/百/万/亿` 直接转阿拉伯数字（`千问/百度/千米/千克/十字/百姓/万能` 保持原样）；纯数字待确认在预览框直接提供“确认上屏/复制/丢弃”；长句后短句预览已出字但 VAD 误判时，用预览结果兜底再识别。BUG-084/085/086。
 - **BUG-083**：流式预览框多行文字压住“正在听…”状态行。`.card` 栅格首行由固定 `var(--preview-line)` 改为 `minmax(var(--preview-line), auto)`，文字增长时状态行正常下移；超过 6 行仍在预览框内部滚动。Edge/WebView2 同内核 520×330 矩形断言：1/2/6 行均不重叠，六行内部滚动 160>134；`verify/preview-prod-check.js` 增加两行/六行回归断言。证据 `docs/evidence/2026-12-07-preview-multiline-overlap/`。
 - **BUG-019 / BUG-076 / BUG-077 / BUG-078**：本机模型浏览校验、首启可跳过、输出假通过、“进度自动保存”文案；见 `BUG记录表.md` 与首启证据。
