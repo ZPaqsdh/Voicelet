@@ -1,3 +1,19 @@
+# 行尾归一：仓库内统一 LF；Windows 脚本工作区用 CRLF
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.exe binary
+*.dll binary
+
 # GitHub 语言统计：主开发语言按 Rust 计算
 # 产品 UI 页面、设计稿原型、文档 HTML 是运行资源/归档，不计入语言统计
 app/ui/*.html linguist-detectable=false

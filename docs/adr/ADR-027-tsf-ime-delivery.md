@@ -1,17 +1,17 @@
 # ADR-027：TSF 输入法式上屏（切到 Voicelet IME → 提交 → 切回原输入法）
 
 - 日期：2026-12-15
-- 状态：accepted
+- 状态（Status）：accepted
 - 相关：T74、`crates/voicelet-ime/`、`src/ime_delivery.rs`、`src/main.rs`
 
-## 背景
+## Context（背景）
 
 - 预览模式上屏走「写剪贴板 + SendInput Ctrl+V」；部分软件里 Ctrl+V 会被当别的功能或组合成
   危险快捷键（误关窗口），且会覆盖用户剪贴板。
 - 用户要求：输入时切到我们的输入法（像输入法一样提交文字），输入完立刻切回原来的输入法。
 - 竞品 say-it 用「TSF 输入法 DLL + 命名管道」实现（GPL-3.0，只借鉴思路，代码自研）。
 
-## 决策
+## Decision（决策）
 
 1. **自研最小 TSF 文本服务**（Apache-2.0，`crates/voicelet-ime`，产物 `voicelet_ime.dll`）：
    - COM in-proc：`DllGetClassObject` / `DllRegisterServer` / `DllUnregisterServer`；
@@ -40,7 +40,7 @@
    `try_drain_pending_pastes`、`deliver_text_ordered` 的 paste 闭包）都先试 IME。
 5. 不做用户开关：TSF 未注册/不可用自动回退；`app/ui/` 动效零改动。
 
-## 后果
+## Consequences（后果）
 
 - 好：支持 TSF 的窗口（Chromium/Electron、记事本等）上屏走输入法通道——不碰剪贴板、
   不发 Ctrl+V；实测提交 12–187ms，中文/英文场景还原后 HKL 均正确。

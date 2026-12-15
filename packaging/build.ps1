@@ -51,7 +51,7 @@ function Copy-App([string]$dst, [switch]$WithUninstaller) {
   Copy-Item (Join-Path $root "app\packs") $dst -Recurse
   if ($WithUninstaller) { Copy-Item $uninstaller (Join-Path $dst "uninstall.exe") }
   foreach ($n in @("LICENSE", "THIRD_PARTY_NOTICES.txt", "README.txt")) {
-    $p = Join-Path $root $n
+    $p = if ($n -eq "README.txt") { Join-Path $root "docs\README.txt" } else { Join-Path $root $n }
     if (Test-Path $p) { Copy-Item $p $dst }
   }
 }

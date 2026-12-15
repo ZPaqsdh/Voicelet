@@ -108,8 +108,8 @@
 | BUG-099 | Qwen 长音频最终只出 Language./截断 | Major | CLOSED | 0.2.1-beta.2 | 音频 >30s | AI | ADR-025/T70 |
 | BUG-100 | 设置切换触发模式不重注册热键，需重启才生效 | Major | CLOSED | 0.2.1-beta.2 | always | AI | BUG-020 |
 | BUG-101 | 传送链路注入 Esc 误关其他软件（Chromium 补丁外溢） | Major | CLOSED | 0.2.1-beta.2 | 热键=Alt+非 Chromium 前台 | AI | BUG-087/ADR-026 |
-| BUG-102 | 纯修饰键热键抬起事件丢失：录音不结束、预览停在“正在听…”且零日志 | Blocker | FIXED（待实机验收） | 0.2.1-beta.2+ | 偶发（按住期间按过其他键） | AI | BUG-020/101 |
-| BUG-103 | 热键修饰键残留，上屏注入变 Alt+Enter / Ctrl+W，误关窗口或标签 | Critical | FIXED（待实机验收） | 0.2.1-beta.2+ | 部分窗口 | 用户 2026-12-14 | BUG-101/ADR-027 |
+| BUG-102 | 纯修饰键热键抬起事件丢失：录音不结束、预览停在“正在听…”且零日志 | Blocker | FIXED（待实机验收） | 0.2.1-beta.2+ | 偶发（按住期间按过其他键） | AI | BUG-020/101；证据 docs/evidence/2026-12-15-hotkey-safety/ |
+| BUG-103 | 热键修饰键残留，上屏注入变 Alt+Enter / Ctrl+W，误关窗口或标签 | Critical | FIXED（待实机验收） | 0.2.1-beta.2+ | 部分窗口 | 用户 2026-12-14 | BUG-101/ADR-027；证据 docs/evidence/2026-12-15-hotkey-safety/ |
 
 > 严重度参考：Blocker=完全不可用；Critical=主功能坏无绕行；Major=主功能坏有绕行；Normal=一般；Minor=体验/文案。
 
@@ -1036,7 +1036,8 @@
 - 关于页新增“开机自启动 · 登录后静默到托盘”开关；查询/设置失败 toast + 回滚。
 - 单测使用临时值名，不碰真实值；集成测试备份/恢复真实值。
 
-**验证**：`cargo test` 注册表 roundtrip PASS；UI 开关写值 `"F:\MiniVoco\_tmpeature-test\minivoco.exe" --autostart`，关闭后值删除；`--autostart` 启动主窗 `vis=False`，第二 autostart 静默退出，普通二次启动激活主窗。证据 `autostart-value.txt`、`about-autostart.png`、`test.log`。
+**验证**：`cargo test` 注册表 roundtrip PASS；UI 开关写值 `"F:\MiniVoco\_tmp
+eature-test\minivoco.exe" --autostart`，关闭后值删除；`--autostart` 启动主窗 `vis=False`，第二 autostart 静默退出，普通二次启动激活主窗。证据 `autostart-value.txt`、`about-autostart.png`、`test.log`。
 
 ### BUG-061 · 学习候选只扩一个汉字
 

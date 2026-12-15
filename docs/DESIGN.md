@@ -2,7 +2,7 @@
 
 > 本文件由 `ui-brief.json` 自动生成，**不要手改**；改了会与 JSON 哈希不一致，交付前会被拦下。
 > 生成：`python scripts/check_brief.py --render-design <项目根>`
-<!-- BEGIN ui-brief (generated from ui-brief.json; DO NOT EDIT) sha256:c0da7a365653036d07f0a41682f76db6f7079d4047f3014310afb9a9cee912b9 -->
+<!-- BEGIN ui-brief (generated from ui-brief.json; DO NOT EDIT) sha256:946c4cef893e1d25d445a302f5ed9963ef65ee532681ed2724c981f112e5be78 -->
 ## 软件与用户
 - 软件用途：本地离线语音输入工具：管理并下载 SenseVoice / Qwen3-ASR / FireRedASR 模型，供录音识别使用
 - 目标用户：中文 Windows 桌面用户；日常打字/听写用户；1280px 以上为主，需兼容 320px 窄窗
@@ -16,8 +16,16 @@
 - 排布：沿用左侧导航 + 主内容；下载面板放在设置页“识别引擎”卡片下方；首启第 1 步复用。流式预览卡：520px 浮层，18px 指示列 + 文本列网格，meta 与文本左对齐。
 - 交互与动效：下载前确认模型/体积/目标路径；下载中显示百分比、已下载/总量、速度、状态；支持取消与重试；弹窗焦点陷阱；150–240ms 过渡；响应 reduced-motion 下载源提供 GitHub 官方/gh-proxy.com/ghproxy.net，支持确认时选源、下载中换源、失败自动回退；代理包做 sha256 校验。流式预览：圆→方录制标亮起闪烁；段级仅新词入场，旧词不重建不重播；新词只用 CSS 高斯模糊，不叠底色；逗号/顿号随 partial 说话进度出现，句末标点最后确认；中途纠错框内高亮；措词差异浅琥珀底 + 点线；发送采用旧版上浮模糊淡出：发送阶段显示绿勾，动画开始即粘贴，结束后停留 700ms 再隐藏；底色只给纠错与强弱高亮；文档插入纯文本无高亮；响应 reduced-motion。
 - 明暗：`light`
-- 色彩令牌：
+- 色彩令牌（浅色）：
 - 未指定
+- 色彩令牌（深色）：
+- 未声明（theme=system/dark 不合规；用 `check_brief.py --require-theme-pair` 拦住）
+
+## 栅格与对齐
+- 未声明（新建/改版不合规；用 `check_brief.py --require-grid` 拦住）
+
+## 形状与一致性
+- 未声明（新建/改版不合规；用 `check_brief.py --require-shape` 拦住）
 
 ## 范围与验收
 - 页面范围：设置页 · 识别引擎/模型下载、首启引导第 1 步 · 下载模型、模型选择器下载入口、下载确认/进度模态框、流式预览框（生产；v2 圆点下坠原型仅保留对照）
