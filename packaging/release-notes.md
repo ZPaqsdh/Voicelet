@@ -48,7 +48,7 @@ Release 里有 `SHA256SUMS.txt`，下载后先对一下再安装。
 
 ## 反馈
 
-问题、功能都走 [Issues](https://github.com/ZPaqsdh/Voicelet/issues)。安全问题看 [SECURITY.md](https://github.com/ZPaqsdh/Voicelet/blob/main/SECURITY.md)，不要开公开 Issue。
+问题、功能都走 [Issues](https://github.com/ZPaqsdh/Voicelet/issues)。
 
 ## 许可证
 
