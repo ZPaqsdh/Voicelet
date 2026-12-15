@@ -289,11 +289,12 @@ impl StreamOverlay {
         self.last_partial = text.to_string();
         self.last_partial_hot = hot.to_vec();
         self.warming = false;
-        let payload = serde_json::json!({
-            "text": text,
-            "hot": hot,
-        });
-        self.eval(&format!("window.__pvPartial&&__pvPartial({});", payload));
+        let hot_json = serde_json::to_string(hot).unwrap_or_else(|_| "[]".into());
+        self.eval(&format!(
+            "window.__pvPartial&&__pvPartial({},{});",
+            js_str(text),
+            hot_json
+        ));
     }
 
     pub fn finalizing(&self, msg: &str) {
@@ -306,11 +307,10 @@ impl StreamOverlay {
     pub fn draft(&mut self, text: &str) {
         self.last_draft = text.to_string();
         self.warming = false;
-        let payload = serde_json::json!({
-            "text": text,
-            "hot": [],
-        });
-        self.eval(&format!("window.__pvDraft&&__pvDraft({});", payload));
+        self.eval(&format!(
+            "window.__pvDraft&&__pvDraft({},[]);",
+            js_str(text)
+        ));
     }
 
     pub fn show_final(&mut self, text: &str, hot: &[(usize, usize)], weak: &[(usize, usize)]) {

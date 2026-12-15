@@ -56,6 +56,22 @@ switchFound=true initCfg=true
 
 说明：`verify/preview-prod-check.js` / `verify/preview-multiline-check.js` 是 staged 真机脚本，依赖 `--bar-wav-test` 的 wav 自检时间窗。本机实测 CDP 注入时 overlay 仍处于 hidden（`html.reduce-motion`，窗口未显示，CSS 过渡不推进），marker 读到隐藏基线 7px/50%，且隐藏 WebView 的 `Page.captureScreenshot` 不返回；属于该脚本在本机的时序环境问题，本轮未改其断言，不做通过声明。功能以无头正式页与生产实例 CDP 结果为准。
 
+## 回归修复：预览 `[object Object]`
+
+现象：真实说话时预热结束后预览框显示 `[object Object]`。根因：`StreamOverlay::partial/draft` 把 `{text, hot}` 作为单个 JSON 对象传给 `__pvPartial(text, hot)`，前端 `String(text)` 得到 `[object Object]`。修复：改为 `__pvPartial(text, hot)`、`__pvDraft(text, [])` 两参数（`__pvFinal` 仍传对象，接口未变）。
+
+真实 exe E2E（staged exe + 真实 CABLE WAV 录音 + CDP 读预览页）：
+
+```text
+before: state=hidden
+states: warming → listening（首次 partial 到达即取消预热编排）
+texts: "1234567我操 What the" → "…fucking" → "…death"
+withText: state=listening, ch=32, fix=0, lead=4, meta="正在听…"
+objObj=false
+```
+
+（该 WAV 电平未被 VAD 门禁接受，停录后为“没收到声音”；本次只验预览链路与 payload 形状。）
+
 ## 热键（代码 + 单测）
 
 - 去掉 `WATCHDOG_OK` 永久禁用，改为每次录音 `rec_phys_seen` 评估；`hotkey_physically_down` 覆盖 Alt/Ctrl/Shift 通用 VK；录音中再次按下记录 `[hotkey] 录音中再次按下 → 停止`；钩子回调只写 `HK_OTHER_CANCEL_MS` 截止时间。

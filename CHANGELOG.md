@@ -86,6 +86,7 @@
 
 ### Fixed
 
+- **预览框显示 `[object Object]`（T81 回归）**：`src/stream.rs` 把 partial/draft 内容改成 JSON 对象单参数传给 `__pvPartial(text, hot)` / `__pvDraft(text, hot)`，真实说话时预览框显示 `[object Object]`；已改回两参数调用。真实 exe E2E：CABLE WAV 录音时预览正常更新 32 字（`.ch` 32、`.lead` 4、无 `[object Object]`）。证据 `docs/evidence/2026-12-15-preload-ui/`。
 - **热键不灵敏 / 松开仍录音（T81）**：去掉 `WATCHDOG_OK` 一次读不到就永久禁用，改为每次录音单独判断物理键（`rec_phys_seen`），并能识别 Alt/Ctrl/Shift 的通用 VK；录音中再次按下热键立即停止（`[hotkey] 录音中再次按下 → 停止`）；钩子回调不再起线程（只写取消截止时间）；补偿不可用时记诊断日志。证据 `docs/evidence/2026-12-15-preload-ui/`。
 - **偶尔吞字（BUG-104）**：流式预览已出字时不再按 VAD 浊音帧裁音频，整段送离线；离线定稿比预览少 3 字及以上拒绝覆盖并回退（日志 `rejected-short`）。新增单测；真机日志 19:08 低 voiced 场景整段 5060ms 送 Qwen，19 字正常上屏；证据 `docs/evidence/2026-12-15-swallow-fix/`。
 - **发送动效还原**：`app/ui/preview.html` 上浮模糊淡出恢复 420ms（曾被压到 120ms）、`float/delayed` 时长恢复 420/320、文案恢复“已校正 N 处 · 正在发送…”/“已定稿 · 正在发送…”。提速只在识别链路，动画不参与。真机 E2E 实测上屏 `stop→paste` 68–79ms 与动画时长无关。
