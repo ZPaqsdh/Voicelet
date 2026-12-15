@@ -5634,6 +5634,23 @@ fn wait_stream_final(
     }
 }
 
+/// 离线定稿是否把音频裁到 VAD 语音段：流式已出字、短促旁路放行或短录音都不裁；
+/// 只有长录音且 VAD 有 ≥1s 的明确浊音才裁，避免低电平/底噪偏高时 voiced 只框到
+/// 几百毫秒、把整段话裁没（吞字）。
+fn should_trim_offline(
+    gate_accepted: bool,
+    voiced_ms: u32,
+    preview_chars: usize,
+    full_ms: u64,
+) -> bool {
+    gate_accepted && preview_chars < 2 && voiced_ms >= 1000 && full_ms > 12_000
+}
+
+/// 离线定稿结果是否明显比预览短（疑似吞字）：明显短就拒绝，回退到流式/预览。
+fn offline_result_too_short(final_chars: usize, preview_chars: usize) -> bool {
+    preview_chars >= 4 && final_chars + 2 < preview_chars
+}
+
 fn process_utterance(
     sh: &Arc<Shared>,
     samples: &[f32],
@@ -5694,7 +5711,8 @@ fn process_utterance(
             ),
         );
     }
-    let s16 = if gate.accepted {
+    let full_ms = s16_full.len() as u64 * 1000 / 16000;
+    let s16 = if should_trim_offline(gate.accepted, gate.voiced_ms, preview_chars, full_ms) {
         gate.trim(&s16_full)
     } else {
         s16_full.as_slice()
@@ -5810,24 +5828,40 @@ fn process_utterance(
                 && !txt.text.trim().is_empty()
                 && !asr::degenerate(&txt.text) =>
             {
-                raw = txt.text;
-                tokens = txt.tokens;
-                ts = txt.timestamps;
-                ms = txt.ms;
-                offline_used = true;
-                let _ = append_log(
-                    &root,
-                    &format!(
-                        "[{}] [asr] final engine={} inproc=ok ms={} wait={}ms audio={}ms chars={} stream_ref={}",
-                        now_cn().0,
-                        eng,
-                        elapsed_ms,
-                        t0.elapsed().as_millis(),
-                        audio_ms,
-                        raw.chars().filter(|c| !c.is_whitespace()).count(),
-                        stream_ok
-                    ),
-                );
+                let final_chars = txt.text.chars().filter(|c| !c.is_whitespace()).count();
+                if offline_result_too_short(final_chars, preview_chars) {
+                    // 离线结果比预览少太多，多半是音频被裁短/识别退化；别用它覆盖预览，走回退。
+                    let _ = append_log(
+                        &root,
+                        &format!(
+                            "[{}] [asr] final engine={} rejected-short ms={} chars={} preview={} -> fallback",
+                            now_cn().0,
+                            eng,
+                            elapsed_ms,
+                            final_chars,
+                            preview_chars
+                        ),
+                    );
+                } else {
+                    raw = txt.text;
+                    tokens = txt.tokens;
+                    ts = txt.timestamps;
+                    ms = txt.ms;
+                    offline_used = true;
+                    let _ = append_log(
+                        &root,
+                        &format!(
+                            "[{}] [asr] final engine={} inproc=ok ms={} wait={}ms audio={}ms chars={} stream_ref={}",
+                            now_cn().0,
+                            eng,
+                            elapsed_ms,
+                            t0.elapsed().as_millis(),
+                            audio_ms,
+                            raw.chars().filter(|c| !c.is_whitespace()).count(),
+                            stream_ok
+                        ),
+                    );
+                }
             }
             Ok(offline_worker::Reply::Ok { .. }) => {
                 let _ = append_log(
@@ -6184,5 +6218,37 @@ mod tests {
         let hk = config::HotkeyCfg::default();
         assert!(hotkey_binding_changed("hold", &hk, "toggle", &hk));
         assert!(!hotkey_binding_changed("toggle", &hk, "toggle", &hk));
+    }
+
+    #[test]
+    fn offline_trim_never_cuts_when_preview_has_words() {
+        // 2026-12-15 吞字现场：4s 录音 preview=12字，但 voiced 只框到 140ms → 不能再裁。
+        assert!(!should_trim_offline(true, 140, 12, 4000));
+        assert!(!should_trim_offline(true, 140, 0, 4000));
+        assert!(!should_trim_offline(true, 600, 0, 8000));
+        // 长录音但 voiced 只有几百毫秒（低电平假浊音，如 19:08 的 220ms）也不裁。
+        assert!(!should_trim_offline(true, 220, 0, 20000));
+        assert!(!should_trim_offline(true, 600, 0, 20000));
+        assert!(!should_trim_offline(true, 600, 1, 20000));
+        // 长录音且明确浊音 ≥1s 才裁；有流式预览字则不裁；未放行不裁。
+        assert!(should_trim_offline(true, 1500, 0, 20000));
+        assert!(should_trim_offline(true, 1000, 1, 20000));
+        assert!(!should_trim_offline(true, 1500, 2, 20000));
+        assert!(!should_trim_offline(false, 1500, 0, 20000));
+    }
+
+    #[test]
+    fn offline_short_result_rejected() {
+        assert!(offline_result_too_short(4, 12));
+        assert!(!offline_result_too_short(12, 12));
+        assert!(!offline_result_too_short(10, 12));
+        assert!(!offline_result_too_short(3, 5));
+    }
+
+    #[test]
+    fn offline_trim_requires_confident_voiced_ms() {
+        assert!(!should_trim_offline(true, 220, 0, 20_000));
+        assert!(!should_trim_offline(true, 999, 0, 20_000));
+        assert!(should_trim_offline(true, 1000, 0, 20_000));
     }
 }

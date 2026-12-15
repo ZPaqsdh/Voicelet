@@ -83,6 +83,7 @@
 
 ### Fixed
 
+- **偶尔吞字（BUG-104）**：流式预览已出字时不再按 VAD 浊音帧裁音频，整段送离线；离线定稿比预览少 3 字及以上拒绝覆盖并回退（日志 `rejected-short`）。新增单测；真机日志 19:08 低 voiced 场景整段 5060ms 送 Qwen，19 字正常上屏；证据 `docs/evidence/2026-12-15-swallow-fix/`。
 - **发送动效还原**：`app/ui/preview.html` 上浮模糊淡出恢复 420ms（曾被压到 120ms）、`float/delayed` 时长恢复 420/320、文案恢复“已校正 N 处 · 正在发送…”/“已定稿 · 正在发送…”。提速只在识别链路，动画不参与。真机 E2E 实测上屏 `stop→paste` 68–79ms 与动画时长无关。
 - **修饰键残留导致误关窗口（BUG-103）**：新增 `output::release_modifiers()`，在 `paste_text` 前后、`type_text_animated` 之前清掉 Ctrl/Shift/Alt/Win/Menu 的按下状态（只清物理已松开的）。此前 Alt 残留会让注入换行变成 Alt+Enter、注入 V 变成 Ctrl+W，在浏览器/资源管理器里等于关窗口。
 - **流式主识别（ADR-026）**：流式 X-ASR 常驻并总启动，识别终稿写入共享槽，松手后最多 250ms 取终稿直接上屏（`[asr] fast stream`）；离线 Qwen/分块只作流式缺失或退化时的兜底。识别速度从松开后 4–6s 降到 ≤400ms（短句 ≥12 倍，长文整段粘贴 ≥30 倍）；>60s 长话连续无分段、无“识别中/正在处理”阶段。证据 `docs/evidence/2026-12-14-quick-stream/`。

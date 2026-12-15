@@ -110,6 +110,7 @@
 | BUG-101 | 传送链路注入 Esc 误关其他软件（Chromium 补丁外溢） | Major | CLOSED | 0.2.1-beta.2 | 热键=Alt+非 Chromium 前台 | AI | BUG-087/ADR-026 |
 | BUG-102 | 纯修饰键热键抬起事件丢失：录音不结束、预览停在“正在听…”且零日志 | Blocker | FIXED（待实机验收） | 0.2.1-beta.2+ | 偶发（按住期间按过其他键） | AI | BUG-020/101；证据 docs/evidence/2026-12-15-hotkey-safety/ |
 | BUG-103 | 热键修饰键残留，上屏注入变 Alt+Enter / Ctrl+W，误关窗口或标签 | Critical | FIXED（待实机验收） | 0.2.1-beta.2+ | 部分窗口 | 用户 2026-12-14 | BUG-101/ADR-027；证据 docs/evidence/2026-12-15-hotkey-safety/ |
+| BUG-104 | 偶尔吞字：流式预览 12 字，最终只上屏 4 字（人声门禁裁短音频） | Major | FIXED（待人工复验） | 0.2.2-beta.2+ | 低电平/底噪偏高时 偶发 | 用户 2026-12-15 | BUG-103/T78；证据 docs/evidence/2026-12-15-swallow-fix/ |
 
 > 严重度参考：Blocker=完全不可用；Critical=主功能坏无绕行；Major=主功能坏有绕行；Normal=一般；Minor=体验/文案。
 
@@ -1696,6 +1697,16 @@ eature-test\minivoco.exe" --autostart`，关闭后值删除；`--autostart` 启�
 **已知限制（如实记录）**：UIA 客户端侧**没有** `InsertText`（`IUIAutomationTextRange` 只有 GetText/Select/Move/ScrollIntoView 等，InsertText 是 provider 侧接口），`IValueProvider::SetValue` 只能整体重写、无法在光标处插入，Chromium/Electron/Office 对 `WM_SETTEXT`/`EM_REPLACESEL`/`WM_PASTE` 均不认。**因此“完全不注入键盘”在 Windows 上无法对 Chromium 系做到**；当前方案是把误触组合键的根因（修饰键残留）拔掉，注入仍保留剪贴板 Ctrl+V 一条主路、逐字一条兜底。
 
 **验证**：cargo check/fmt 全绿；134 单测通过；真实“不再关窗口”需用户在各前台应用实机验证。
+
+### BUG-104 · 偶尔吞字：流式预览 12 字，最终只上屏 4 字
+
+**Overview**：用户反馈“偶尔会出现吞字”。2026-12-15 18:47:50 一段约 4 秒语音，流式预览已出 12 字，最终只上屏 4 字。
+
+**根因**：`vad::Gate::trim` 只按自相关“浊音帧”首尾各 ±200ms 裁音频；底噪偏高/电平偏低时只框到 140ms，4 秒音频被裁成 660ms，短促旁路又放行了它；离线 Qwen 只拿到 660ms 仅出 4 字，并被当作合法定稿覆盖了 12 字预览。
+
+**处置**：`process_utterance` 增加 `should_trim_offline`——流式预览已出 ≥2 字不裁；无预览时只有长录音（>12s）且 `voiced_ms >= 1000` 才裁；另加 `offline_result_too_short`，离线结果比预览少 3 字及以上时拒绝覆盖并回退（日志 `rejected-short`）。新增单测覆盖 seq=9 场景与长录音门槛。
+
+**验证**：`cargo test --release` 140 通过；`verify/run-all.ps1` RUN_ALL_PASS；修复后 19:08 seq=7（voiced=220ms → audio=5060ms，final 19 字 > 预览 17 字、committed 19 字）与 19:23–19:29 多条正常；证据 `docs/evidence/2026-12-15-swallow-fix/`。
 
 ## 三、已修复记录
 > 根因/修复/验证详见上文各条「处置」；证据统一存 `docs/evidence/2026-11-21-*/`。此处不重复列表，避免编号重号。
