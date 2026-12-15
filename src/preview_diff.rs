@@ -11,17 +11,12 @@ pub struct Spans {
     pub weak: Vec<(usize, usize)>,
 }
 
-pub fn build(preview: &str, final_text: &str, changes: &[Change]) -> Spans {
-    let out: Vec<char> = final_text.chars().collect();
+/// 只按 changes 的 to 子串定位热词/纠错范围（字符索引，闭开区间），用于实时预览与最终预览。
+pub fn hot_spans_for(text: &str, changes: &[Change]) -> Vec<(usize, usize)> {
+    let out: Vec<char> = text.chars().collect();
     if out.is_empty() {
-        return Spans::default();
+        return Vec::new();
     }
-    let src: Vec<char> = preview.chars().collect();
-    let raw = if src.is_empty() || src.len() > 1200 || out.len() > 1200 {
-        Vec::new()
-    } else {
-        diff_spans(&src, &out)
-    };
     let mut hot = Vec::new();
     for c in changes {
         if c.to.is_empty() {
@@ -38,7 +33,21 @@ pub fn build(preview: &str, final_text: &str, changes: &[Change]) -> Spans {
             }
         }
     }
-    hot = merge_limited(hot, 20);
+    merge_limited(hot, 20)
+}
+
+pub fn build(preview: &str, final_text: &str, changes: &[Change]) -> Spans {
+    let out: Vec<char> = final_text.chars().collect();
+    if out.is_empty() {
+        return Spans::default();
+    }
+    let src: Vec<char> = preview.chars().collect();
+    let raw = if src.is_empty() || src.len() > 1200 || out.len() > 1200 {
+        Vec::new()
+    } else {
+        diff_spans(&src, &out)
+    };
+    let hot = hot_spans_for(final_text, changes);
     let mut weak = Vec::new();
     for r in raw {
         if hot.iter().any(|h| h.0 < r.1 && h.1 > r.0) {
@@ -146,5 +155,16 @@ mod tests {
         };
         let s = build("并娇", "病娇", &[c]);
         assert!(s.hot.iter().any(|r| *r == (0, 2)));
+    }
+
+    #[test]
+    fn hot_spans_for_locates_all_occurrences() {
+        let c = Change {
+            from: "前文".into(),
+            to: "千问".into(),
+            layer: "词库".into(),
+        };
+        let spans = hot_spans_for("今天千问和千问", &[c]);
+        assert_eq!(spans, vec![(2, 4), (5, 7)]);
     }
 }

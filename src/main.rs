@@ -25,7 +25,9 @@ mod vad;
 use std::collections::{HashSet, VecDeque};
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicUsize, Ordering as AO};
+use std::sync::atomic::{
+    AtomicBool, AtomicIsize, AtomicU32, AtomicU64, AtomicUsize, Ordering as AO,
+};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::OnceLock;
 use std::sync::{Arc, Mutex};
@@ -244,6 +246,10 @@ struct App {
     tray_toggle_at: Option<std::time::Instant>,
     /// 双击触发后的忽略窗口（避免第二次抬起再排队成一次切换）
     tray_dbl_until: Option<std::time::Instant>,
+    /// 本次录音是否观测到物理键处于按下（松开补偿按次评估，不再一次误判永久禁用）
+    rec_phys_seen: bool,
+    /// 本次录音是否已记录过“松开补偿不可用”
+    rec_watch_off_logged: bool,
     mem_next: Option<std::time::Instant>,
     /// 电平推送限频（30Hz）；事件循环可能被 WebView 消息唤醒得很频繁，
     /// 不能按 tick 次数无脑 evaluate_script，否则会形成"eval→消息→再 eval"风暴。
@@ -394,6 +400,16 @@ impl App {
 
     fn prewarm_preview(&mut self) {
         let cfg = self.shared.cfg.lock().unwrap().clone();
+        if !cfg.settings.preload_models {
+            let _ = append_log(
+                &self.shared.root,
+                &format!(
+                    "[{}] [preview] 模型预启动已关闭：跳过启动预加载",
+                    now_cn().0
+                ),
+            );
+            return;
+        }
         let model_dir = cfg.model_dir(&self.shared.root);
         let Some(model) = live_asr::find_preview_model(&model_dir) else {
             return;
@@ -676,6 +692,7 @@ impl App {
                 anim: self.preview_anim.clone(),
                 msg: msg.to_string(),
                 reduce_motion,
+                warm: self.preview_engine_ok.is_none(),
             });
         }
     }
@@ -1573,6 +1590,19 @@ impl ApplicationHandler<Cmd> for App {
                     &self.shared.root,
                     &format!("[{}] trigger StartRec", now_cn().0),
                 );
+                self.rec_phys_seen = false;
+                self.rec_watch_off_logged = false;
+                if REC_FROM_HOTKEY.load(Ordering::SeqCst)
+                    && HK_HOLD.load(Ordering::Relaxed)
+                    && self.shared.rec_active.load(Ordering::SeqCst)
+                {
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!("[{}] [hotkey] 录音中再次按下 → 停止", now_cn().0),
+                    );
+                    self.user_event(el, Cmd::StopRec);
+                    return;
+                }
                 let preview_on_now = self.preview_mode();
                 if self.shared.rec_busy.load(Ordering::SeqCst) && !preview_on_now {
                     let _ = append_log(
@@ -1642,6 +1672,10 @@ impl ApplicationHandler<Cmd> for App {
                     let text = self.preview_final_text.clone();
                     let seq = self.preview_seq;
                     self.queue_pending_paste(seq, text);
+                }
+                if preview_on && self.live.is_none() {
+                    // 首次/关闭预启动后的第一句：流式引擎马上会重新加载，先回到“未就绪”
+                    self.preview_engine_ok = None;
                 }
                 // 先把语音条亮出来（内部会收起文字窗），声卡初始化再在后台完成；
                 // 否则用户按住后长时间看不到反馈。
@@ -1974,16 +2008,25 @@ impl ApplicationHandler<Cmd> for App {
                     ),
                 );
                 if ok {
-                    let (eng, mdir) = {
+                    let (eng, mdir, preload) = {
                         let c = self.shared.cfg.lock().unwrap();
-                        (c.settings.engine.clone(), c.model_dir(&self.shared.root))
+                        (
+                            c.settings.engine.clone(),
+                            c.model_dir(&self.shared.root),
+                            c.settings.preload_models,
+                        )
                     };
-                    self.shared.offline.preload(
-                        &eng,
-                        &self.shared.program_root,
-                        &mdir,
-                        OFFLINE_FINAL_THREADS,
-                    );
+                    if preload {
+                        self.shared.offline.preload(
+                            &eng,
+                            &self.shared.program_root,
+                            &mdir,
+                            OFFLINE_FINAL_THREADS,
+                        );
+                    }
+                    if let Some(s) = &mut self.stream {
+                        s.warm_ready();
+                    }
                     self.sync_eco();
                     self.push_preview_model();
                 } else {
@@ -1993,6 +2036,9 @@ impl ApplicationHandler<Cmd> for App {
                         serde_json::to_string(&text).unwrap(),
                         serde_json::to_string(&text).unwrap()
                     ));
+                    if let Some(s) = &mut self.stream {
+                        s.warm_failed(&text);
+                    }
                     self.push_preview_model();
                 }
             }
@@ -2013,13 +2059,15 @@ impl ApplicationHandler<Cmd> for App {
                         c.settings.fuzzy,
                     )
                 };
-                let text =
-                    textnorm::format_preview_live(&text, &tokens, &ts, &hw, auto_punc, fuzzy);
+                let (text, changes) = textnorm::format_preview_live_with_changes(
+                    &text, &tokens, &ts, &hw, auto_punc, fuzzy,
+                );
+                let hot = preview_diff::hot_spans_for(&text, &changes);
                 let first = self.last_preview.is_empty() && !text.is_empty();
                 self.last_preview = text.clone();
                 if self.preview_mode() {
                     if let Some(s) = &mut self.stream {
-                        s.partial(&text);
+                        s.partial(&text, &hot);
                     }
                 }
                 if first {
@@ -2057,7 +2105,7 @@ impl ApplicationHandler<Cmd> for App {
                     if !had_partial && !text.trim().is_empty() {
                         if preview_on {
                             if let Some(s) = &mut self.stream {
-                                s.partial(&text);
+                                s.partial(&text, &[]);
                             }
                         }
                         let _ = append_log(
@@ -2302,6 +2350,15 @@ impl ApplicationHandler<Cmd> for App {
                         if hk_changed {
                             let _ = self.tx.send(Cmd::ReregisterHotkey);
                         }
+                        let old_preload = old.settings.preload_models;
+                        let (new_preload, idle) = {
+                            let g = self.shared.cfg.lock().unwrap();
+                            (
+                                g.settings.preload_models,
+                                !self.shared.rec_active.load(AO::SeqCst)
+                                    && !self.shared.rec_busy.load(AO::SeqCst),
+                            )
+                        };
                         {
                             let (new_engine, new_model_dir, new_dev) = {
                                 let g = self.shared.cfg.lock().unwrap();
@@ -2311,17 +2368,49 @@ impl ApplicationHandler<Cmd> for App {
                                     g.settings.dev.clone(),
                                 )
                             };
-                            self.shared.offline.preload(
-                                &new_engine,
-                                &self.shared.program_root,
-                                &new_model_dir,
-                                OFFLINE_FINAL_THREADS,
-                            );
+                            if new_preload {
+                                self.shared.offline.preload(
+                                    &new_engine,
+                                    &self.shared.program_root,
+                                    &new_model_dir,
+                                    OFFLINE_FINAL_THREADS,
+                                );
+                            }
                             if new_dev != old.settings.dev
                                 && !self.shared.rec_active.load(AO::SeqCst)
                             {
                                 *self.shared.rec.lock().unwrap() = None;
                                 prewarm_recorder(&self.shared);
+                            }
+                        }
+                        if new_preload && !old_preload {
+                            // 刚打开模型预启动：立刻后台预热流式 + 离线模型。
+                            self.prewarm_preview();
+                            let _ = append_log(
+                                &self.shared.root,
+                                &format!("[{}] [preload] 模型预启动已开启：后台预加载", now_cn().0),
+                            );
+                        } else if !new_preload && old_preload {
+                            if idle {
+                                // 关闭预启动且空闲：释放已加载模型，后续首次说话再按需加载。
+                                self.live = None;
+                                self.preview_engine_ok = None;
+                                self.shared.offline.unload();
+                                let _ = append_log(
+                                    &self.shared.root,
+                                    &format!(
+                                        "[{}] [preload] 模型预启动已关闭：已释放模型",
+                                        now_cn().0
+                                    ),
+                                );
+                            } else {
+                                let _ = append_log(
+                                    &self.shared.root,
+                                    &format!(
+                                        "[{}] [preload] 模型预启动已关闭：当前忙碌，下次启动生效",
+                                        now_cn().0
+                                    ),
+                                );
                             }
                         }
                         if let Some(o) = &self.orb {
@@ -2833,16 +2922,22 @@ impl ApplicationHandler<Cmd> for App {
                     serde_json::to_string(&msg).unwrap()
                 ));
                 {
-                    let (engine_now, model_dir_now) = {
+                    let (engine_now, model_dir_now, preload) = {
                         let g = self.shared.cfg.lock().unwrap();
-                        (g.settings.engine.clone(), g.model_dir(&self.shared.root))
+                        (
+                            g.settings.engine.clone(),
+                            g.model_dir(&self.shared.root),
+                            g.settings.preload_models,
+                        )
                     };
-                    self.shared.offline.preload(
-                        &engine_now,
-                        &self.shared.program_root,
-                        &model_dir_now,
-                        OFFLINE_FINAL_THREADS,
-                    );
+                    if preload {
+                        self.shared.offline.preload(
+                            &engine_now,
+                            &self.shared.program_root,
+                            &model_dir_now,
+                            OFFLINE_FINAL_THREADS,
+                        );
+                    }
                 }
                 self.push_model();
                 self.push_preview_model();
@@ -2890,64 +2985,68 @@ impl ApplicationHandler<Cmd> for App {
             .shared
             .rec_active
             .load(std::sync::atomic::Ordering::SeqCst);
-        // 钩子可能丢抬起事件（Alt 被吞 / 系统抢焦点 / 钩子被系统静默摘除）。
-        // 物理键状态是真相：热键启动的按住录音，连续读到已松开就补发 StopRec，
-        // 否则预览框会永远停在“正在听…”且没有任何日志（2026-12-14 卡死现场）。
-        //
-        // 自检门禁：按下 2 个 tick 后若 GetAsyncKeyState 已显示松开，说明本环境里
-        // 异步键状态不反映该热键（keybd_event/SendInput 注入、部分虚拟键盘/远程桌面），
-        // 此时永久关闭补偿，避免把正常录音误停（注入式自动化测试也靠这道门禁）。
+        // 钩子可能丢抬起事件（焦点/系统摘钩/瞬时卡顿）。物理键状态仅作兜底：
+        // 每次录音重新评估能不能读到按下状态，不再因为一次读不到就永久关闭补偿。
         {
             use std::sync::atomic::Ordering;
+            let due = HK_OTHER_CANCEL_MS.load(Ordering::SeqCst);
+            if due != 0 && hk_now_ms() >= due {
+                HK_OTHER_CANCEL_MS.store(0, Ordering::SeqCst);
+                if HK_OTHER_KEY.load(Ordering::SeqCst) {
+                    if let Some(tx) = HK_TX.get() {
+                        let _ = tx.send(Cmd::CancelRec);
+                    }
+                }
+            }
             if rec_live {
                 let ticks = REC_TICKS.fetch_add(1, Ordering::SeqCst) + 1;
                 let from_hotkey = REC_FROM_HOTKEY.load(Ordering::SeqCst);
-                let vk = HK_VK.load(Ordering::Relaxed);
-                let physically_down = vk != 0
-                    && unsafe {
-                        (windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(vk as i32)
-                            as u16
-                            & 0x8000)
-                            != 0
-                    };
-                if from_hotkey
-                    && HK_HOLD.load(Ordering::Relaxed)
-                    && WATCHDOG_OK.load(Ordering::SeqCst)
-                {
-                    if ticks == 2 && !physically_down {
-                        WATCHDOG_OK.store(false, Ordering::SeqCst);
-                        let _ = append_log(
-                            &self.shared.root,
-                            &format!(
-                                "[{}] [hotkey] 松开补偿已禁用：GetAsyncKeyState 读不到按下的热键（注入/虚拟键盘环境），录音仍靠钩子抬起事件收尾",
-                                now_cn().0
-                            ),
-                        );
-                    } else if ticks >= 25 {
-                        if physically_down {
-                            HK_RELEASE_TICKS.store(0, Ordering::SeqCst);
-                        } else {
-                            let n = HK_RELEASE_TICKS.fetch_add(1, Ordering::SeqCst) + 1;
-                            if n >= 15 {
+                let vk = HK_VK.load(Ordering::Relaxed) as u16;
+                let physically_down =
+                    hotkey_physically_down(vk, HK_MODIFIER_ONLY.load(Ordering::Relaxed));
+                if from_hotkey && HK_HOLD.load(Ordering::Relaxed) {
+                    if physically_down {
+                        self.rec_phys_seen = true;
+                    }
+                    if ticks >= 25 {
+                        if self.rec_phys_seen {
+                            if physically_down {
                                 HK_RELEASE_TICKS.store(0, Ordering::SeqCst);
-                                REC_FROM_HOTKEY.store(false, Ordering::SeqCst);
-                                HK_DOWN.store(false, Ordering::SeqCst);
-                                let _ = append_log(
-                                    &self.shared.root,
-                                    &format!(
-                                        "[{}] [hotkey] 抬起事件丢失（物理键已松开 {}ms），补发 StopRec",
-                                        now_cn().0,
-                                        15 * 33
-                                    ),
-                                );
-                                self.user_event(el, Cmd::StopRec);
+                            } else {
+                                let n = HK_RELEASE_TICKS.fetch_add(1, Ordering::SeqCst) + 1;
+                                if n >= 15 {
+                                    HK_RELEASE_TICKS.store(0, Ordering::SeqCst);
+                                    REC_FROM_HOTKEY.store(false, Ordering::SeqCst);
+                                    HK_DOWN.store(false, Ordering::SeqCst);
+                                    let _ = append_log(
+                                        &self.shared.root,
+                                        &format!(
+                                            "[{}] [hotkey] 抬起事件丢失（物理键已松开约 {}ms），补发 StopRec",
+                                            now_cn().0,
+                                            15 * 33
+                                        ),
+                                    );
+                                    self.user_event(el, Cmd::StopRec);
+                                }
                             }
+                        } else if !self.rec_watch_off_logged {
+                            self.rec_watch_off_logged = true;
+                            let _ = append_log(
+                                &self.shared.root,
+                                &format!(
+                                    "[{}] [hotkey] 松开补偿本次不可用：GetAsyncKeyState 读不到按下状态（{}），仍靠钩子 UP 与再次按下停止",
+                                    now_cn().0,
+                                    hotkey_phys_diag(vk)
+                                ),
+                            );
                         }
                     }
                 }
             } else {
                 REC_TICKS.store(0, Ordering::SeqCst);
                 HK_RELEASE_TICKS.store(0, Ordering::SeqCst);
+                self.rec_phys_seen = false;
+                self.rec_watch_off_logged = false;
             }
         }
         let tick_ms = if rec_live { 33 } else { 50 };
@@ -3821,9 +3920,17 @@ static REC_FROM_HOTKEY: AtomicBool = AtomicBool::new(false);
 static HK_RELEASE_TICKS: AtomicU32 = AtomicU32::new(0);
 /// 本次录音已经历的 tick 数；刚开始的 800ms 内不做松开补偿（按下瞬间状态还没稳定）。
 static REC_TICKS: AtomicU32 = AtomicU32::new(0);
-/// 本进程的松开补偿是否可信：按下初期就读不到异步键状态时永久关闭，
-/// 防止在注入/虚拟键盘/远程桌面环境里把正常录音误停。
-static WATCHDOG_OK: AtomicBool = AtomicBool::new(true);
+/// 纯修饰键按下后 220ms 内若又按了别的键（Alt+Tab 等）则取消录音；
+/// 由主循环按到期时间检查，不在钩子回调里 spawn 线程（降低被系统摘钩风险）。
+static HK_OTHER_CANCEL_MS: AtomicU64 = AtomicU64::new(0);
+static HK_T0: OnceLock<std::time::Instant> = OnceLock::new();
+
+fn hk_now_ms() -> u64 {
+    HK_T0
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_millis() as u64
+}
 /// 钩子日志走独立线程：低层钩子回调里绝不能同步开文件写盘（会超 LowLevelHooksTimeout
 /// 被系统静默摘钩），这里只做一次 try_send。
 static HK_LOG_TX: OnceLock<Sender<String>> = OnceLock::new();
@@ -3906,6 +4013,37 @@ fn mods_ok(need: u32) -> bool {
         && (need & config::MOD_WIN == 0 || win)
 }
 
+/// 物理键是否按下：修饰键同时检查通用 VK（VK_MENU 等），避免只读扩展 VK 时漏判。
+fn hotkey_physically_down(vk: u16, modifier_only: bool) -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    let down = |v: i32| unsafe { (GetAsyncKeyState(v) as u16 & 0x8000) != 0 };
+    if vk == 0 {
+        return false;
+    }
+    if !modifier_only {
+        return down(vk as i32);
+    }
+    match vk {
+        0xA4 | 0xA5 | 0x12 => down(0x12) || down(0xA4) || down(0xA5),
+        0xA2 | 0xA3 | 0x11 => down(0x11) || down(0xA2) || down(0xA3),
+        0xA0 | 0xA1 | 0x10 => down(0x10) || down(0xA0) || down(0xA1),
+        0x5B | 0x5C => down(0x5B) || down(0x5C),
+        _ => down(vk as i32),
+    }
+}
+
+fn hotkey_phys_diag(vk: u16) -> String {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    let bit = |v: i32| -> u8 { unsafe { ((GetAsyncKeyState(v) as u16 & 0x8000) != 0) as u8 } };
+    format!(
+        "vk=0x{vk:02X} down(vk/0x12/0xA4/0xA5)={}/{}/{}/{}",
+        bit(vk as i32),
+        bit(0x12),
+        bit(0xA4),
+        bit(0xA5)
+    )
+}
+
 unsafe extern "system" fn kbd_proc(
     code: i32,
     wparam: windows::Win32::Foundation::WPARAM,
@@ -3969,6 +4107,7 @@ unsafe extern "system" fn kbd_proc(
                     }
                 }
                 HK_OTHER_KEY.store(false, AO::SeqCst);
+                HK_OTHER_CANCEL_MS.store(0, AO::SeqCst);
                 hook_log(format!(
                     "[hotkey] DOWN vk=0x{vk:02X} hold={} modifier_only={}",
                     HK_HOLD.load(AO::Relaxed),
@@ -3983,13 +4122,7 @@ unsafe extern "system" fn kbd_proc(
                     };
                     let _ = tx.send(cmd);
                     if HK_MODIFIER_ONLY.load(AO::Relaxed) {
-                        let tx2 = tx.clone();
-                        std::thread::spawn(move || {
-                            std::thread::sleep(std::time::Duration::from_millis(220));
-                            if HK_OTHER_KEY.load(AO::SeqCst) {
-                                let _ = tx2.send(Cmd::CancelRec);
-                            }
-                        });
+                        HK_OTHER_CANCEL_MS.store(hk_now_ms() + 220, AO::SeqCst);
                     }
                 }
                 // 吞掉热键按键：Alt 不落到前台软件，Chromium 不再开菜单，
@@ -3999,6 +4132,7 @@ unsafe extern "system" fn kbd_proc(
             // 长按 auto-repeat 也吞，避免松手前再触发一次。
             return windows::Win32::Foundation::LRESULT(1);
         } else if is_up {
+            HK_OTHER_CANCEL_MS.store(0, AO::SeqCst);
             let was_down = HK_DOWN.swap(false, AO::SeqCst);
             hook_log(format!(
                 "[hotkey] UP vk=0x{vk:02X} was_down={was_down} other={} hold={}",
@@ -5096,6 +5230,8 @@ HOTWORD corrected={text} changes={} ms={ms}",
         tray_rec_item: rec_item,
         tray_toggle_at: None,
         tray_dbl_until: None,
+        rec_phys_seen: false,
+        rec_watch_off_logged: false,
         mem_next: None,
         level_next: None,
         orb_drag_base: None,

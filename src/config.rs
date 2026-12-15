@@ -77,6 +77,9 @@ pub struct Settings {
     /// 减小动效：关闭常驻动画与过渡，降低 WebView2 空闲渲染（默认关闭）
     #[serde(default)]
     pub reduce_motion: bool,
+    /// 模型预启动：启动后在后台预先加载识别模型；关闭后首次说话时才加载（默认开启）
+    #[serde(default = "d_true")]
+    pub preload_models: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -104,6 +107,7 @@ impl Default for Settings {
             preview_pos: "bottom".into(),
             preview_anim: "float".into(),
             reduce_motion: false,
+            preload_models: true,
         }
     }
 }
@@ -702,6 +706,22 @@ mod tests {
         c.settings.preview_anim = "keep".into();
         let _ = c.normalize();
         assert_eq!(c.settings.preview_anim, "keep");
+    }
+
+    #[test]
+    fn preload_models_defaults_true_and_roundtrips() {
+        let mut v = serde_json::to_value(Config::default()).unwrap();
+        v["settings"]
+            .as_object_mut()
+            .unwrap()
+            .remove("preload_models");
+        let c: Config = serde_json::from_value(v).unwrap();
+        assert!(c.settings.preload_models);
+        let mut c = Config::default();
+        c.normalize();
+        c.settings.preload_models = false;
+        let back: Config = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert!(!back.settings.preload_models);
     }
 
     #[test]

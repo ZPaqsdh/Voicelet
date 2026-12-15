@@ -104,7 +104,7 @@ function connect(url) {
         text,
         hasPunct: /[，、]/.test(text),
         hasComma: text.includes('你好，世界'),
-        spans: t ? t.querySelectorAll('.sw').length : 0,
+        spans: t ? t.querySelectorAll('.ch,.sw').length : 0,
         state: document.querySelector('.card') ? document.querySelector('.card').dataset.state : ''
       });
     })()`));

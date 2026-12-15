@@ -27,6 +27,8 @@ pub struct ArmCfg {
     pub anim: String,
     pub msg: String,
     pub reduce_motion: bool,
+    /// 预览引擎尚未就绪（冷启动）：先走圆形加载 -> 光标打字形变，就绪事件到达后再展开
+    pub warm: bool,
 }
 
 pub struct StreamOverlay {
@@ -45,8 +47,11 @@ pub struct StreamOverlay {
     /// WebView 可能晚于热键就绪；保存最近一次 arm 与文字，ready 后补发。
     arm_cfg: Option<ArmCfg>,
     last_partial: String,
+    last_partial_hot: Vec<(usize, usize)>,
     last_draft: String,
     last_final: Option<(String, Vec<(usize, usize)>, Vec<(usize, usize)>)>,
+    /// 当前是否停在冷启动圆形加载态（等 PreviewEngine ok）
+    warming: bool,
 }
 
 impl StreamOverlay {
@@ -142,8 +147,10 @@ impl StreamOverlay {
             caret_anchor: None,
             arm_cfg: None,
             last_partial: String::new(),
+            last_partial_hot: Vec::new(),
             last_draft: String::new(),
             last_final: None,
+            warming: false,
         };
         if let Some(hwnd) = hwnd_of(&overlay.window) {
             use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
@@ -162,8 +169,10 @@ impl StreamOverlay {
         self.hide_seq.fetch_add(1, Ordering::SeqCst);
         self.arm_cfg = Some(cfg.clone());
         self.last_partial.clear();
+        self.last_partial_hot.clear();
         self.last_draft.clear();
         self.last_final = None;
+        self.warming = cfg.warm;
         self.theme = if cfg.theme == "dark" { "dark" } else { "light" }.into();
         self.pos = if cfg.pos == "caret" {
             "caret"
@@ -190,20 +199,52 @@ impl StreamOverlay {
         self.set_visible(true);
     }
 
-    fn eval_arm(&self, cfg: &ArmCfg) {
-        let payload = serde_json::json!({
+    fn arm_payload(&self, cfg: &ArmCfg) -> serde_json::Value {
+        serde_json::json!({
             "theme": self.theme,
             "pos": self.pos,
             "anim": self.anim,
             "msg": cfg.msg,
-        });
+        })
+    }
+
+    fn eval_arm(&self, cfg: &ArmCfg) {
+        let payload = self.arm_payload(cfg);
+        let fname = if self.warming { "__pvWarm" } else { "__pvArm" };
         self.eval(&format!(
-            "window.__pvReduceMotion&&__pvReduceMotion({});window.__pvTheme&&__pvTheme({});window.__pvAnim&&__pvAnim({});window.__pvArm&&__pvArm({});",
+            "window.__pvReduceMotion&&__pvReduceMotion({});window.__pvTheme&&__pvTheme({});window.__pvAnim&&__pvAnim({});window.{fname}&&{fname}({});",
             self.reduce_motion,
             js_str(&self.theme),
             js_str(&self.anim),
             payload
         ));
+    }
+
+    /// 预览引擎真实就绪：把冷启动圆形加载态交给前端播“光标打出预览框”。
+    pub fn warm_ready(&mut self) {
+        if !self.visible || !self.warming {
+            return;
+        }
+        self.warming = false;
+        let Some(cfg) = self.arm_cfg.clone() else {
+            return;
+        };
+        let payload = self.arm_payload(&cfg);
+        self.eval(&format!(
+            "window.__pvWarmReady&&__pvWarmReady({});",
+            payload
+        ));
+    }
+
+    /// 预览引擎加载失败：只有正在等它的可见预览窗才切到错误态（后台失败不弹窗）。
+    pub fn warm_failed(&mut self, msg: &str) {
+        if !self.visible || !self.warming {
+            return;
+        }
+        self.warming = false;
+        self.hide_seq.fetch_add(1, Ordering::SeqCst);
+        self.eval(&format!("window.__pvError&&__pvError({});", js_str(msg)));
+        self.schedule_hide(2500);
     }
 
     /// WebView 首帧就绪晚于热键时，补发 arm 和已经收到的文字。
@@ -220,7 +261,9 @@ impl StreamOverlay {
             return;
         }
         if !self.last_partial.is_empty() {
-            self.partial(&self.last_partial.clone());
+            let text = self.last_partial.clone();
+            let hot = self.last_partial_hot.clone();
+            self.partial(&text, &hot);
         }
         if !self.last_draft.is_empty() {
             self.draft(&self.last_draft.clone());
@@ -242,12 +285,15 @@ impl StreamOverlay {
         self.eval(&format!("window.__pvLevel&&__pvLevel({v:.3});"));
     }
 
-    pub fn partial(&mut self, text: &str) {
+    pub fn partial(&mut self, text: &str, hot: &[(usize, usize)]) {
         self.last_partial = text.to_string();
-        self.eval(&format!(
-            "window.__pvPartial&&__pvPartial({});",
-            js_str(text)
-        ));
+        self.last_partial_hot = hot.to_vec();
+        self.warming = false;
+        let payload = serde_json::json!({
+            "text": text,
+            "hot": hot,
+        });
+        self.eval(&format!("window.__pvPartial&&__pvPartial({});", payload));
     }
 
     pub fn finalizing(&self, msg: &str) {
@@ -259,11 +305,17 @@ impl StreamOverlay {
 
     pub fn draft(&mut self, text: &str) {
         self.last_draft = text.to_string();
-        self.eval(&format!("window.__pvDraft&&__pvDraft({});", js_str(text)));
+        self.warming = false;
+        let payload = serde_json::json!({
+            "text": text,
+            "hot": [],
+        });
+        self.eval(&format!("window.__pvDraft&&__pvDraft({});", payload));
     }
 
     pub fn show_final(&mut self, text: &str, hot: &[(usize, usize)], weak: &[(usize, usize)]) {
         self.hide_seq.fetch_add(1, Ordering::SeqCst);
+        self.warming = false;
         self.last_final = Some((text.to_string(), hot.to_vec(), weak.to_vec()));
         let payload = serde_json::json!({"text": text, "hot": hot, "weak": weak});
         self.eval(&format!("window.__pvFinal&&__pvFinal({});", payload));
@@ -285,6 +337,7 @@ impl StreamOverlay {
 
     pub fn error(&mut self, msg: &str) {
         self.hide_seq.fetch_add(1, Ordering::SeqCst);
+        self.warming = false;
         self.eval(&format!("window.__pvError&&__pvError({});", js_str(msg)));
         self.set_visible(true);
         self.schedule_hide(2500);
@@ -331,7 +384,9 @@ impl StreamOverlay {
     pub fn hide(&mut self) {
         self.hide_seq.fetch_add(1, Ordering::SeqCst);
         self.arm_cfg = None;
+        self.warming = false;
         self.last_partial.clear();
+        self.last_partial_hot.clear();
         self.last_draft.clear();
         self.last_final = None;
         self.eval("window.__pvHide&&__pvHide();");
@@ -342,7 +397,9 @@ impl StreamOverlay {
     /// 半秒后再收起，避免预览框直接消失让人以为卡死。
     pub fn cancel(&mut self) {
         self.arm_cfg = None;
+        self.warming = false;
         self.last_partial.clear();
+        self.last_partial_hot.clear();
         self.last_draft.clear();
         self.last_final = None;
         self.eval("window.__pvCancel&&__pvCancel();");

@@ -73,6 +73,9 @@
 
 ### Added
 
+- **模型预启动开关（关于页，T81）**：`settings.preload_models`（默认开）；关于页「减小动效」下方新增「模型预启动」行 `#sw-preload`。关闭空闲时释放预览引擎与离线模型（日志 `[asr] offline unload ok`），首次说话才加载；重新打开立即后台预加载；录音/识别中切换则下次启动生效。证据 `docs/evidence/2026-12-15-preload-ui/`。
+- **冷启动预热转场（同一预览卡形变，T81）**：预览引擎尚未就绪时预览卡先显示 54×54 圆形 spinner；真实 `PreviewEngine ok` 到达后同一 `.card` 弹簧展开成预览卡、光标依次打出「正在听…」再回到输入起点闪烁；不写死加载延迟，真实 partial/finalizing/final/hide/error 立即取消编排；引擎已热时直接普通预览不播开场；减小动效直达终态。证据 `docs/evidence/2026-12-15-preload-ui/`。
+- **预览文字动效改版（T81）**：流式部分结果改字符级 DOM diff（`.ch/.tx/.fresh`），旧字不动、只新增字模糊渐清；仅末尾最新一组词加粗+轻微抖动（`.lead/.j`）；热词纠错高亮常亮（`.fix`，后端 `hot_spans_for` 传字符范围），定稿 `.sw.hw` 仍常亮。
 - **TSF 上屏跨机通用化与故障兜底（T76，ADR-029）**：注册 zh-CN + en-US 双语言 profile、激活依次尝试；还原改用按 langid 遍历 HKCU User Profile 全部语言子键找「用户启用的 TIP」（修了 GUID 解析 bug）；所有顶层窗口 HKL 快照逐窗还原；激活前落盘 `data/ime-restore.txt` 崩溃后下次启动自动补还原（实测 recover ok）；5s 看门狗兜底 + DELIVER_LOCK 串行化。真机 E2E 复验：committed 32ms、纠错 3 处、restore ok hkl=0x4090409。
 - **输入法还原修正 + IME 超时冷却 + 短句门禁放宽（T75，ADR-028）**：zh-CN 还原改用「用户输入法列表里启用的 TIP」（HKCU User Profile），不再用被豆包占用的默认 profile；同一 pid IME 超时后 120s 内直接回退（Qoder 在重启加载新 DLL 前不再每次多等 900ms）；VAD 门禁放宽为 `voiced_ms>=160 || (voiced_ms>=60 && peak>=0.03 && active_ms>=80)`，短促有声不再误报“没收到声音”；注册描述带 NUL 修乱码。真机：英文键盘 E2E committed 22ms、纠错 3 处、restore ok hkl=0x4090409。
 - **TSF 输入法式上屏（T74，ADR-027）**：自研最小 TSF 文本服务 `crates/voicelet-ime`（`voicelet_ime.dll`：CLSID/TIP 注册 + 激活线程隐藏窗口 + 命名管道 `\\.\pipe\VoiceletIme2` 双向 hello/ack + `ITfInsertAtSelection` 提交）。`src/ime_delivery.rs`：定稿上屏时记录前台 `GetKeyboardLayout` 的 HKL → `ActivateProfile(FORSESSION)` 临时切到 Voicelet IME → 等目标 pid 客户端并发帧 → 等 ack → 按 HKL 还原（中文回 `GetDefaultLanguageProfile(0x0804)` TIP；英文键盘用 `WM_INPUTLANGCHANGEREQUEST`）。换行/无 HKL/无 TSF 客户端/超时自动回退原剪贴板路径。真机：Edge 提交 34 字 12–187ms（中/英还原均正确）、记事本 21ms、cmd 回退 58ms；`cargo test --release` 135 全过；`app/ui/` 零改动；证据 `docs/evidence/2026-12-15-ime-delivery/`。
@@ -83,6 +86,7 @@
 
 ### Fixed
 
+- **热键不灵敏 / 松开仍录音（T81）**：去掉 `WATCHDOG_OK` 一次读不到就永久禁用，改为每次录音单独判断物理键（`rec_phys_seen`），并能识别 Alt/Ctrl/Shift 的通用 VK；录音中再次按下热键立即停止（`[hotkey] 录音中再次按下 → 停止`）；钩子回调不再起线程（只写取消截止时间）；补偿不可用时记诊断日志。证据 `docs/evidence/2026-12-15-preload-ui/`。
 - **偶尔吞字（BUG-104）**：流式预览已出字时不再按 VAD 浊音帧裁音频，整段送离线；离线定稿比预览少 3 字及以上拒绝覆盖并回退（日志 `rejected-short`）。新增单测；真机日志 19:08 低 voiced 场景整段 5060ms 送 Qwen，19 字正常上屏；证据 `docs/evidence/2026-12-15-swallow-fix/`。
 - **发送动效还原**：`app/ui/preview.html` 上浮模糊淡出恢复 420ms（曾被压到 120ms）、`float/delayed` 时长恢复 420/320、文案恢复“已校正 N 处 · 正在发送…”/“已定稿 · 正在发送…”。提速只在识别链路，动画不参与。真机 E2E 实测上屏 `stop→paste` 68–79ms 与动画时长无关。
 - **修饰键残留导致误关窗口（BUG-103）**：新增 `output::release_modifiers()`，在 `paste_text` 前后、`type_text_animated` 之前清掉 Ctrl/Shift/Alt/Win/Menu 的按下状态（只清物理已松开的）。此前 Alt 残留会让注入换行变成 Alt+Enter、注入 V 变成 Ctrl+W，在浏览器/资源管理器里等于关窗口。

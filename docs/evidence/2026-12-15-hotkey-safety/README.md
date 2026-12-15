@@ -26,3 +26,7 @@
 - 处置：`output::release_modifiers()` 在粘贴前后、逐字注入前清掉物理已松开的 Ctrl/Shift/Alt/Win/Menu；0.2.2 起主通道改为 TSF 提交（`[ime] committed`），正常路径不再发送 Ctrl+V。
 - 已核：真实日志显示 TSF 提交 11–12ms 并 `restore ok`；回退剪贴板路径仍先清修饰键；`cargo test --release` 全过。
 - 待人工：不支持 TSF 的窗口走回退时“不再关窗口”的实机确认。
+
+## 2026-12-15 晚更新（T81）
+
+- 去掉 `WATCHDOG_OK` 永久禁用：改为每次录音按 `rec_phys_seen` 评估，`GetAsyncKeyState` 覆盖 Alt/Ctrl/Shift 通用 VK；录音中再次按下热键立即停止；钩子回调不再起线程。后续以新逻辑为准，见 `docs/evidence/2026-12-15-preload-ui/`。

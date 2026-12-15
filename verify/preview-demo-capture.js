@@ -43,7 +43,7 @@ const DURATION = +(process.env.PREVIEW_CAPTURE_MS || 9000);
       cls:c.className, voice:c.dataset.voice||'', h:Math.round(c.getBoundingClientRect().height),
       opacity:cs.opacity, transform:cs.transform, dotAnim:dot?getComputedStyle(dot).animationName:'',
       check:getComputedStyle(document.querySelector('.check')).display,
-      spans:t?t.querySelectorAll('.sw').length:0
+      spans:t?t.querySelectorAll('.ch,.sw').length:0
     });
   })()`;
   const started = Date.now();

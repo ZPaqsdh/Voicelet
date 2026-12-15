@@ -1045,16 +1045,41 @@ fn adjust_colloquial(run: &[char], v: u64) -> u64 {
 // ---------------------------------------------------------------------------
 
 /// 实时预览用的轻量整理：数字/空格/英文大小写 + 热词（精确 + 拼音模糊，开关与定稿一致）；不加标点。
-pub fn format_preview(raw: &str, hotwords: &[Hotword], fuzzy: bool) -> String {
+/// 返回 (整理后文本, 热词替换 changes)，供预览把被纠错的字范围标成常亮。
+pub fn format_preview_with_changes(
+    raw: &str,
+    hotwords: &[Hotword],
+    fuzzy: bool,
+) -> (String, Vec<Change>) {
     let t = arabic_numbers(raw);
     let t = normalize_spacing(&t);
-    let (t, _) = correct::apply(&t, hotwords, fuzzy);
+    let (t, changes) = correct::apply(&t, hotwords, fuzzy);
     let t = correct::capitalize_english_words(&t);
-    collapse(&t)
+    (collapse(&t), changes)
+}
+
+pub fn format_preview(raw: &str, hotwords: &[Hotword], fuzzy: bool) -> String {
+    format_preview_with_changes(raw, hotwords, fuzzy).0
 }
 
 /// 实时 partial 的预览整理：按流式 token 停顿补逗号/顿号/句号，再做常规轻量整理。
 /// 不调用 `ensure_final_punct`：说话中不强行补结尾句号，最终以离线定稿为准。
+pub fn format_preview_live_with_changes(
+    raw: &str,
+    tokens: &[String],
+    ts: &[f32],
+    hotwords: &[Hotword],
+    auto_punc: bool,
+    fuzzy: bool,
+) -> (String, Vec<Change>) {
+    let mut text = raw.to_string();
+    if auto_punc {
+        text = auto_punctuate(&text, tokens, ts);
+        text = semantic_punct(&text);
+    }
+    format_preview_with_changes(&text, hotwords, fuzzy)
+}
+
 pub fn format_preview_live(
     raw: &str,
     tokens: &[String],
@@ -1063,12 +1088,7 @@ pub fn format_preview_live(
     auto_punc: bool,
     fuzzy: bool,
 ) -> String {
-    let mut text = raw.to_string();
-    if auto_punc {
-        text = auto_punctuate(&text, tokens, ts);
-        text = semantic_punct(&text);
-    }
-    format_preview(&text, hotwords, fuzzy)
+    format_preview_live_with_changes(raw, tokens, ts, hotwords, auto_punc, fuzzy).0
 }
 
 pub fn collapse(text: &str) -> String {
@@ -1384,6 +1404,26 @@ mod tests {
         assert_eq!(off, "并交很好");
         let exact = format_preview_live("并娇很好", &[], &[], &hw, false, false);
         assert_eq!(exact, "病娇很好");
+    }
+
+    #[test]
+    fn live_preview_with_changes_reports_hot_spans() {
+        let hw = vec![Hotword {
+            word: "千问".into(),
+            wrong: "前文".into(),
+            py: String::new(),
+            src: "test".into(),
+            ci: false,
+            fuzzy: true,
+        }];
+        let (text, changes) =
+            format_preview_live_with_changes("今天前文你好", &[], &[], &hw, false, false);
+        assert!(text.contains("千问"), "{text}");
+        let spans = crate::preview_diff::hot_spans_for(&text, &changes);
+        assert_eq!(spans.len(), 1, "{spans:?}");
+        let chars: Vec<char> = text.chars().collect();
+        let hit: String = chars[spans[0].0..spans[0].1].iter().collect();
+        assert_eq!(hit, "千问");
     }
 
     #[test]

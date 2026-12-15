@@ -453,6 +453,7 @@ enum Cmd {
         spec: Spec,
         reply: Sender<Reply>,
     },
+    Unload,
     Shutdown,
 }
 
@@ -573,6 +574,11 @@ fn offline_loop(rx: Receiver<Cmd>, log_root: PathBuf) {
                     }),
                 };
             }
+            Cmd::Unload => {
+                if loaded.take().is_some() {
+                    log(&log_root, "[asr] offline unload ok");
+                }
+            }
             Cmd::Shutdown => return,
         }
     }
@@ -599,6 +605,11 @@ impl Client {
 
     fn load(&self, spec: Spec) {
         let _ = self.tx.send(Cmd::Load(spec));
+    }
+
+    /// 卸载已加载的离线模型，释放内存（模型预启动关闭时用）。
+    pub fn unload(&self) {
+        let _ = self.tx.send(Cmd::Unload);
     }
 
     /// 后台预加载所选引擎（已有同引擎模型则跳过）。
