@@ -13,7 +13,7 @@
 ![size](https://img.shields.io/badge/本体-约%2032%20MB-8250df?style=flat-square)
 ![license](https://img.shields.io/badge/license-Apache--2.0-007ec6?style=flat-square)
 
-[功能](#功能) · [界面预览](#界面预览) · [下载](#下载) · [数据与隐私](#数据与隐私)
+[功能](#功能) · [本地词库](https://github.com/ZPaqsdh/Voicelet-packs) · [DLC 增强包](https://github.com/ZPaqsdh/Voicelet-dlc) · [界面预览](#界面预览) · [下载](#下载) · [数据与隐私](#数据与隐私)
 
 </div>
 
@@ -21,6 +21,8 @@
 <!-- 以后的试用动效占位：用代码模拟界面，不是录屏 -->
 
 Voicelet 是 Windows 上的本地语音输入工具。按住右 Alt 说话，松开后文字直接进入当前窗口。识别、标点、纠错都在本机跑，不用联网，也不上传音频。
+
+扩展下载：[本地词库](https://github.com/ZPaqsdh/Voicelet-packs) · [DLC 增强包](https://github.com/ZPaqsdh/Voicelet-dlc)。
 
 ## 词库与扩展
 
@@ -54,6 +56,8 @@ Voicelet 是 Windows 上的本地语音输入工具。按住右 Alt 说话，松
 ## 下载
 
 当前版本 **0.2.2-beta.4**，测试版，没有代码签名。在线安装器、完整安装器、便携 ZIP 三选一，都不含模型，第一次打开会引导下载。下载后对一下 `SHA256SUMS.txt`。
+
+扩展下载：[本地词库](https://github.com/ZPaqsdh/Voicelet-packs)（`.vpack` 词包） · [DLC 增强包](https://github.com/ZPaqsdh/Voicelet-dlc)（后续增强包入口）。
 
 ## 从源码构建
 
