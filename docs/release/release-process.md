@@ -39,7 +39,7 @@
    ```powershell
    powershell -ExecutionPolicy Bypass -File verify\run-all.ps1
    ```
-3. **本地构建**（不写 `SkipAppBuild`，确保 exe 内嵌新 tag）：
+3. **本地构建**（不写 `SkipAppBuild`，确保 exe 内嵌新 tag；干净 clone 先 `git submodule update --init --recursive` 并跑 `packaging\fetch-runtime.ps1`，本地已有 `app/runtime` 可跳过）：
    ```powershell
    powershell -ExecutionPolicy Bypass -File packaging\build.ps1 -Repo ZPaqsdh/Voicelet -Tag v<基础版本>-beta.<N> -Channel beta
    ```

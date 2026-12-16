@@ -17,9 +17,14 @@ jobs:
       WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - uses: dtolnay/rust-toolchain@stable
       - name: Test
         run: cargo test --workspace
+      - name: Fetch runtime
+        shell: pwsh
+        run: ./packaging/fetch-runtime.ps1
       - name: Fetch WebView2 offline installer
         shell: pwsh
         run: ./packaging/fetch-webview2.ps1

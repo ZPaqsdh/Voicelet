@@ -1,0 +1,6 @@
+[submodule "packs"]
+	path = packs
+	url = https://github.com/ZPaqsdh/Voicelet-packs.git
+[submodule "dlc"]
+	path = dlc
+	url = https://github.com/ZPaqsdh/Voicelet-dlc.git

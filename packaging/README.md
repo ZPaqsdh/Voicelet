@@ -8,6 +8,17 @@
 - 资产固定 6 件且逐件列出：3 个包 + `SHA256SUMS.txt` + `manifest.json` + `THIRD_PARTY_NOTICES.txt`；不要用 `dist/*` 通配，不传 `manifest.local.json`、`dist/stage`。
 - 唯一发布出口：本地 `build.ps1` → `verify-release.ps1` → `gh release create ... --prerelease --verify-tag`；CI 只做测试/构建/校验/artifact，不建 Release 或 draft。
 
+## 从源码构建
+
+主仓库只放源码，运行时二进制不在 Git 里；词库从 `packs` 子模块读取。干净 clone 后先执行：
+
+```powershell
+git submodule update --init --recursive
+powershell -ExecutionPolicy Bypass -File packaging\fetch-runtime.ps1
+```
+
+`fetch-runtime.ps1` 会下载固定版本的 portable zip（校验 SHA256），把 `runtime/`、`WebView2Loader.dll` 放进 `app/`，并把 `packs/builtin/*.vpack` 同步到 `app/packs/`。本地已有 `app/runtime` 时会直接跳过。
+
 ## 本地 dry-run
 
 ```powershell

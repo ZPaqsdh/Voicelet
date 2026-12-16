@@ -69,9 +69,30 @@ _archive/
 runtime/
 app/prototype-html/
 
-# 运行时二进制白名单：干净 clone 运行/打包必需
-!app/WebView2Loader.dll
-!app/runtime/
-!app/runtime/*.dll
-!app/runtime/*.exe
+# 只留本地的非源码资料（公开仓库只放源码 / UI / 构建测试）
+AGENTS.md
+ui-brief.json
+操作规范.md
+项目跟踪.md
+BUG记录表.md
+brainstorming/
+experiments/
+prototype-html/
+docs/evidence/
+docs/adr/
+docs/architecture/
+docs/archive/
+docs/brand/
+docs/research/
+docs/03-研究/
+docs/GPU方案-draft.md
+docs/DESIGN.md
+docs/开发目标.md
+docs/原生UI方案-v1.md
+docs/完整对话记录.md
+docs/小窗与挂件-设计草案.md
+docs/桌面浮层-语音条与打字窗-待改记录.md
 
+# 运行时与内置词库不进主仓库（运行时由 packaging/fetch-runtime.ps1 拉取；词库走 packs 子模块）
+app/runtime/
+app/packs/

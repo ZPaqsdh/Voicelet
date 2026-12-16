@@ -48,7 +48,9 @@ function Copy-App([string]$dst, [switch]$WithUninstaller) {
   Copy-Item (Join-Path $root "app\WebView2Loader.dll") $dst
   Copy-Item (Join-Path $root "app\runtime") $dst -Recurse
   Copy-Item (Join-Path $root "app\ui") $dst -Recurse
-  Copy-Item (Join-Path $root "app\packs") $dst -Recurse
+  $packsSrc = Join-Path $root "packs\builtin"
+  if (-not (Test-Path $packsSrc)) { throw "missing $packsSrc (run git submodule update --init --recursive)" }
+  Copy-Item $packsSrc (Join-Path $dst "packs") -Recurse
   if ($WithUninstaller) { Copy-Item $uninstaller (Join-Path $dst "uninstall.exe") }
   foreach ($n in @("LICENSE", "THIRD_PARTY_NOTICES.txt", "README.txt")) {
     $p = if ($n -eq "README.txt") { Join-Path $root "docs\README.txt" } else { Join-Path $root $n }

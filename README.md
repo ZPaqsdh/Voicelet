@@ -22,6 +22,14 @@
 
 Voicelet 是 Windows 上的本地语音输入工具。按住右 Alt 说话，松开后文字直接进入当前窗口。识别、标点、纠错都在本机跑，不用联网，也不上传音频。
 
+## 词库与扩展
+
+[![本地词库](https://img.shields.io/badge/本地词库-进入下载-2ea44f?style=for-the-badge)](https://github.com/ZPaqsdh/Voicelet-packs)
+[![DLC 增强包](https://img.shields.io/badge/DLC%20增强包-进入下载-8250df?style=for-the-badge)](https://github.com/ZPaqsdh/Voicelet-dlc)
+
+- **本地词库**：内置基础词包、示例词包和后续分类词库都在独立仓库，点按钮进去直接下载 `.vpack` 导入。
+- **DLC 增强包**：独立显卡 / RTX 加速、AI 润色、外设适配等后续增强包的入口；目前先建好骨架，后续补充下载。
+
 ## 功能
 
 - **流式预览框**：说话时边识别边出字，热词和拼音纠错会跟着改。松手后定稿写进当前窗口，预览框打勾时字已经落进去了。
@@ -46,6 +54,19 @@ Voicelet 是 Windows 上的本地语音输入工具。按住右 Alt 说话，松
 ## 下载
 
 当前版本 **0.2.2-beta.4**，测试版，没有代码签名。在线安装器、完整安装器、便携 ZIP 三选一，都不含模型，第一次打开会引导下载。下载后对一下 `SHA256SUMS.txt`。
+
+## 从源码构建
+
+需要 Rust 工具链、Git，以及 Windows 上的 VS Build Tools（打包完整安装器还需要 WebView2 离线安装器）。主仓库只放源码，不含运行时二进制与词库：
+
+```powershell
+git clone --recurse-submodules https://github.com/ZPaqsdh/Voicelet.git
+cd Voicelet
+powershell -ExecutionPolicy Bypass -File packaging\fetch-runtime.ps1
+powershell -ExecutionPolicy Bypass -File packaging\build.ps1
+```
+
+说明见 [`packaging/README.md`](packaging/README.md)，发布流程见 [`docs/release/release-process.md`](docs/release/release-process.md)。
 
 ## 数据与隐私
 
