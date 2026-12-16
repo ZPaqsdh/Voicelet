@@ -12,3 +12,4 @@ Release：https://github.com/ZPaqsdh/Voicelet/releases/tag/v0.2.2-beta.4
 核实：release 非 draft、prerelease=true、publishedAt 2026-12-16T09:57:21Z；tag v0.2.2-beta.4 = 06fd345；manifest version=0.2.2、channel=beta、URL 指向 v0.2.2-beta.4 资产；下载 SHA256SUMS.txt 与 manifest.json 与本地逐字节一致；verify/run-all.ps1 RUN_ALL_PASS。
 本地：app/voicelet.exe 替换为 beta.4 构建（内嵌 v0.2.2-beta.4），旧 exe 备份 app/backup/voicelet-before-beta4-2026-12-16.exe；PID 30680；日志确认 SayAll 启用、Qwen 预加载 3507ms、预览引擎 5s 内就绪。
 说明：本版只含 SayAll 与模型并行预启动；GPU DirectML 门禁不通过已撤回，未纳入本版；GPU 方案草稿/Demo 保留本地未提交，后续再谈。
+收尾：GitHub 出现重复标题（`Voicelet v0.2.x-beta.x` 草稿 + `Voicelet 0.2.x beta x` 正式预发布）；根因是 release.yml 在 tag push 时自动 `gh release create ... --draft`，上传 `dist/*` 把 `dist/stage` 目录错误当资产失败后残留草稿。已取消 beta.4 同款运行、删除 6 个历史草稿、从 release.yml 移除 Draft GitHub Release 步骤；现存 9 个 Release 全为对应 tag 的正式预发布。

@@ -47,13 +47,3 @@ jobs:
         with:
           name: voicelet-release
           path: dist/*
-      - name: Draft GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $tag = $env:GITHUB_REF -replace '^refs/tags/', ''
-          $extra = @()
-          if ($tag -match '-beta\.') { $extra += '--prerelease' }
-          gh release create $tag dist/* --draft --title "Voicelet $tag" --notes-file packaging/release-notes.md @extra
