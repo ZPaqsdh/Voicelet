@@ -1,0 +1,14 @@
+发布：Voicelet 0.2.2 beta 4（预发布）
+Release：https://github.com/ZPaqsdh/Voicelet/releases/tag/v0.2.2-beta.4
+源码：main 06fd345（tag v0.2.2-beta.4 同 SHA）
+版本：基础版本 0.2.2（Cargo/rc 不变），标签 0.2.2-beta.4；README/README.txt/release-notes/CHANGELOG/项目跟踪 已更新为 0.2.2-beta.4。
+内容：SayAll 模式重做（T82：右 Alt 唯一触发 + 500ms 预录 + 静音 2s 兜底 + 无帧 3s 重建 + UI/首启统一 SayAll）；模型预启动并行加载（冷启动双就绪约 4.9s）。
+构建：packaging/build.ps1 -Repo ZPaqsdh/Voicelet -Tag v0.2.2-beta.4 -Channel beta；packaging/verify-release.ps1 → VERIFY_RELEASE_OK version=0.2.2 assets=1；包内 Voicelet.exe 0.2.2 且内嵌 v0.2.2-beta.4，ui/index.html 含 #sw-sayall，README.txt 为 beta 4。
+资产（6）：
+- Voicelet-0.2.2-win-x64-setup-online.exe  4,396,032  sha256 58047b6903e69fb3ca03072e91d2c3b3dd04943ed117bbe452744c02c037d1ee
+- Voicelet-0.2.2-win-x64-setup-full.exe    313,004,809  sha256 4a6dee0bcdd4e6d25df469df4c60a01c97134d90fcf1182b2a89bac2fe70e743
+- Voicelet-0.2.2-win-x64-portable.zip      13,360,286  sha256 9a3dfdca2a3c35bef66a8ebd1ef2087f1b189e1d34620d504798b8b9508d02d9
+- SHA256SUMS.txt / manifest.json / THIRD_PARTY_NOTICES.txt
+核实：release 非 draft、prerelease=true、publishedAt 2026-12-16T09:57:21Z；tag v0.2.2-beta.4 = 06fd345；manifest version=0.2.2、channel=beta、URL 指向 v0.2.2-beta.4 资产；下载 SHA256SUMS.txt 与 manifest.json 与本地逐字节一致；verify/run-all.ps1 RUN_ALL_PASS。
+本地：app/voicelet.exe 替换为 beta.4 构建（内嵌 v0.2.2-beta.4），旧 exe 备份 app/backup/voicelet-before-beta4-2026-12-16.exe；PID 30680；日志确认 SayAll 启用、Qwen 预加载 3507ms、预览引擎 5s 内就绪。
+说明：本版只含 SayAll 与模型并行预启动；GPU DirectML 门禁不通过已撤回，未纳入本版；GPU 方案草稿/Demo 保留本地未提交，后续再谈。
