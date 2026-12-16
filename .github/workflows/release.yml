@@ -46,4 +46,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: voicelet-release
-          path: dist/*
+          path: |
+            dist/Voicelet-*.exe
+            dist/Voicelet-*.zip
+            dist/SHA256SUMS.txt
+            dist/manifest.json
+            THIRD_PARTY_NOTICES.txt

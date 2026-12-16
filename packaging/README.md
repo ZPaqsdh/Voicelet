@@ -1,5 +1,13 @@
 # 发布打包
 
+## 发布规范（GitHub Release）
+
+**每次发版固定看两处**：流程与红线见 [`docs/release/release-process.md`](../docs/release/release-process.md)，Release notes 文案模板见 [`packaging/release-notes-template.md`](release-notes-template.md)。
+
+- 标题固定 `Voicelet <基础版本> beta <N>`；tag 固定 `v<基础版本>-beta.<N>`；只进贝塔号时不改基础版本。
+- 资产固定 6 件且逐件列出：3 个包 + `SHA256SUMS.txt` + `manifest.json` + `THIRD_PARTY_NOTICES.txt`；不要用 `dist/*` 通配，不传 `manifest.local.json`、`dist/stage`。
+- 唯一发布出口：本地 `build.ps1` → `verify-release.ps1` → `gh release create ... --prerelease --verify-tag`；CI 只做测试/构建/校验/artifact，不建 Release 或 draft。
+
 ## 本地 dry-run
 
 ```powershell
@@ -29,7 +37,7 @@ powershell -ExecutionPolicy Bypass -File packaging\sign.ps1 -PfxBase64 <base64> 
 powershell -ExecutionPolicy Bypass -File packaging\sign.ps1 -PfxBase64 <base64> -Password <pwd>
 ```
 
-签名顺序应先在打包前签 `voicelet.exe`/`uninstall.exe`，再签 `dist` 的在线/完整安装器；签名证书和私钥不进仓库。CI 模板见 `.github/workflows/release.yml`，当前只上传 artifact 和 draft release，不自动 publish。
+签名顺序应先在打包前签 `voicelet.exe`/`uninstall.exe`，再签 `dist` 的在线/完整安装器；签名证书和私钥不进仓库。CI 模板见 `.github/workflows/release.yml`：tag 推送只跑测试、打包、校验和 artifact 上传，不创建 Release 或 draft；正式发布统一用本地命令（见 `docs/release/release-process.md`）。
 
 ## 签名后校验
 

@@ -22,6 +22,7 @@
 | `AI 纠错研究` | 路线/数据/评估/交互，研究不实现 | [`research/ai-correction.md`](research/ai-correction.md) |
 | `已知问题与根因` | 已修/未决问题的根因、修复与防回归索引；不是第二本 BUG 表 | [`03-研究/已知问题与根因.md`](03-研究/已知问题与根因.md) |
 | `P8 Gate 4 清单` | 发布前实机/VM/UAC/签名逐项签字 | [`release/p8-gate4-checklist.md`](release/p8-gate4-checklist.md) |
+| `发布规范与模板` | 发版口径、tag/标题、固定 6 件资产、发布步骤与校验；Release notes 模板 | [`release/release-process.md`](release/release-process.md) · [`模板`](../packaging/release-notes-template.md) |
 | `证据` | 截图/日志/录屏与复跑记录 | [`evidence/README.md`](evidence/README.md) |
 | `历史/归档` | 已终止或不再维护的材料 | [`archive/README.md`](archive/README.md) |
 
