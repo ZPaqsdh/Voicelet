@@ -1,5 +1,5 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex};
 
@@ -9,22 +9,40 @@ pub struct AudioChunk {
     pub samples: Vec<f32>,
 }
 
+/// SayAll 监听帧：录音器常开采集时交给 sayall 线程做预录环/静音兜底。
+#[derive(Clone, Debug)]
+pub struct MonitorFrame {
+    pub gen: u64,
+    pub rate: u32,
+    pub samples: Vec<f32>,
+}
+
+struct Capture {
+    recording: bool,
+    buf: Vec<f32>,
+}
+
 pub struct Recorder {
     /// 持有流句柄，drop 即停止采集
     #[allow(dead_code)]
     stream: cpal::Stream,
-    buf: Arc<Mutex<Vec<f32>>>,
+    capture: Arc<Mutex<Capture>>,
     /// 实时预览 tap：录音回调只 try_send，绝不阻塞声卡线程。
     tap: Arc<Mutex<Option<SyncSender<AudioChunk>>>>,
     tap_seq: Arc<AtomicU64>,
     /// 长音频分段 tap；与预览 tap 独立，只在无预览模式使用。
     seg_tap: Arc<Mutex<Option<SyncSender<AudioChunk>>>>,
     seg_seq: Arc<AtomicU64>,
+    /// SayAll 监听 tap：未录音时也持续把音频送给预录线程。
+    monitor: Arc<Mutex<Option<(u64, SyncSender<MonitorFrame>)>>>,
+    monitor_on: Arc<AtomicBool>,
     dropped: Arc<AtomicU64>,
+    monitor_dropped: Arc<AtomicU64>,
     pub rate: u32,
     /// 创建时使用的设备偏好（配置原值），用于判断"设置里换了设备"
     pub pref: String,
-    recording: Arc<Mutex<bool>>,
+    /// 实际打开的设备名（SayAll 模式只允许 CABLE Output 挂监听）
+    pub device_name: String,
 }
 
 pub fn list_input_devices() -> Vec<String> {
@@ -37,7 +55,7 @@ pub fn list_input_devices() -> Vec<String> {
     }
 }
 
-fn pick_device(dev_pref: &str, allow_default: bool) -> anyhow::Result<cpal::Device> {
+fn pick_device(dev_pref: &str, allow_default: bool) -> anyhow::Result<(cpal::Device, String)> {
     let host = cpal::default_host();
     let want = match dev_pref {
         "cable" => "CABLE Output",
@@ -48,16 +66,22 @@ fn pick_device(dev_pref: &str, allow_default: bool) -> anyhow::Result<cpal::Devi
     if let Ok(it) = host.input_devices() {
         for d in it {
             if let Ok(desc) = d.description() {
-                if desc.name().contains(want) {
-                    return Ok(d);
+                let name = desc.name().to_string();
+                if name.contains(want) {
+                    return Ok((d, name));
                 }
             }
         }
     }
     if allow_default {
-        return host
+        let d = host
             .default_input_device()
-            .ok_or_else(|| anyhow::anyhow!("无可用输入设备"));
+            .ok_or_else(|| anyhow::anyhow!("无可用输入设备"))?;
+        let name = d
+            .description()
+            .map(|x| x.name().to_string())
+            .unwrap_or_else(|_| "默认设备".into());
+        return Ok((d, name));
     }
     anyhow::bail!("未找到输入设备：{dev_pref}")
 }
@@ -74,7 +98,7 @@ impl Recorder {
     }
 
     fn build(dev_pref: &str, allow_default: bool) -> anyhow::Result<Self> {
-        let device = pick_device(dev_pref, allow_default)?;
+        let (device, device_name) = pick_device(dev_pref, allow_default)?;
         let supported = device.default_input_config()?;
         let rate = supported.sample_rate();
         let channels = supported.channels() as usize;
@@ -84,23 +108,32 @@ impl Recorder {
             sample_rate: rate,
             buffer_size: cpal::BufferSize::Default,
         };
-        let buf = Arc::new(Mutex::new(Vec::<f32>::new()));
+        let capture = Arc::new(Mutex::new(Capture {
+            recording: false,
+            buf: Vec::<f32>::new(),
+        }));
         let tap = Arc::new(Mutex::new(None::<SyncSender<AudioChunk>>));
         let tap_seq = Arc::new(AtomicU64::new(0));
         let seg_tap = Arc::new(Mutex::new(None::<SyncSender<AudioChunk>>));
         let seg_seq = Arc::new(AtomicU64::new(0));
+        let monitor = Arc::new(Mutex::new(None::<(u64, SyncSender<MonitorFrame>)>));
+        let monitor_on = Arc::new(AtomicBool::new(false));
         let dropped = Arc::new(AtomicU64::new(0));
-        let recording = Arc::new(Mutex::new(false));
-        let b2 = buf.clone();
+        let monitor_dropped = Arc::new(AtomicU64::new(0));
+        let c2 = capture.clone();
         let t2 = tap.clone();
         let t3 = tap_seq.clone();
         let t4 = seg_tap.clone();
         let t5 = seg_seq.clone();
         let d3 = dropped.clone();
-        let r2 = recording.clone();
+        let m2 = monitor.clone();
+        let m_on2 = monitor_on.clone();
+        let md2 = monitor_dropped.clone();
         let err_fn = |e| eprintln!("audio stream error: {e}");
         let push = move |data: &[f32]| {
-            if !*r2.lock().unwrap() {
+            let rec_on = c2.lock().unwrap().recording;
+            let mon_on = m_on2.load(Ordering::Relaxed);
+            if !rec_on && !mon_on {
                 return;
             }
             let mono: Vec<f32> = if channels == 1 {
@@ -110,23 +143,37 @@ impl Recorder {
                     .map(|ch| ch.iter().sum::<f32>() / channels as f32)
                     .collect()
             };
-            b2.lock().unwrap().extend_from_slice(&mono);
-            if let Some(tx) = t2.lock().unwrap().as_ref() {
-                let chunk = AudioChunk {
-                    seq: t3.load(Ordering::Relaxed),
-                    samples: mono.clone(),
-                };
-                if tx.try_send(chunk).is_err() {
-                    d3.fetch_add(1, Ordering::Relaxed);
+            if rec_on {
+                c2.lock().unwrap().buf.extend_from_slice(&mono);
+                if let Some(tx) = t2.lock().unwrap().as_ref() {
+                    let chunk = AudioChunk {
+                        seq: t3.load(Ordering::Relaxed),
+                        samples: mono.clone(),
+                    };
+                    if tx.try_send(chunk).is_err() {
+                        d3.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+                if let Some(tx) = t4.lock().unwrap().as_ref() {
+                    let chunk = AudioChunk {
+                        seq: t5.load(Ordering::Relaxed),
+                        samples: mono.clone(),
+                    };
+                    if tx.try_send(chunk).is_err() {
+                        d3.fetch_add(1, Ordering::Relaxed);
+                    }
                 }
             }
-            if let Some(tx) = t4.lock().unwrap().as_ref() {
-                let chunk = AudioChunk {
-                    seq: t5.load(Ordering::Relaxed),
-                    samples: mono,
-                };
-                if tx.try_send(chunk).is_err() {
-                    d3.fetch_add(1, Ordering::Relaxed);
+            if mon_on {
+                if let Some((gen, tx)) = m2.lock().unwrap().as_ref() {
+                    let frame = MonitorFrame {
+                        gen: *gen,
+                        rate,
+                        samples: mono,
+                    };
+                    if tx.try_send(frame).is_err() {
+                        md2.fetch_add(1, Ordering::Relaxed);
+                    }
                 }
             }
         };
@@ -157,15 +204,18 @@ impl Recorder {
         stream.play()?;
         Ok(Self {
             stream,
-            buf,
+            capture,
             tap,
             tap_seq,
             seg_tap,
             seg_seq,
+            monitor,
+            monitor_on,
             dropped,
+            monitor_dropped,
             rate,
             pref: dev_pref.to_string(),
-            recording,
+            device_name,
         })
     }
     pub fn set_tap(&self, tx: Option<SyncSender<AudioChunk>>, seq: u64) {
@@ -176,20 +226,45 @@ impl Recorder {
         self.seg_seq.store(seq, Ordering::Relaxed);
         *self.seg_tap.lock().unwrap() = tx;
     }
+    /// 挂/摘 SayAll 监听 tap（gen 用于丢弃换代前的帧）。
+    pub fn set_monitor(&self, gen: u64, tx: Option<SyncSender<MonitorFrame>>) {
+        match tx {
+            Some(t) => {
+                *self.monitor.lock().unwrap() = Some((gen, t));
+                self.monitor_on.store(true, Ordering::Relaxed);
+            }
+            None => {
+                self.monitor_on.store(false, Ordering::Relaxed);
+                *self.monitor.lock().unwrap() = None;
+            }
+        }
+    }
+    pub fn monitor_enabled(&self) -> bool {
+        self.monitor_on.load(Ordering::Relaxed)
+    }
     pub fn take_dropped(&self) -> u64 {
         self.dropped.swap(0, Ordering::Relaxed)
     }
+    pub fn take_monitor_dropped(&self) -> u64 {
+        self.monitor_dropped.swap(0, Ordering::Relaxed)
+    }
     pub fn start(&self) {
-        self.buf.lock().unwrap().clear();
-        *self.recording.lock().unwrap() = true;
+        self.start_with_preroll(&[]);
+    }
+    /// 原子地「用预录填充缓冲并开始录音」，避免起录瞬间丢首块/顺序反了。
+    pub fn start_with_preroll(&self, seed: &[f32]) {
+        let mut c = self.capture.lock().unwrap();
+        c.buf.clear();
+        c.buf.extend_from_slice(seed);
+        c.recording = true;
     }
     pub fn stop(&self) -> Vec<f32> {
-        *self.recording.lock().unwrap() = false;
-        let g = self.buf.lock().unwrap().clone();
-        g
+        let mut c = self.capture.lock().unwrap();
+        c.recording = false;
+        c.buf.clone()
     }
     pub fn is_recording(&self) -> bool {
-        *self.recording.lock().unwrap()
+        self.capture.lock().unwrap().recording
     }
 
     /// 首启麦克风检测：按所选设备严格打开，采一小段，返回 0..1 峰值。
@@ -205,8 +280,8 @@ impl Recorder {
     /// 当前录音电平 0..1（供 UI 波形）；只取最近约 10ms（48k 下 480 点），
     /// 窗口太长会把波形拖成"慢半拍"。
     pub fn level(&self) -> f32 {
-        let g = self.buf.lock().unwrap();
-        recent_level(&g, self.rate)
+        let c = self.capture.lock().unwrap();
+        recent_level(&c.buf, self.rate)
     }
 }
 

@@ -38,6 +38,9 @@ pub struct Settings {
     pub hotkey: HotkeyCfg,
     pub mode: String,
     pub dev: String,
+    /// SayAll 模式：配合 SayAll 的右 Alt 热键起停，常驻预录 CABLE Output 最近 0.5 秒（默认关闭）
+    #[serde(default, alias = "wireless_mode")]
+    pub sayall_mode: bool,
     pub engine: String,
     pub compute: String,
     pub out: String,
@@ -87,6 +90,7 @@ impl Default for Settings {
             hotkey: HotkeyCfg::default(),
             mode: "hold".into(),
             dev: "cable".into(),
+            sayall_mode: false,
             engine: "sensevoice".into(),
             compute: "cpu".into(),
             out: "type".into(),
@@ -722,6 +726,28 @@ mod tests {
         c.settings.preload_models = false;
         let back: Config = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
         assert!(!back.settings.preload_models);
+    }
+
+    #[test]
+    fn sayall_mode_defaults_false_and_roundtrips() {
+        let mut v = serde_json::to_value(Config::default()).unwrap();
+        v["settings"].as_object_mut().unwrap().remove("sayall_mode");
+        let c: Config = serde_json::from_value(v).unwrap();
+        assert!(!c.settings.sayall_mode);
+        let mut c = Config::default();
+        c.settings.sayall_mode = true;
+        let back: Config = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert!(back.settings.sayall_mode);
+    }
+
+    #[test]
+    fn sayall_mode_reads_legacy_wireless_key() {
+        let mut v = serde_json::to_value(Config::default()).unwrap();
+        let obj = v["settings"].as_object_mut().unwrap();
+        obj.remove("sayall_mode");
+        obj.insert("wireless_mode".into(), serde_json::Value::Bool(true));
+        let c: Config = serde_json::from_value(v).unwrap();
+        assert!(c.settings.sayall_mode);
     }
 
     #[test]

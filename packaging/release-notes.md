@@ -1,28 +1,25 @@
-# Voicelet 0.2.2 beta 3
+# Voicelet 0.2.2 beta 4
 
-0.2.2 的第三个测试版。这次补上了模型预启动开关，重做了预览框的文字动效和冷启动预热转场，也修了偶尔吞字和热键不灵敏的问题。仍然没有代码签名。
+0.2.2 的第四个测试版。这次重做了 SayAll 模式（配合 SayAll 虚拟麦克风使用），并让模型在启动时并行预加载。仍然没有代码签名。
 
 ## 下载哪个
 
-- [在线安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.2-beta.3/Voicelet-0.2.2-win-x64-setup-online.exe)：安装时下载程序主体，需要联网。
-- [完整安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.2-beta.3/Voicelet-0.2.2-win-x64-setup-full.exe)：内置 WebView2，离线也能装，不含模型。
-- [便携 ZIP](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.2-beta.3/Voicelet-0.2.2-win-x64-portable.zip)：解压即用，不写注册表，不含模型。
+- [在线安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.2-beta.4/Voicelet-0.2.2-win-x64-setup-online.exe)：安装时下载程序主体，需要联网。
+- [完整安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.2-beta.4/Voicelet-0.2.2-win-x64-setup-full.exe)：内置 WebView2，离线也能装，不含模型。
+- [便携 ZIP](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.2-beta.4/Voicelet-0.2.2-win-x64-portable.zip)：解压即用，不写注册表，不含模型。
 
 三个包都不带模型，第一次打开会引导下载。
 
 ## 这次改了什么
 
-- **模型预启动开关（关于页）**：默认开启，启动后在后台预先加载识别模型；关闭后空闲时会释放预览和离线模型，第一次说话才加载，重新打开立即后台预加载。
-- **预览框文字动效**：旧字不再整段重绘、不再抖；只有新出现的字模糊渐清，末尾最新一组词加粗并轻微抖动；热词纠错的字保持高亮常亮，不再一闪而过。
-- **冷启动预热转场**：模型还没就绪时预览框先变成一个圆形转圈，引擎真正就绪后原地展开，光标逐字打出“正在听…”再回到打字位置；模型已经热了就直接显示预览框，不播开场；开启“减小动效”时直接到终态。
-- **偶尔吞字修复**：预览已经出字时不再按人声检测裁剪音频；离线定稿比预览少很多字时拒绝覆盖并回退。
-- **热键**：去掉了一次读不到物理键就永久关闭松开补偿的旧逻辑，改为每次录音单独判断；录音中再按一次热键立即停止。
-- **修复**：预览框在真实说话时显示 `[object Object]` 的问题。
-- **版本**：0.2.2 beta 3。
+- **SayAll 模式重做**：设置「音频输入」新增 SayAll 模式开关，开启后自动选中 CABLE Output、热键对齐右 Alt、按住说话；首启向导也有 SayAll 选项卡。旧版会吞掉 SayAll 的右 Alt 改靠声音猜起停，现在改回右 Alt 热键为唯一触发，再配 0.5 秒常驻预录补开头、录音中静音 2 秒自动收尾作兜底，首字不丢；切到非 CABLE 设备或手改热键会自动关闭。界面、配置、日志统一叫 SayAll（旧配置键 `wireless_mode` 仍可读取）。
+- **模型并行预启动**：启动时预览引擎和离线模型同时开始加载，不再等建完窗口、等预览就绪后再串行加载；冷启动双就绪由约 14 秒缩短到约 4.9 秒。
+- **版本**：0.2.2 beta 4。
 
 ## 这次能用什么
 
 - 按住右 Alt 说话，松开上屏；也可以改成按一次开、再按一次关。
+- 配合 SayAll 使用时打开设置 → 音频输入 → SayAll 模式，自动接好 CABLE Output 与右 Alt。
 - SenseVoice-Small / Qwen3-ASR-0.6B / FireRedASR2-CTC 三选一；模型下载支持断点续传、换源、取消与重试。
 - 语音条 / 流式预览框二选一；预览框默认关闭。
 - 输入法式上屏为主通道，失败时回退剪贴板。
@@ -31,7 +28,7 @@
 
 ## 还没做好的
 
-- GPU（CUDA）和自动档没做，目前只有 CPU。
+- GPU 加速本版未集成，目前只有 CPU。
 - AI 润色没做。
 - 约 1 秒以内的极短句，流式模型偶尔 0 字，只能等离线定稿。
 - 预览粘贴落点、UIA caret 的 Word/Office、多 DPI 尚未逐项签字。

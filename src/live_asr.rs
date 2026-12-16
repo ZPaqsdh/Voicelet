@@ -407,8 +407,14 @@ impl Drop for LiveStream {
 }
 
 enum LiveCmd {
-    Start { seq: u64, rate: u32 },
-    Stop { seq: u64 },
+    Start {
+        seq: u64,
+        rate: u32,
+        preroll: Vec<f32>,
+    },
+    Stop {
+        seq: u64,
+    },
     Shutdown,
 }
 
@@ -444,7 +450,16 @@ impl LivePreview {
     }
 
     pub fn start(&self, seq: u64, rate: u32) {
-        let _ = self.ctrl_tx.send(LiveCmd::Start { seq, rate });
+        self.start_with_preroll(seq, rate, &[]);
+    }
+
+    /// SayAll 模式：起录前已在环形缓冲里的预录先喂给新流，避免丢开头。
+    pub fn start_with_preroll(&self, seq: u64, rate: u32, preroll: &[f32]) {
+        let _ = self.ctrl_tx.send(LiveCmd::Start {
+            seq,
+            rate,
+            preroll: preroll.to_vec(),
+        });
     }
 
     pub fn stop(&self, seq: u64) {
@@ -515,7 +530,11 @@ fn live_worker(
                 },
             };
             match cmd {
-                LiveCmd::Start { seq: s, rate: r } => {
+                LiveCmd::Start {
+                    seq: s,
+                    rate: r,
+                    preroll,
+                } => {
                     if let Some(old) = stream.take() {
                         drain_audio(&asr, &old, seq, rate, &audio_rx);
                         let r = asr.finish(&old);
@@ -535,6 +554,9 @@ fn live_worker(
                     last_beat = Instant::now();
                     match asr.start() {
                         Ok(st) => {
+                            if !preroll.is_empty() {
+                                asr.push(&st, rate, &preroll);
+                            }
                             stream = Some(st);
                             if let Some(st) = stream.as_ref() {
                                 drain_audio(&asr, st, seq, rate, &audio_rx);

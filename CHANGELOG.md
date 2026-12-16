@@ -5,6 +5,17 @@
 格式遵循 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/)，
 版本号遵循 [Semantic Versioning 2.0.0](https://semver.org/)。
 
+## [0.2.2-beta.4] - 2026-12-16
+
+### Added
+
+- **SayAll 模式（T82，原「无线麦模式」重做）**：命名统一用 SayAll（软件英文名）。设置「音频输入」新增「SayAll 模式」开关 `#sw-sayall`：开启自动选 CABLE Output、热键对齐右 Alt、模式设为按住（无 CABLE Output 拒绝；切非 CABLE 设备或手改热键自动关）；首启 SayAll 卡同步设置，系统麦克风卡关闭并优先非 CABLE 设备（仍 2 张卡）。链路：以 SayAll 的右 Alt 热键为唯一触发（不再吞热键、不再靠声音自动起录），`src/sayall.rs` 常驻维护 CABLE Output 1s 环形缓冲，起录时取最近 500ms 预录 seed 同时喂 Recorder/LivePreview/长音频（复用 `start_with_preroll`），首字不丢；录音中持续静音 2000ms 自动停录作右 Alt 松开丢失兜底；无帧 3s 看门狗重建录音器。`settings.sayall_mode` 默认关（兼容旧键 `wireless_mode`）。证据 `docs/evidence/2026-12-16-sayall-mode/`。
+- **版本**：0.2.2 beta 4，标签 v0.2.2-beta.4（基础版本仍为 0.2.2）。
+
+### Fixed
+
+- **模型预启动开机太慢（T82）**：启动时预览引擎/离线模型改为**进程启动即并行加载**（此前要等建完窗口才起预览引擎，离线模型又要等预览引擎就绪后才串行加载，冷启动约 14s 才全就绪）；实测 staged 冷启动并行 4.9s 双就绪（离线 Qwen 3.3s、预览引擎 4s）。证据 `docs/evidence/2026-12-16-sayall-mode/`。
+
 ## [0.2.2-beta.3] - 2026-12-16
 
 ### Added
@@ -97,7 +108,6 @@
 - **取消留痕与预览收起**：`stream::cancel()` 清空预览状态并延迟 600ms 收起（2026-12-15 重做时保持 beta.2 的 `preview.html` 原样，不带“已取消”文案）；`CancelRec` 无论是否在录音都留痕。
 
 ### Fixed
-
 - **发送动效还原**：`app/ui/preview.html` 上浮模糊淡出恢复 420ms（曾被压到 120ms）、`float/delayed` 时长恢复 420/320、文案恢复“已校正 N 处 · 正在发送…”/“已定稿 · 正在发送…”。提速只在识别链路，动画不参与。真机 E2E 实测上屏 `stop→paste` 68–79ms 与动画时长无关。
 - **修饰键残留导致误关窗口（BUG-103）**：新增 `output::release_modifiers()`，在 `paste_text` 前后、`type_text_animated` 之前清掉 Ctrl/Shift/Alt/Win/Menu 的按下状态（只清物理已松开的）。此前 Alt 残留会让注入换行变成 Alt+Enter、注入 V 变成 Ctrl+W，在浏览器/资源管理器里等于关窗口。
 - **流式主识别（ADR-026）**：流式 X-ASR 常驻并总启动，识别终稿写入共享槽，松手后最多 250ms 取终稿直接上屏（`[asr] fast stream`）；离线 Qwen/分块只作流式缺失或退化时的兜底。识别速度从松开后 4–6s 降到 ≤400ms（短句 ≥12 倍，长文整段粘贴 ≥30 倍）；>60s 长话连续无分段、无“识别中/正在处理”阶段。证据 `docs/evidence/2026-12-14-quick-stream/`。

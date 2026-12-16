@@ -17,6 +17,7 @@ mod orb;
 mod output;
 mod preflight;
 mod preview_diff;
+mod sayall;
 mod stream;
 mod textnorm;
 mod update;
@@ -181,6 +182,13 @@ enum Cmd {
         ok: bool,
         msg: String,
     },
+    SayallSilenceStop {
+        gen: u64,
+        token: u64,
+    },
+    SayallRebuild {
+        gen: u64,
+    },
     DrainPending,
 }
 
@@ -198,6 +206,12 @@ struct Shared {
     tx_typing: Sender<String>,
     /// 工作线程推 Cmd 的通道（桌面流式浮层等）
     tx_cmd: Sender<Cmd>,
+    /// SayAll 监听：当前代次的音频帧发送端（录音器重建/预热后挂上）
+    sayall_tx: Mutex<Option<(u64, std::sync::mpsc::SyncSender<audio::MonitorFrame>)>>,
+    /// SayAll 监听线程停止开关（按代次）
+    sayall_stop: Mutex<Option<(u64, Arc<AtomicBool>)>>,
+    /// SayAll 预录环：最近 1 秒 CABLE Output 单声道音频
+    sayall_ring: Mutex<sayall::SayallRing>,
 }
 
 struct QueuedUtterance {
@@ -1218,6 +1232,17 @@ impl ApplicationHandler<Cmd> for App {
         if self.window.is_some() || self.bar.is_some() {
             return;
         }
+        // 模型预启动：先起引擎加载线程，与建窗并行，避免开机后十几秒才就绪。
+        self.prewarm_preview();
+        if self.shared.cfg.lock().unwrap().settings.preload_models {
+            let _ = append_log(
+                &self.shared.root,
+                &format!(
+                    "[{}] [preload] 启动预加载：预览引擎与离线模型并行加载",
+                    now_cn().0
+                ),
+            );
+        }
         // 记录建窗前的真实前台：winit 建第一个窗口时可能把它设成前台，
         // 即使 with_active(false) + WS_EX_NOACTIVATE。悬浮条/流式窗绝不能抢焦点。
         let prev_fg =
@@ -1240,7 +1265,6 @@ impl ApplicationHandler<Cmd> for App {
         self.push_cfg();
         self.push_model();
         self.push_preview_model();
-        self.prewarm_preview();
         self.push_mem();
         if !self.bar_test && self.overlay_test.is_none() && !self.preview_demo {
             self.start_update_check();
@@ -1376,6 +1400,7 @@ impl ApplicationHandler<Cmd> for App {
             }
             Cmd::CancelRec => {
                 use std::sync::atomic::Ordering;
+                SAYALL_REC_TOKEN.store(0, Ordering::SeqCst);
                 HK_DOWN.store(false, Ordering::SeqCst);
                 REC_FROM_HOTKEY.store(false, Ordering::SeqCst);
                 HK_RELEASE_TICKS.store(0, Ordering::SeqCst);
@@ -1580,6 +1605,38 @@ impl ApplicationHandler<Cmd> for App {
                     )));
                 });
             }
+            Cmd::SayallSilenceStop { gen, token } => {
+                use std::sync::atomic::Ordering;
+                if gen != 0
+                    && gen == SAYALL_GEN.load(Ordering::SeqCst)
+                    && SAYALL_MODE.load(Ordering::SeqCst)
+                    && token != 0
+                    && SAYALL_REC_TOKEN.load(Ordering::SeqCst) == token
+                    && self.shared.rec_active.load(Ordering::SeqCst)
+                {
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!("[{}] [sayall] 静音兜底 → StopRec token={token}", now_cn().0),
+                    );
+                    self.user_event(el, Cmd::StopRec);
+                }
+            }
+            Cmd::SayallRebuild { gen } => {
+                use std::sync::atomic::Ordering;
+                if gen != 0
+                    && gen == SAYALL_GEN.load(Ordering::SeqCst)
+                    && SAYALL_MODE.load(Ordering::SeqCst)
+                    && !self.shared.rec_active.load(Ordering::SeqCst)
+                    && !self.shared.rec_busy.load(Ordering::SeqCst)
+                {
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!("[{}] [sayall] 重建录音器（音频流无帧）", now_cn().0),
+                    );
+                    *self.shared.rec.lock().unwrap() = None;
+                    prewarm_recorder(&self.shared);
+                }
+            }
             Cmd::StartRec => {
                 use std::sync::atomic::Ordering;
                 let rec_t0 = std::time::Instant::now();
@@ -1612,13 +1669,14 @@ impl ApplicationHandler<Cmd> for App {
                     self.eval("__realToast('正在识别，请稍等')");
                     return;
                 }
-                let (dev, preview_on, model_dir, engine) = {
+                let (dev, preview_on, model_dir, engine, sayall_on) = {
                     let c = self.shared.cfg.lock().unwrap();
                     (
                         c.settings.dev.clone(),
                         c.settings.desktop_preview,
                         c.model_dir(&self.shared.root),
                         c.settings.engine.clone(),
+                        c.settings.sayall_mode,
                     )
                 };
                 let check = asr::check(&engine, &model_dir);
@@ -1667,6 +1725,7 @@ impl ApplicationHandler<Cmd> for App {
                     return;
                 } // 去重：热键/球/胶囊
                 self.rec_seq = self.rec_seq.wrapping_add(1);
+                SAYALL_REC_TOKEN.store(0, Ordering::SeqCst);
                 let busy = self.shared.rec_busy.load(Ordering::SeqCst);
                 if !self.preview_pasted && !self.preview_final_text.trim().is_empty() {
                     let text = self.preview_final_text.clone();
@@ -1715,6 +1774,7 @@ impl ApplicationHandler<Cmd> for App {
                 if g.is_none() {
                     match audio::Recorder::new(&dev) {
                         Ok(r) => {
+                            sayall::attach_to_recorder(&self.shared, &r);
                             *g = Some(r);
                             rec_built = true;
                         }
@@ -1736,7 +1796,30 @@ impl ApplicationHandler<Cmd> for App {
                         }
                     }
                 }
+                let cable_dev = g
+                    .as_ref()
+                    .map(|r| r.device_name.to_ascii_lowercase().contains("cable output"))
+                    .unwrap_or(false);
+                let sayall_rec = sayall_on && cable_dev;
                 if let Some(r) = g.as_ref() {
+                    let seed: Vec<f32> = if sayall_rec {
+                        sayall::take_preroll(&self.shared, r.rate)
+                    } else {
+                        Vec::new()
+                    };
+                    let preroll_ms = (seed.len() as u64 * 1000 / r.rate.max(1) as u64) as usize;
+                    if !seed.is_empty() {
+                        let peak = seed.iter().fold(0.0f32, |m, &s| m.max(s.abs()));
+                        let _ = append_log(
+                            &self.shared.root,
+                            &format!(
+                                "[{}] [sayall] 预录 {}ms peak={:.3}",
+                                now_cn().0,
+                                preroll_ms,
+                                peak
+                            ),
+                        );
+                    }
                     let caps = asr::caps(&engine);
                     // 流式可用时不再启动离线长音频后台，避免两份识别同时跑。
                     if !preview_on && caps.max_ms > 0 && !stream_model {
@@ -1748,13 +1831,23 @@ impl ApplicationHandler<Cmd> for App {
                             self.rec_seq,
                             r.rate,
                         );
+                        if !seed.is_empty() {
+                            let _ = session.audio_tx.try_send(audio::AudioChunk {
+                                seq: self.rec_seq,
+                                samples: seed.clone(),
+                            });
+                        }
                         r.set_seg_tap(Some(session.audio_tx.clone()), self.rec_seq);
                         self.long = Some(session);
                     }
                     if stream_model {
                         if let Some(live) = &self.live {
                             r.set_tap(Some(live.audio_tx()), self.preview_seq);
-                            live.start(self.preview_seq, r.rate);
+                            if !seed.is_empty() {
+                                live.start_with_preroll(self.preview_seq, r.rate, &seed);
+                            } else {
+                                live.start(self.preview_seq, r.rate);
+                            }
                             let _ = append_log(
                                 &self.shared.root,
                                 &format!(
@@ -1765,16 +1858,25 @@ impl ApplicationHandler<Cmd> for App {
                             );
                         }
                     }
-                    r.start();
+                    if !seed.is_empty() {
+                        r.start_with_preroll(&seed);
+                    } else {
+                        r.start();
+                    }
+                    if sayall_rec {
+                        SAYALL_REC_TOKEN.store(self.rec_seq, Ordering::SeqCst);
+                    }
                     let _ = append_log(
                         &self.shared.root,
                         &format!(
-                            "[{}] [rec] seq={} started ready={}ms built={} dev={}",
+                            "[{}] [rec] seq={} started ready={}ms built={} dev={} sayall={} preroll={}ms",
                             now_cn().0,
                             self.preview_seq,
                             rec_t0.elapsed().as_millis(),
                             rec_built,
-                            dev
+                            dev,
+                            sayall_rec,
+                            preroll_ms
                         ),
                     );
                 }
@@ -1782,6 +1884,7 @@ impl ApplicationHandler<Cmd> for App {
             }
             Cmd::StopRec => {
                 use std::sync::atomic::Ordering;
+                SAYALL_REC_TOKEN.store(0, Ordering::SeqCst);
                 // 抬起事件可能没来（补偿路径 / 球触发 / 托盘触发），这里统一清钩子状态，
                 // 否则下一次按下会被 HK_DOWN 判成“重复按下”而不触发。
                 HK_DOWN.store(false, Ordering::SeqCst);
@@ -2433,6 +2536,13 @@ impl ApplicationHandler<Cmd> for App {
                             );
                             self.eval(&js);
                         }
+                        let (new_sayall, new_dev) = {
+                            let g = self.shared.cfg.lock().unwrap();
+                            (g.settings.sayall_mode, g.settings.dev.clone())
+                        };
+                        if new_sayall != old.settings.sayall_mode || new_dev != old.settings.dev {
+                            sayall::reconcile(&self.shared, &self.tx, "配置变更");
+                        }
                         self.push_model();
                         self.push_preview_model();
                     }
@@ -2476,6 +2586,7 @@ impl ApplicationHandler<Cmd> for App {
                     "__realConfig({})",
                     serde_json::to_string(&c).unwrap()
                 ));
+                sayall::reconcile(&self.shared, &self.tx, "重置配置");
                 self.push_model();
                 self.push_preview_model();
                 self.eval("__realToast('已恢复初始数据（词包保留）')");
@@ -3925,6 +4036,11 @@ static REC_TICKS: AtomicU32 = AtomicU32::new(0);
 static HK_OTHER_CANCEL_MS: AtomicU64 = AtomicU64::new(0);
 static HK_T0: OnceLock<std::time::Instant> = OnceLock::new();
 
+/// SayAll 模式镜像（配置）：监听线程只读原子，不锁 cfg。
+pub(crate) static SAYALL_MODE: AtomicBool = AtomicBool::new(false);
+pub(crate) static SAYALL_GEN: AtomicU64 = AtomicU64::new(0);
+pub(crate) static SAYALL_REC_TOKEN: AtomicU64 = AtomicU64::new(0);
+
 fn hk_now_ms() -> u64 {
     HK_T0
         .get_or_init(std::time::Instant::now)
@@ -5141,9 +5257,23 @@ HOTWORD corrected={text} changes={} ms={ms}",
         offline: offline_client,
         tx_typing,
         tx_cmd,
+        sayall_tx: Mutex::new(None),
+        sayall_stop: Mutex::new(None),
+        sayall_ring: Mutex::new(sayall::SayallRing::new()),
     });
     shared.reload_packs();
+    sayall::reconcile(&shared, &tx, "启动");
     prewarm_recorder(&shared);
+    // 模型预启动：离线模型与预览引擎同时起加载（不再等预览引擎就绪后才串行加载）。
+    if shared.cfg.lock().unwrap().settings.preload_models {
+        let (eng, mdir) = {
+            let c = shared.cfg.lock().unwrap();
+            (c.settings.engine.clone(), c.model_dir(&shared.root))
+        };
+        shared
+            .offline
+            .preload(&eng, &shared.program_root, &mdir, OFFLINE_FINAL_THREADS);
+    }
 
     let event_loop: EventLoop<Cmd> = EventLoop::with_user_event().build()?;
     let proxy = event_loop.create_proxy();
@@ -5543,6 +5673,16 @@ fn prewarm_recorder(sh: &Arc<Shared>) {
             let t0 = std::time::Instant::now();
             match audio::Recorder::new(&dev) {
                 Ok(r) => {
+                    if crate::sayall::attach_to_recorder(&sh2, &r) {
+                        let _ = append_log(
+                            &sh2.root,
+                            &format!(
+                                "[{}] [sayall] 监听已挂到录音器 dev={}",
+                                now_cn().0,
+                                r.device_name
+                            ),
+                        );
+                    }
                     {
                         let mut g = sh2.rec.lock().unwrap();
                         if g.as_ref().map(|x| x.pref != dev).unwrap_or(true) {

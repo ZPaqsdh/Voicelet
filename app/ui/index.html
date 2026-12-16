@@ -871,7 +871,9 @@ html.reduce-motion *::before,html.reduce-motion *::after{animation:none!importan
           <div class="row"><span class="lbl">输入检测</span>
             <button class="mini micstatus" id="miccheck" aria-live="polite" aria-label="点击检测输入设备"><span class="micdot" aria-hidden="true"></span><span id="micchecktxt">点击检测</span></button>
             <span class="michint">手动检测所选设备能否正常打开；检测后立即释放麦克风</span></div>
-          <div class="note">SayAll 与 VB-Cable 链路保持不动；本程序只从所选设备取声。</div>
+          <div class="row"><span class="lbl">SayAll 模式</span>
+            <label class="switch"><input type="checkbox" id="sw-sayall" aria-label="SayAll 模式"><span class="track"></span><span class="sw-label">按 SayAll 默认设置（其他工具 → 右 Alt）工作：自动选 CABLE Output、热键对齐右 Alt，常驻预录最近 0.5 秒补开头</span></label></div>
+          <div class="note">SayAll 模式：Voicelet 按 SayAll 发出的右 Alt 起停录音，并常驻预录 CABLE Output 最近 0.5 秒补开头；若右 Alt 松开事件丢失，静音约 2 秒自动停录兜底。SayAll 保持默认（其他工具 → 右 Alt）即可，无需改动。本程序只从所选设备取声。</div>
           <div class="row" style="margin-top:12px"><span class="lbl">悬浮状态球</span>
             <label class="switch"><input type="checkbox" id="sw-orb"><span class="track"></span><span class="sw-label">桌面常驻点阵球 · 左键录音 / 右键菜单 / 可拖动</span></label>
           </div>
@@ -1120,7 +1122,7 @@ html.reduce-motion *::before,html.reduce-motion *::after{animation:none!importan
 'use strict';
 var $=function(s){return document.querySelector(s);}, $$=function(s){return Array.prototype.slice.call(document.querySelectorAll(s));};
 var send=function(o){ try{window.ipc.postMessage(JSON.stringify(o));return true;}catch(e){ console.error('IPC send failed',e); return false; } };
-var S={onboarded:false,settings:{hotkey:{mods:[],code:'AltRight',label:'右Alt',modifierOnly:true},mode:'hold',dev:'cable',engine:'sensevoice',compute:'cpu',out:'type',speed:'normal',fallback:true,punc:true,en_cap:true,auto_punc:true,arabic_num:true,fuzzy:true,learn:true,llm:false,mdir:'',theme:'light',orb:false,desktop_bar:true,desktop_preview:false,preview_pos:'bottom',preview_anim:'float',reduce_motion:false},downloaded:{sensevoice:false,qwen:false,firered:false,preview:false},sources:{},hotwords:[],packs:[],history:[],candidates:[],logs:[],previewModelReady:false,previewSources:[],previewDownloadSource:0,previewPendingSource:null,previewDownloadPhase:"idle",previewEngineOk:null};
+var S={onboarded:false,settings:{hotkey:{mods:[],code:'AltRight',label:'右Alt',modifierOnly:true},mode:'hold',dev:'cable',engine:'sensevoice',compute:'cpu',out:'type',speed:'normal',fallback:true,punc:true,en_cap:true,auto_punc:true,arabic_num:true,fuzzy:true,learn:true,llm:false,mdir:'',theme:'light',orb:false,desktop_bar:true,desktop_preview:false,preview_pos:'bottom',preview_anim:'float',reduce_motion:false,sayall_mode:false},downloaded:{sensevoice:false,qwen:false,firered:false,preview:false},sources:{},hotwords:[],packs:[],history:[],candidates:[],logs:[],previewModelReady:false,previewSources:[],previewDownloadSource:0,previewPendingSource:null,previewDownloadPhase:"idle",previewEngineOk:null};
 var cfgReady=false, savePending=false;
 function resTokens(memGb,dlGb,instGb){ return ['运行需要占用','内存/显存 ',memGb,' · ','空间：','下载 ',dlGb,' / 安装 ',instGb]; }
 var ENGINES={sensevoice:{name:'SenseVoice-Small',ds:'中英混说 · 本地断句/数字 · 极速',meta:'约240MB · CPU',size:'约166MB',bytes:165783878,gpu:false,speed:5,intel:3,resT:resTokens('0.30 GB','0.17 GB','0.24 GB')},qwen:{name:'Qwen3-ASR-0.6B',ds:'千问语音 · 多语种/方言',meta:'约1.9GB · CPU',size:'约878MB',bytes:878702423,gpu:false,speed:3,intel:4,resT:resTokens('1.50 GB','0.88 GB','1.9 GB')},firered:{name:'FireRedASR2-CTC',ds:'20+ 方言 · 快速 CTC',meta:'约740MB · CPU',size:'约520MB',bytes:520516278,gpu:false,speed:4,intel:4,resT:resTokens('0.81 GB','0.52 GB','0.74 GB')}};
@@ -1518,7 +1520,30 @@ function bindSettings(){
   var _ps=$('#pv-model-switch'); if(_ps){ _ps.onclick=function(){ var n=S.previewSources.length; if(n<2){toast('当前只有一个下载源');return;} var next=(S.previewDownloadSource+1)%n; if(S.previewDownloadPhase==='downloading'){ S.previewPendingSource=next; send({cmd:'cancelDownload'}); } else { startPreviewDownload(next,false); } }; }
   var _pr=$('#pv-model-retry'); if(_pr){ _pr.onclick=function(){ startPreviewDownload(S.previewDownloadSource,false); }; }
   var _mi=$('#mdir'); if(_mi){ _mi.value=S.settings.mdir||_mi.dataset.defaultDir||''; _mi.onchange=function(e){ var v=e.target.value.trim(); if(!v||v===e.target.dataset.defaultDir){ S.settings.mdir=''; save(); refreshChips(); send({cmd:'getModel'}); return; } send({cmd:'validateModelDir',path:v}); }; }
-  $('#dev').onchange=function(e){S.settings.dev=e.target.value;save();refreshChips();if(window.__micState)window.__micState('idle');};
+  $('#dev').onchange=function(e){S.settings.dev=e.target.value; if(S.settings.sayall_mode && !/CABLE Output/i.test(e.target.value)){ S.settings.sayall_mode=false; var _w=$('#sw-sayall'); if(_w)_w.checked=false; try{toast('已切到非 CABLE Output 设备，SayAll 模式自动关闭');}catch(_){} } save(); refreshChips(); if(window.__micState)window.__micState('idle');};
+  var _wl=$('#sw-sayall');
+  if(_wl){
+    _wl.checked=!!S.settings.sayall_mode;
+    _wl.onchange=function(){
+      if(_wl.checked){
+        var list=(window.__devices&&window.__devices.length)?window.__devices:(function(){var a=[];var sel=$('#dev');if(sel)Array.prototype.forEach.call(sel.options,function(o){a.push(o.value);});return a;})();
+        var cable=list.find(function(n){return /CABLE Output/i.test(n);});
+        if(!cable){
+          _wl.checked=false; S.settings.sayall_mode=false; save();
+          try{toast('未找到 CABLE Output：请先安装 VB-CABLE 并运行 SayAll','err');}catch(_){}
+          return;
+        }
+        S.settings.dev=cable; var sel=$('#dev'); if(sel) sel.value=cable;
+        S.settings.hotkey={mods:[],code:'AltRight',label:'右Alt',modifierOnly:true};
+        S.settings.mode='hold';
+        var mr=document.querySelector('input[name=mode][value=hold]'); if(mr) mr.checked=true;
+        S.settings.sayall_mode=true; refreshChips();
+        try{ if(window.VSelect) VSelect.syncAll(); }catch(_){}
+        try{toast('SayAll 模式已开启：输入 CABLE Output，热键对齐右 Alt');}catch(_){}
+      } else { S.settings.sayall_mode=false; }
+      save();
+    };
+  }
   [['sw-fallback','fallback',true],['sw-encap','en_cap',true],['sw-autopunc','auto_punc',true],['sw-arabnum','arabic_num',true],['sw-fuzzy','fuzzy',true],['sw-learn','learn',true],['sw-orb','orb',false],['sw-reduce-motion','reduce_motion',false],['sw-preload','preload_models',true]].forEach(function(p){ var el=$('#'+p[0]); if(!el)return; var v=S.settings[p[1]]; el.checked=(v===undefined?p[2]:!!v); el.onchange=function(){S.settings[p[1]]=el.checked; if(p[1]==='reduce_motion')applyReduceMotion(el.checked); save();}; });
   var bar=$('#sw-desktop-bar'), prev=$('#sw-desktop-preview');
   if(bar){ bar.onchange=function(){ if(this.checked){ S.settings.desktop_bar=true; S.settings.desktop_preview=false; } else { S.settings.desktop_bar=false; } syncDesktopOverlayUi(); save(); }; }
@@ -1600,9 +1625,13 @@ function commitHotkey(hk){
   if(v.block){ toast(v.block,'err'); hkCancel(); return; }
   var modCodes={Ctrl:'ControlLeft',右Ctrl:'ControlRight',Shift:'ShiftLeft',右Shift:'ShiftRight',左Alt:'AltLeft',右Alt:'AltRight',Win:'MetaLeft'};
   S.settings.hotkey={mods:mods.map(function(m){return modCodes[m]||m;}),code:hk.main||modCodes[mods[0]]||mods[0],label:label,modifier_only:!hk.main};
+  var sayallOff=false;
+  if(S.settings.sayall_mode && !(S.settings.hotkey.code==='AltRight' && S.settings.hotkey.modifier_only)){
+    S.settings.sayall_mode=false; sayallOff=true; var sw=$('#sw-sayall'); if(sw) sw.checked=false;
+  }
   var cb=hk.onCommit;
   hkCancel();
-  save(); refreshChips(); toast('热键已设为：'+label+(v.warn?'（'+v.warn+'）':'')); log('热键注册 '+label);
+  save(); refreshChips(); toast('热键已设为：'+label+(v.warn?'（'+v.warn+'）':'')+(sayallOff?'；已关闭 SayAll 模式（该模式需要右 Alt）':'')); log('热键注册 '+label);
   if(cb)cb();
 }
 
@@ -1960,25 +1989,36 @@ function obMicDeviceOptions(){
 }
 function obDetectMic(){
   if(OB.micBusy)return;
-  var dev=OB.micPath==='sayall'?'cable':(S.settings.dev||'');
-  if(OB.micPath==='sayall'){
+  var isSayall=OB.micPath==='sayall';
+  var dev=isSayall?'cable':(S.settings.dev||'');
+  if(isSayall){
     var has=((PF&&PF.devices)||[]).some(function(n){return /CABLE Output/i.test(n);});
     if(!has){OB.micOk=false;OB.micErr='没有找到 CABLE Output。请先打开 SayAll、连接遥控器；或改用系统麦克风。';obRender();return;}
+    S.settings.sayall_mode=true;
+    S.settings.hotkey={mods:[],code:'AltRight',label:'右Alt',modifierOnly:true};
+    S.settings.mode='hold';
+  } else {
+    S.settings.sayall_mode=false;
+    var list=obMicDeviceOptions();
+    if(!dev || dev==='cable' || /CABLE Output/i.test(dev)){
+      var non=list.find(function(n){return !/CABLE Output/i.test(n);});
+      if(non) dev=non;
+    }
   }
   if(!dev){OB.micOk=false;OB.micErr='请选择一个输入设备';obRender();return;}
-  S.settings.dev=dev; save();
+  S.settings.dev=dev; save(); try{refreshChips();}catch(_){}
   OB.micBusy=true; OB.micOk=false; OB.micErr=''; obRender();
   setTimeout(function(){ send({cmd:'micProbe',dev:dev}); },50);
 }
 function obRenderMic(body){
   var h=document.createElement('h2'); h.textContent='连接麦克风';
-  var lead=document.createElement('p'); lead.className='lead'; lead.textContent='有 SayAll 无线麦就用它；没有就直接用系统麦克风。两条路任选一条，检测通过才继续。';
+  var lead=document.createElement('p'); lead.className='lead'; lead.textContent='有 SayAll（蓝牙遥控器）就用它；没有就直接用系统麦克风。两条路任选一条，检测通过才继续。';
   body.append(h,lead);
   var lblsrc=document.createElement('div'); lblsrc.className='ob2-src-label'; lblsrc.textContent='麦克风来源'; body.append(lblsrc);
   var src=document.createElement('div'); src.className='ob2-src'; src.setAttribute('role','radiogroup'); src.setAttribute('aria-label','麦克风来源');
   var cable=((PF&&PF.devices)||[]).some(function(n){return /CABLE Output/i.test(n);});
   [
-    {id:'sayall', title:'SayAll 无线麦', desc:'遥控器 → SayAll → VB-Cable；Voicelet 读取 CABLE Output', warn:!cable?'未检测到 CABLE Output，仍可选用':(!PF||!PF.sayall?'未检测到 SayAll 进程，打开后再检测':'')},
+    {id:'sayall', title:'SayAll', desc:'小米等蓝牙遥控器 → SayAll → CABLE Output；Voicelet 对齐右 Alt，预录补开头（不改 SayAll）', warn:!cable?'未检测到 CABLE Output，仍可选用':(!PF||!PF.sayall?'未检测到 SayAll 进程，打开后再检测':'')},
     {id:'system', title:'系统麦克风', desc:'直接使用电脑或 USB 麦克风；不经过 SayAll', warn:''}
   ].forEach(function(x){
     var b=document.createElement('button'); b.type='button'; b.className='ob2-src-card'+(OB.micPath===x.id?' sel':''); b.setAttribute('role','radio'); b.setAttribute('aria-checked',OB.micPath===x.id?'true':'false');
@@ -1994,7 +2034,7 @@ function obRenderMic(body){
   var g=document.createElement('div'); g.className='group'; g.style.marginTop='12px';
   var h3=document.createElement('h3'); h3.innerHTML=icon('mic')+(OB.micPath==='sayall'?'SayAll 链路':'系统麦克风'); g.append(h3);
   if(OB.micPath==='sayall'){
-    var chain=document.createElement('div'); chain.className='lead'; chain.style.margin='0 0 8px'; chain.textContent='遥控器麦克风 → SayAll → VB-Cable → Voicelet 读取 CABLE Output'; g.append(chain);
+    var chain=document.createElement('div'); chain.className='lead'; chain.style.margin='0 0 8px'; chain.textContent='遥控器麦克风 → SayAll → VB-Cable（CABLE Output）→ Voicelet（右 Alt 起停 + 预录补开头）'; g.append(chain);
     var r1=document.createElement('div'); r1.className='env-row'; r1.innerHTML='<span class="dot '+((PF&&PF.sayall)?'ok':'warn')+'"></span><span class="name">SayAll</span><span class="val">'+((PF&&PF.sayall)?'运行中':'未检测到（可改用系统麦克风）')+'</span>'; g.append(r1);
     var cable=((PF&&PF.devices)||[]).some(function(n){return /CABLE Output/i.test(n);});
     var r2=document.createElement('div'); r2.className='env-row'; r2.innerHTML='<span class="dot '+(cable?'ok':'err')+'"></span><span class="name">CABLE Output</span><span class="val">'+(cable?'已找到':'未找到')+'</span>'; g.append(r2);
@@ -2004,8 +2044,14 @@ function obRenderMic(body){
     var sel=document.createElement('select'); sel.id='ob-dev'; sel.style.flex='1';
     var list=obMicDeviceOptions(); if(!list.length)list=['（没有检测到输入设备）'];
     list.forEach(function(n){var o=document.createElement('option');o.value=n;o.textContent=n;sel.append(o);});
-    sel.value=S.settings.dev||list[0];
-    sel.addEventListener('change',function(){S.settings.dev=sel.value;save();OB.micOk=false;OB.micErr='';obRender();});
+    var curDev=S.settings.dev||list[0];
+    if(curDev==='cable'||/CABLE Output/i.test(curDev)){
+      var non=list.find(function(n){return !/CABLE Output/i.test(n);});
+      if(non) curDev=non;
+    }
+    S.settings.dev=curDev;
+    sel.value=curDev;
+    sel.addEventListener('change',function(){S.settings.dev=sel.value;S.settings.sayall_mode=false;save();OB.micOk=false;OB.micErr='';obRender();});
     var rf=document.createElement('button'); rf.className='mini'; rf.type='button'; rf.textContent='刷新'; rf.addEventListener('click',function(){send({cmd:'listDevices'});});
     row.append(lbl,sel,rf); g.append(row);
     try{ if(window.VSelect) VSelect.enhance(sel); }catch(_){}
@@ -2016,7 +2062,7 @@ function obRenderMic(body){
   var res=document.createElement('span'); res.className='mic-result '+(OB.micOk?'ok':(OB.micErr?'err':'')); res.textContent=OB.micBusy?'正在听，请说话…':(OB.micOk?'已就绪 · 检测到声音':(OB.micErr?'检测失败':'未检测'));
   act.append(res); g.append(act);
   var lv=document.createElement('div'); lv.className='level'+(OB.micOk?' on':''); lv.setAttribute('aria-label','麦克风输入波形'); for(var i=0;i<24;i++)lv.append(document.createElement('i')); g.append(lv);
-  var hint=document.createElement('div'); hint.className='lead'; hint.style.margin='8px 0 0'; hint.textContent=OB.micPath==='sayall'?'对着无线麦说话，波形会动；Voicelet 不复制 SayAll 的遥控器配对。':'对着麦克风说话，波形会动；检测通过后才可继续。'; g.append(hint);
+  var hint=document.createElement('div'); hint.className='lead'; hint.style.margin='8px 0 0'; hint.textContent=OB.micPath==='sayall'?'按住遥控器语音键说话，松手；SayAll 保持默认（其他工具 → 右 Alt）即可，Voicelet 会自动选 CABLE Output 和右 Alt；Voicelet 不复制 SayAll 的遥控器配对。':'对着麦克风说话，波形会动；检测通过后才可继续。'; g.append(hint);
   if(OB.micErr){var eb=document.createElement('div'); eb.className='callout'; eb.style.borderColor='var(--rec-border)'; eb.style.background='var(--rec-bg)'; eb.style.color='var(--rec)'; eb.innerHTML=icon('alert')+'<div>'+OB.micErr+'</div>'; g.append(eb);}
   body.append(g);
 }
