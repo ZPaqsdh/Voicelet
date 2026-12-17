@@ -5,6 +5,18 @@
 格式遵循 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/)，
 版本号遵循 [Semantic Versioning 2.0.0](https://semver.org/)。
 
+## [0.2.3-beta.1] - 2026-12-17
+
+### Added
+
+- **自研 Rust GPU 引擎（`crates/voicelet-gpu`，Qwen3-ASR 0.6B）**：wgpu 31 仅 DX12 后端（无 Vulkan/CUDA/DirectML、无新增运行时 DLL），原地解析 `models/sherpa-onnx-qwen3-asr-0.6B-int8-*`（无 `.vgpu` 权重副本）；自写 WGSL 内核（int8 反量化 GEMM、u8 动态激活量化、RMSNorm/LayerNorm、RoPE、Attention+KV cache、SiLU/GELU、Embedding、conv im2col）与整链 conv→encoder→decoder 贪心解码。四夹具热态 p50 122.5–183.7ms（CPU 基线 342–430ms）、显存 ~1.38GB、文本与 CPU/真值一致或更优（zh2s「开放时间」与音频真值一致）。release exe 9.23MB（`lto="thin"`，略小于 beta.4 的 9.31MB）。证据 `docs/evidence/2026-12-17-gpu-rust-engine/`。
+- **版本**：基础版本 0.2.3（首个 beta，GPU 里程碑），标签 v0.2.3-beta.1；`THIRD_PARTY_NOTICES.txt` 的 Rust crates 表按新依赖图重建（417→449 行，补 wgpu/naga 等）。
+- **计算设备（CPU / GPU 双管线）接入**：`voicelet-gpu` 独立线程（`service.rs`：Disabled/Standby/Warming/Ready/Degraded/Unavailable，panic 隔离）+ `src/compute.rs` 路由（`settings.compute` auto/cpu/gpu，默认 auto；只有 Qwen3-ASR 走 GPU）；GPU 未就绪本句走 CPU，GPU 失败/超时/断连当前句自动改派 CPU；`offline_worker`/`live_asr` 等 CPU 管线未改。日志 `[gpu]`；设置页「识别引擎」内新增「计算设备」分段（自动·推荐 / CPU / GPU（DX12），就绪才可选）、CPU/GPU 双管线状态卡、说明与「重试 GPU」；标题栏计算设备胶囊（GPU 加速 / GPU 预热中 / GPU→CPU / CPU）；关于页「计算设备」「GPU 状态」两行；新增无头自检 `--selftest-gpu=<wav>`。证据 `docs/evidence/2026-12-17-gpu-rust-engine/`。
+
+### Changed
+
+- `[profile.release]` 的 LTO 由关闭改为 `lto = "thin"`（加入 wgpu 后直编 exe 曾涨 5.8MiB，thin LTO 后总大小 9.23MB，比改前 9.31MB 还小）。
+
 ## [0.2.2-beta.4] - 2026-12-16
 
 ### Added

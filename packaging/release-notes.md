@@ -1,26 +1,28 @@
-# Voicelet 0.2.2 beta 4
+# Voicelet 0.2.3 beta 1
 
-0.2.2 的第四个测试版。这次重做了 SayAll 模式（配合 SayAll 虚拟麦克风使用），并让模型在启动时并行预加载。仍然没有代码签名。
+0.2.3 的第一个测试版。**CPU 和 GPU 都能跑，而且效果不错**：Qwen3-ASR 0.6B 新增 DX12 显卡本地加速，热态约 0.12–0.18 秒/句（CPU 约 0.34–0.43 秒，快 2–3 倍）；GPU 出问题自动回到 CPU，两条路都能用。仍然没有代码签名。
 
 ## 下载哪个
 
-- [在线安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.2-beta.4/Voicelet-0.2.2-win-x64-setup-online.exe)：安装时下载程序主体，需要联网。
-- [完整安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.2-beta.4/Voicelet-0.2.2-win-x64-setup-full.exe)：内置 WebView2，离线也能装，不含模型。
-- [便携 ZIP](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.2-beta.4/Voicelet-0.2.2-win-x64-portable.zip)：解压即用，不写注册表，不含模型。
+- [在线安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.3-beta.1/Voicelet-0.2.3-win-x64-setup-online.exe)：安装时下载程序主体，需要联网。
+- [完整安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.3-beta.1/Voicelet-0.2.3-win-x64-setup-full.exe)：内置 WebView2，离线也能装，不含模型。
+- [便携 ZIP](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.3-beta.1/Voicelet-0.2.3-win-x64-portable.zip)：解压即用，不写注册表，不含模型。
 
 三个包都不带模型，第一次打开会引导下载。
 
 ## 这次改了什么
 
-- **SayAll 模式重做**：设置「音频输入」新增 SayAll 模式开关，开启后自动选中 CABLE Output、热键对齐右 Alt、按住说话；首启向导也有 SayAll 选项卡。旧版会吞掉 SayAll 的右 Alt 改靠声音猜起停，现在改回右 Alt 热键为唯一触发，再配 0.5 秒常驻预录补开头、录音中静音 2 秒自动收尾作兜底，首字不丢；切到非 CABLE 设备或手改热键会自动关闭。界面、配置、日志统一叫 SayAll（旧配置键 `wireless_mode` 仍可读取）。
-- **模型并行预启动**：启动时预览引擎和离线模型同时开始加载，不再等建完窗口、等预览就绪后再串行加载；冷启动双就绪由约 14 秒缩短到约 4.9 秒。
-- **版本**：0.2.2 beta 4。
+- **CPU、GPU 都能跑**：Qwen3-ASR 0.6B 现在有两条本地管线——CPU（原有路径，没动）和 DX12 显卡加速（新），效果都不错：GPU 热态约 0.12–0.18 秒/句，比 CPU（约 0.34–0.43 秒）快 2–3 倍；连续 300 句压测 300/300 成功、结果一致。设置 → 识别引擎 → 计算设备 新增「自动（推荐）/ CPU / GPU（DX12）」三选一；首次加载约 3 秒、占显存约 1.3 GB，不额外下载模型或运行时，主程序反而比上版小一点。
+- **GPU 出问题自动回 CPU**：GPU 没就绪、报错、超时或异常退出时，当前句自动改用 CPU 识别，识别不停。设置页显示 CPU / GPU 双管线状态（GPU 可用 / 预热中 / 异常已切 CPU / 不可用），异常时有「重试 GPU」；标题栏和关于页也能看到当前用 CPU 还是 GPU。
+- **范围**：只有 Qwen3-ASR 走 GPU；SenseVoice、FireRed 与流式预览仍走 CPU。旧配置里的计算设备保持原值，要到 设置 → 计算设备 选「自动」或「GPU（DX12）」才会启用（新装默认自动）。
+- **版本**：0.2.3 beta 1。
 
 ## 这次能用什么
 
 - 按住右 Alt 说话，松开上屏；也可以改成按一次开、再按一次关。
 - 配合 SayAll 使用时打开设置 → 音频输入 → SayAll 模式，自动接好 CABLE Output 与右 Alt。
 - SenseVoice-Small / Qwen3-ASR-0.6B / FireRedASR2-CTC 三选一；模型下载支持断点续传、换源、取消与重试。
+- Qwen3-ASR 可在 设置 → 计算设备 切「自动 / CPU / GPU（DX12）」，GPU 异常自动回 CPU。
 - 语音条 / 流式预览框二选一；预览框默认关闭。
 - 输入法式上屏为主通道，失败时回退剪贴板。
 - 热词精确替换、拼音模糊匹配、历史修正学习、本地词库。
@@ -28,7 +30,10 @@
 
 ## 还没做好的
 
-- GPU 加速本版未集成，目前只有 CPU。
+- GPU 加速目前只支持 Qwen3-ASR 0.6B，其它模型与流式预览仍是 CPU。
+- GPU 需要支持 DX12 的显卡；NVIDIA 已验证，AMD / Intel 未验证；没有可用显卡时自动显示不可用并继续用 CPU。
+- GPU 结果没有逐词时间戳，自动标点用纯文本规则（模型自带标点不受影响）。
+- GPU 热路径做过 300 句连续压测（300/300 成功、无驱动重置）和两轮真机热键验证；拔驱动/设备丢失回 CPU 的极端场景、长时间挂机仍待实机确认。
 - AI 润色没做。
 - 约 1 秒以内的极短句，流式模型偶尔 0 字，只能等离线定稿。
 - 预览粘贴落点、UIA caret 的 Word/Office、多 DPI 尚未逐项签字。

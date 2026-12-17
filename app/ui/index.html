@@ -93,6 +93,7 @@ html.dark .pill.gpu::after{background:linear-gradient(90deg,transparent,rgb(255 
 .pill.gpu{background:var(--accent);border-color:var(--border);color:var(--fg)}
 .pill.rec{background:var(--rec-bg);border-color:var(--rec-border);color:var(--rec)}
 .pill.err{background:var(--rec-bg);border-color:var(--rec-border);color:var(--rec)}
+.pill.warn{background:var(--warn-bg);border-color:var(--warn-border);color:var(--warn)}
 .body{display:flex;min-height:640px}
 .sidenav{width:196px;background:var(--side);border-right:1px solid var(--border);padding:12px 10px;flex-shrink:0}
 .navitem{display:flex;align-items:center;justify-content:flex-start;gap:9px;padding:8px 10px;border-radius:8px;font-size:13.5px;color:var(--muted);cursor:pointer;margin-bottom:2px;border:none;background:transparent;width:100%;text-align:left;font-family:inherit;min-height:38px;transition:background-color .15s ease,color .15s ease}
@@ -163,6 +164,8 @@ select:disabled{opacity:.55;cursor:not-allowed;background:var(--accent)}
 .seg input:focus-visible+span{outline:2px solid var(--ring);outline-offset:1px}
 .seg label.disabled{opacity:.45}
 .seg label.disabled span{cursor:not-allowed}
+.seg .tag-mini{font-size:10px;font-weight:600;color:var(--faint);border:1px solid var(--border);border-radius:999px;padding:0 6px;line-height:1.5;margin-left:3px;background:var(--card)}
+.seg input:checked+span .tag-mini{color:var(--muted);border-color:var(--border-strong)}
 .switch{display:inline-flex;align-items:center;gap:9px;cursor:pointer;position:relative}
 .switch input{position:absolute;opacity:0;width:1px;height:1px}
 .switch .track{width:38px;height:22px;border-radius:999px;background:var(--input);position:relative;flex-shrink:0;transition:background-color .18s ease}
@@ -193,6 +196,20 @@ select:disabled{opacity:.55;cursor:not-allowed;background:var(--accent)}
 .note{font-size:12px;color:var(--muted);background:var(--accent);border-radius:8px;padding:8px 12px;margin-top:10px;display:flex;gap:7px;align-items:flex-start}
 .note .ic{width:14px;height:14px;margin-top:2px}
 .note+.row{margin-top:12px}
+.note .nbody{min-width:0;line-height:1.55}
+.note .nbody b{color:var(--fg);font-weight:600}
+.note .nact{margin-left:auto;flex:0 0 auto}
+.pipes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:12px}
+.pipe{display:flex;align-items:center;gap:9px;border:1px solid var(--border);border-radius:10px;padding:9px 11px;background:var(--bg);min-width:0;transition:border-color .18s ease,background-color .18s ease}
+.pipe .pdot{width:7px;height:7px;border-radius:50%;background:var(--faint);flex:0 0 7px;transition:background-color .18s ease,box-shadow .18s ease}
+.pipe.on .pdot{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 16%,transparent)}
+.pipe.warn .pdot{background:var(--warn);box-shadow:0 0 0 3px color-mix(in srgb,var(--warn) 16%,transparent)}
+.pipe.busy .pdot{background:var(--muted);animation:pipepulse 1.05s ease-in-out infinite}
+@keyframes pipepulse{50%{opacity:.35}}
+.pipe .pTxt{min-width:0;flex:1}
+.pipe b{display:block;font-size:12px;font-weight:600;line-height:1.4;color:var(--fg)}
+.pipe span{display:block;font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.45}
+@media (max-width:900px){.pipes{grid-template-columns:1fr}}
 .micstatus{display:inline-flex;align-items:center;gap:6px;min-height:24px;padding:5px 10px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--muted);font-size:12px;cursor:pointer;font-family:inherit;transition:background-color .15s,border-color .15s,color .15s;white-space:nowrap}
 .micstatus .micdot{width:8px;height:8px;border-radius:50%;background:currentColor;flex:0 0 auto}
 .micstatus.ok{color:var(--ok);background:var(--ok-bg);border-color:var(--ok-border)}
@@ -894,9 +911,23 @@ html.reduce-motion *::before,html.reduce-motion *::after{animation:none!importan
           </div>
           <div class="note"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span>下载至：<b id="dl-dest" style="font-family:ui-monospace,Consolas,monospace">读取中…</b>（与本地软件同原理：默认安装根目录，改路径后下载与加载都跟随新路径）</span></div>
           <div class="row" style="margin-top:12px"><label for="mdir">模型目录</label><input type="text" id="mdir" style="flex:1"><button class="mini" id="browsebtn">浏览</button></div>
-          <div class="row"><span class="lbl">计算设备</span>
-            <div class="seg"><label><input type="radio" name="cpu" value="cpu" checked><span>CPU</span></label></div>
-            <span style="font-size:12px;color:var(--faint)">GPU(CUDA) 后续版本开放</span></div>
+          <div class="row" style="margin-top:12px"><span class="lbl">计算设备</span>
+            <div class="seg has-pill" id="computeSeg" role="radiogroup" aria-label="计算设备">
+              <label><input type="radio" name="compute" value="auto"><span>自动<span class="tag-mini">推荐</span></span></label>
+              <label><input type="radio" name="compute" value="cpu"><span>CPU</span></label>
+              <label id="lblGpu"><input type="radio" name="compute" value="gpu"><span>GPU（DX12）</span></label>
+            </div>
+            <span class="pill" id="gpuStatusPill"><i class="status-dot" aria-hidden="true"></i><span id="gpuStatusTxt">读取中…</span></span>
+          </div>
+          <div class="pipes" aria-label="CPU / GPU 双管线状态">
+            <div class="pipe on" id="pipeCpu"><span class="pdot" aria-hidden="true"></span><div class="pTxt"><b>CPU 管线</b><span id="pipeCpuTxt">进程内常驻 · 兜底就绪</span></div></div>
+            <div class="pipe" id="pipeGpu"><span class="pdot" aria-hidden="true"></span><div class="pTxt"><b>GPU 管线</b><span id="pipeGpuTxt">未启用</span></div></div>
+          </div>
+          <div class="note" id="computeNote">
+            <svg class="ic" id="computeNoteIcon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+            <span class="nbody" id="computeNoteBody"></span>
+            <button class="mini nact" id="gpuRetry" type="button" hidden>重试 GPU</button>
+          </div>
         </div>
         <div class="group" id="text-output-group">
           <h3><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg>文字输出 <span class="tag">输入法式上屏为主 · 两种桌面浮层二选一</span></h3>
@@ -1030,7 +1061,7 @@ html.reduce-motion *::before,html.reduce-motion *::after{animation:none!importan
       <section class="page" id="p-about">
         <h2 class="sec">关于</h2><p class="sub">Voicelet · 本地离线语音输入</p>
         <div class="group">
-          <div class="row"><span class="lbl">版本</span><span id="about-version">v0.2.2 · Rust 原生 · 便携版</span></div>
+          <div class="row"><span class="lbl">版本</span><span id="about-version">v0.2.3 · Rust 原生 · 便携版</span></div>
           <div class="row"><span class="lbl">更新</span><span id="update-state" style="font-size:12px;color:var(--muted)">启动后自动检查</span><button class="mini" id="update-open">打开下载页</button></div>
           <div class="row"><span class="lbl">减小动效</span><label class="switch"><input type="checkbox" id="sw-reduce-motion"><span class="track"></span><span class="sw-label">切换为简化动效：去掉回弹与常驻动画，减少 WebView2 空闲渲染</span></label></div>
           <div class="row"><span class="lbl">模型预启动</span><label class="switch"><input type="checkbox" id="sw-preload" aria-label="模型预启动"><span class="track"></span><span class="sw-label">启动后在后台预先加载识别模型；关闭后首次说话时才加载</span></label></div>
@@ -1040,6 +1071,8 @@ html.reduce-motion *::before,html.reduce-motion *::after{animation:none!importan
           <div class="row"><span class="lbl">日志文件</span><span id="about-logs" class="mono">读取中…</span></div>
           <div class="row"><span class="lbl">模型下载源</span><span style="font-size:12px;color:var(--muted)">sherpa-onnx 官方 release　<span class="mono">github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models</span></span></div>
           <div class="row"><span class="lbl">运行状态</span><span class="pill ok" id="memchip">引擎已加载</span><span class="pill" id="memval">内存占用 --</span></div>
+          <div class="row"><span class="lbl">计算设备</span><span id="aboutCompute">读取中…</span><span class="pill" id="aboutComputePill"><i class="status-dot" aria-hidden="true"></i><span id="aboutComputePillTxt">—</span></span></div>
+          <div class="row"><span class="lbl">GPU 状态</span><span id="aboutGpuReason" style="font-size:12.5px;color:var(--muted)">读取中…</span><button class="mini" id="aboutGpuRetry" type="button" hidden>重试 GPU</button></div>
           <div class="row" style="align-items:flex-start"><span class="lbl">界面主题</span><div class="thsel" id="thsel" role="radiogroup"></div></div>
           <div class="row switch-row"><span class="lbl">开机自启动</span><label class="switch"><input type="checkbox" id="sw-autostart" aria-label="开机自启动"><span class="track"></span><span class="sw-label">登录 Windows 后静默到托盘，不抢焦点</span></label></div>
           <div class="row"><span class="lbl">维护</span><button class="mini" id="logbtn">查看运行日志</button><button class="mini" id="resetbtn">重置全部数据</button><button class="mini" id="rerun-ob">重新运行首启引导</button></div>
@@ -1122,7 +1155,7 @@ html.reduce-motion *::before,html.reduce-motion *::after{animation:none!importan
 'use strict';
 var $=function(s){return document.querySelector(s);}, $$=function(s){return Array.prototype.slice.call(document.querySelectorAll(s));};
 var send=function(o){ try{window.ipc.postMessage(JSON.stringify(o));return true;}catch(e){ console.error('IPC send failed',e); return false; } };
-var S={onboarded:false,settings:{hotkey:{mods:[],code:'AltRight',label:'右Alt',modifierOnly:true},mode:'hold',dev:'cable',engine:'sensevoice',compute:'cpu',out:'type',speed:'normal',fallback:true,punc:true,en_cap:true,auto_punc:true,arabic_num:true,fuzzy:true,learn:true,llm:false,mdir:'',theme:'light',orb:false,desktop_bar:true,desktop_preview:false,preview_pos:'bottom',preview_anim:'float',reduce_motion:false,sayall_mode:false},downloaded:{sensevoice:false,qwen:false,firered:false,preview:false},sources:{},hotwords:[],packs:[],history:[],candidates:[],logs:[],previewModelReady:false,previewSources:[],previewDownloadSource:0,previewPendingSource:null,previewDownloadPhase:"idle",previewEngineOk:null};
+var S={onboarded:false,settings:{hotkey:{mods:[],code:'AltRight',label:'右Alt',modifierOnly:true},mode:'hold',dev:'cable',engine:'sensevoice',compute:'auto',out:'type',speed:'normal',fallback:true,punc:true,en_cap:true,auto_punc:true,arabic_num:true,fuzzy:true,learn:true,llm:false,mdir:'',theme:'light',orb:false,desktop_bar:true,desktop_preview:false,preview_pos:'bottom',preview_anim:'float',reduce_motion:false,sayall_mode:false},downloaded:{sensevoice:false,qwen:false,firered:false,preview:false},sources:{},hotwords:[],packs:[],history:[],candidates:[],logs:[],previewModelReady:false,previewSources:[],previewDownloadSource:0,previewPendingSource:null,previewDownloadPhase:"idle",previewEngineOk:null};
 var cfgReady=false, savePending=false;
 function resTokens(memGb,dlGb,instGb){ return ['运行需要占用','内存/显存 ',memGb,' · ','空间：','下载 ',dlGb,' / 安装 ',instGb]; }
 var ENGINES={sensevoice:{name:'SenseVoice-Small',ds:'中英混说 · 本地断句/数字 · 极速',meta:'约240MB · CPU',size:'约166MB',bytes:165783878,gpu:false,speed:5,intel:3,resT:resTokens('0.30 GB','0.17 GB','0.24 GB')},qwen:{name:'Qwen3-ASR-0.6B',ds:'千问语音 · 多语种/方言',meta:'约1.9GB · CPU',size:'约878MB',bytes:878702423,gpu:false,speed:3,intel:4,resT:resTokens('1.50 GB','0.88 GB','1.9 GB')},firered:{name:'FireRedASR2-CTC',ds:'20+ 方言 · 快速 CTC',meta:'约740MB · CPU',size:'约520MB',bytes:520516278,gpu:false,speed:4,intel:4,resT:resTokens('0.81 GB','0.52 GB','0.74 GB')}};
@@ -1513,6 +1546,12 @@ function syncDesktopOverlayUi(){
 }
 function bindSettings(){
   $$('input[name=mode]').forEach(function(r){ r.checked=r.value===S.settings.mode; r.onchange=function(){S.settings.mode=r.value;save();refreshChips();}; });
+  $$('input[name=compute]').forEach(function(r){ r.checked=(r.value===(S.settings.compute||'cpu')); r.onchange=function(){
+    if(!r.checked) return;
+    if(r.value==='gpu' && GPU.state!=='ready'){ try{toast('GPU 不可用：'+(GPU.reason||'未就绪'),'err');}catch(_){} syncComputeRadios(); gpuRender(); return; }
+    S.settings.compute=r.value; save(); gpuRender();
+    try{ toast(r.value==='auto'?'计算设备：自动（GPU 优先，失败自动切 CPU）':(r.value==='cpu'?'计算设备：仅 CPU（不启用 GPU 管线）':'计算设备：GPU（DX12 · '+(GPU.adapter||'DX12 显卡')+'）')); }catch(_){}
+  }; });
   var _pp=$('#preview-pos'); if(_pp){ _pp.value=S.settings.preview_pos||'bottom'; _pp.onchange=function(e){S.settings.preview_pos=e.target.value;save();}; }
   var _pa=$('#preview-anim'); if(_pa){ _pa.value=S.settings.preview_anim||'float'; _pa.onchange=function(e){S.settings.preview_anim=e.target.value;save();}; }
   var _pd=$('#pv-model-download'); if(_pd){ _pd.onclick=function(){ if(S.previewModelReady && !S.previewModelNeedsUpdate){toast('预览模型已下载');return;} startPreviewDownload(0,false); }; }
@@ -1558,6 +1597,96 @@ $('#browsebtn').addEventListener('click',function(){ send({cmd:'pickModelDir'});
 $('#memval').addEventListener('click',function(){ send({cmd:'mem'}); toast('已重新测量'); });
 if($('#memchip')) $('#memchip').addEventListener('click',function(){ send({cmd:'mem'}); });
 window.__realDir=function(p){ if(p){ $('#mdir').value=p; S.settings.mdir=p; save(); refreshChips(); send({cmd:'getModel'}); toast('模型目录：'+p); } };
+
+/* ---- 计算设备 / GPU 管线状态 ---- */
+var GPU={compute:'cpu',engine:'sensevoice',preload:true,state:'standby',adapter:'',reason:''};
+function syncComputeRadios(){
+  $$('input[name=compute]').forEach(function(r){ r.checked=(r.value===(S.settings.compute||'cpu')); });
+  var seg=$('#computeSeg'); if(seg&&seg._segUpdate){ try{seg._segUpdate();}catch(_){} }
+}
+function gpuRender(){
+  var st=GPU||{}, s=st.state||'standby';
+  var compute=S.settings.compute||'cpu';
+  var ready=s==='ready', warming=s==='warming', degraded=s==='degraded', unavailable=s==='unavailable';
+  var adapter=st.adapter||'DX12 显卡';
+  var engineOk=(S.settings.engine||st.engine||'')==='qwen';
+  var gpuInput=document.querySelector('input[name="compute"][value="gpu"]');
+  var lblGpu=$('#lblGpu');
+  if(gpuInput) gpuInput.disabled=!ready;
+  if(lblGpu) lblGpu.classList.toggle('disabled',!ready);
+  syncComputeRadios();
+  var chip=$('#chip-device');
+  if(chip){
+    if(compute==='cpu'){ chip.className='pill'; chip.textContent='CPU'; chip.title='仅 CPU 管线'; }
+    else if(warming){ chip.className='pill gpu'; chip.innerHTML='<i class="status-dot" aria-hidden="true"></i><span class="chip-text">GPU 预热中</span>'; chip.title='正在预热 GPU 管线…'; }
+    else if(ready){ chip.className='pill gpu'; chip.innerHTML='<i class="status-dot" aria-hidden="true"></i><span class="chip-text">GPU 加速</span>'; chip.title='GPU 管线：'+adapter; }
+    else if(degraded){ chip.className='pill warn'; chip.innerHTML='<i class="status-dot" aria-hidden="true"></i><span class="chip-text">GPU→CPU</span>'; chip.title='GPU 异常，已自动切回 CPU：'+(st.reason||''); }
+    else { chip.className='pill'; chip.textContent='CPU'; chip.title='GPU 未启用，当前使用 CPU 管线'; }
+  }
+  var sp=$('#gpuStatusPill');
+  if(sp){
+    if(compute==='cpu'){ sp.className='pill'; sp.innerHTML='<span id="gpuStatusTxt">仅 CPU</span>'; sp.title='不启用 GPU 管线、不占用显存'; }
+    else if(warming){ sp.className='pill gpu'; sp.innerHTML='<i class="status-dot" aria-hidden="true"></i><span id="gpuStatusTxt">预热中…</span>'; sp.title='正在预热 GPU 管线'; }
+    else if(ready){ sp.className='pill ok'; sp.innerHTML='<i class="status-dot" aria-hidden="true"></i><span id="gpuStatusTxt">GPU 可用</span>'; sp.title=adapter; }
+    else if(degraded){ sp.className='pill warn'; sp.innerHTML='<i class="status-dot" aria-hidden="true"></i><span id="gpuStatusTxt">GPU 异常 · 已切 CPU</span>'; sp.title=st.reason||''; }
+    else { sp.className='pill warn'; sp.innerHTML='<i class="status-dot" aria-hidden="true"></i><span id="gpuStatusTxt">GPU 不可用</span>'; sp.title=st.reason||''; }
+  }
+  var pc=$('#pipeCpu'), pct=$('#pipeCpuTxt');
+  if(pc){ pc.className='pipe on'; if(pct) pct.textContent=(compute==='cpu'||degraded||unavailable||(!ready&&!warming))?'进程内常驻 · 当前在用':'进程内常驻 · 兜底就绪'; }
+  var pg=$('#pipeGpu'), pgt=$('#pipeGpuTxt');
+  if(pg){
+    if(compute==='cpu'){ pg.className='pipe'; if(pgt) pgt.textContent='未启用 · 仅 CPU 模式'; }
+    else if(warming){ pg.className='pipe busy'; if(pgt) pgt.textContent='预热中 · 正在加载模型'; }
+    else if(ready){ pg.className='pipe on'; if(pgt) pgt.textContent=adapter; }
+    else if(degraded){ pg.className='pipe warn'; if(pgt) pgt.textContent='异常，已切 CPU · 可重试'; }
+    else { pg.className='pipe'; if(pgt) pgt.textContent='未启用 · '+(st.reason||'待机'); }
+  }
+  var noteBody=$('#computeNoteBody'), noteIcon=$('#computeNoteIcon'), retry=$('#gpuRetry');
+  var warnIcon=false;
+  if(retry) retry.hidden=!(degraded&&compute!=='cpu');
+  if(noteBody){
+    if(compute==='cpu'){ noteBody.innerHTML='<b>仅 CPU：</b>不启用 GPU 管线、不占用显存；流式预览与离线定稿都走现有 CPU 管线。'; }
+    else if(!engineOk){ warnIcon=true; noteBody.innerHTML='<b>GPU 暂不可用：</b>GPU 加速仅支持 Qwen3-ASR；当前引擎走 CPU 管线，功能不受影响。'; }
+    else if(warming){ noteBody.innerHTML='正在预热 GPU 管线（DX12）… CPU 管线同时在手，随时可切回。'; }
+    else if(ready){
+      if(compute==='gpu') noteBody.innerHTML='<b>GPU（DX12）：</b>优先使用 GPU 管线（'+esc(adapter)+'）；GPU 异常或超时会自动回落 CPU 并提示，CPU 管线保持就绪。';
+      else noteBody.innerHTML='<b>自动：</b>优先使用 GPU 管线（'+esc(adapter)+'）；GPU 失败、超时或异常退出时，当前句自动切回 CPU 管线，互不阻塞。流式预览仍由 CPU 处理。';
+    } else if(degraded){
+      warnIcon=true;
+      noteBody.innerHTML='<b>已自动切回 CPU：</b>GPU 管线异常（'+esc(st.reason||'未知错误')+'）。CPU 管线已在处理，可点重试。';
+    } else if(st.preload===false){
+      noteBody.innerHTML='<b>GPU 待机：</b>模型预启动已关闭，首次识别时自动加载 GPU 管线；未就绪时走 CPU。';
+    } else {
+      warnIcon=true;
+      noteBody.innerHTML='<b>GPU 不可用：</b>'+esc(st.reason||'未就绪')+'。自动模式当前使用 CPU 管线，功能不受影响。';
+    }
+  }
+  if(noteIcon) noteIcon.innerHTML=warnIcon?ICONS.alert:'<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>';
+  // 关于页
+  var about=$('#aboutCompute'), acp=$('#aboutComputePill');
+  if(about&&acp){
+    if(compute==='cpu'){ about.textContent='仅 CPU'; acp.className='pill'; acp.innerHTML='<i class="status-dot" aria-hidden="true"></i><span id="aboutComputePillTxt">CPU</span>'; }
+    else if(warming){ about.textContent=(compute==='gpu'?'GPU':'自动')+' · 预热中'; acp.className='pill gpu'; acp.innerHTML='<i class="status-dot" aria-hidden="true"></i><span id="aboutComputePillTxt">预热中</span>'; }
+    else if(ready){ about.textContent=(compute==='gpu'?'GPU（DX12 · '+esc(adapter)+'）':'自动（GPU 优先，失败自动切 CPU）'); acp.className='pill ok'; acp.innerHTML='<i class="status-dot" aria-hidden="true"></i><span id="aboutComputePillTxt">GPU 加速</span>'; }
+    else if(degraded){ about.textContent='已自动切回 CPU'; acp.className='pill warn'; acp.innerHTML='<i class="status-dot" aria-hidden="true"></i><span id="aboutComputePillTxt">GPU 异常</span>'; }
+    else { about.textContent='自动（当前 CPU）'; acp.className='pill warn'; acp.innerHTML='<i class="status-dot" aria-hidden="true"></i><span id="aboutComputePillTxt">GPU 不可用</span>'; }
+  }
+  var agr=$('#aboutGpuReason'), abt=$('#aboutGpuRetry');
+  if(agr){
+    if(compute==='cpu') agr.textContent='仅 CPU 模式，未启用 GPU';
+    else if(ready) agr.textContent=adapter;
+    else if(warming) agr.textContent='正在加载 GPU 模型…';
+    else agr.textContent=st.reason||'未就绪';
+  }
+  if(abt) abt.hidden=!(degraded&&compute!=='cpu');
+}
+window.__gpuStatus=function(st){ if(!st) return; GPU=Object.assign(GPU,st); gpuRender(); };
+(function(){
+  var r=$('#gpuRetry'); if(r) r.onclick=function(){ send({cmd:'gpuRetry'}); try{toast('正在重试 GPU 管线…');}catch(_){} };
+  var a=$('#aboutGpuRetry'); if(a) a.onclick=function(){ send({cmd:'gpuRetry'}); try{toast('正在重试 GPU 管线…');}catch(_){} };
+  var lg=document.getElementById('lblGpu');
+  if(lg) lg.addEventListener('click',function(e){ if(GPU.state!=='ready'){ e.preventDefault(); e.stopPropagation(); try{toast('GPU 不可用：'+(GPU.reason||'未就绪'),'err');}catch(_){} } },true);
+})();
 
 /* ---- 热键录制 ---- */
 var hkRec=null;
@@ -2196,7 +2325,7 @@ $('#sw-autostart').addEventListener('change',function(){ var el=this; el.disable
 window.__autostart=function(on,err){ var el=$('#sw-autostart'); if(el){ el.checked=!!on; el.disabled=false; } if(err)toast('开机自启动设置失败：'+err,'err'); };
 
 /* ---- 总渲染 / 配置接收 ---- */
-function renderAll(){ bindSettings(); mpSync(); refreshChips(); renderHist(); renderStats(); renderCandidates(); renderHot(); renderPacks(); renderThemes(); applyTheme(S.settings.theme||'light'); renderHeat(); vnDraw(); }
+function renderAll(){ bindSettings(); mpSync(); refreshChips(); renderHist(); renderStats(); renderCandidates(); renderHot(); renderPacks(); renderThemes(); applyTheme(S.settings.theme||'light'); renderHeat(); vnDraw(); gpuRender(); }
 window.__realPaths=function(p){ try{ ['root','models','config','logs'].forEach(function(k){ var el=document.getElementById('about-'+k); if(!el)return; var v=p&&p[k]; el.textContent=v||('（缺失 '+k+'）'); }); }catch(e){ var el=document.getElementById('about-root'); if(el)el.textContent='ERR '+e.message; } };
   window.__realModel=function(m){
     try{

@@ -1,0 +1,13 @@
+[package]
+name = "voicelet-gpu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Voicelet self-written native Rust GPU inference engine (wgpu/DX12)"
+
+[dependencies]
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "dx12", "wgsl"] }
+pollster = "0.4"
+bytemuck = { version = "1", features = ["derive"] }
+anyhow = "1"
+serde_json = "1"

@@ -5,6 +5,7 @@ mod autostart;
 mod bar;
 mod brand;
 mod caret;
+mod compute;
 mod config;
 mod correct;
 mod download;
@@ -190,6 +191,7 @@ enum Cmd {
         gen: u64,
     },
     DrainPending,
+    GpuRetry,
 }
 
 struct Shared {
@@ -202,6 +204,8 @@ struct Shared {
     rec_active: std::sync::atomic::AtomicBool,
     rec_busy: std::sync::atomic::AtomicBool,
     offline: offline_worker::Client,
+    /// 自研 GPU 管线（独立线程 voicelet-gpu；仅 Qwen3-ASR 使用，失败自动回 CPU）
+    gpu: compute::GpuPipeline,
     /// 从工作线程往 UI 线程推 JS 的通道（打字进度等）
     tx_typing: Sender<String>,
     /// 工作线程推 Cmd 的通道（桌面流式浮层等）
@@ -265,6 +269,8 @@ struct App {
     /// 本次录音是否已记录过“松开补偿不可用”
     rec_watch_off_logged: bool,
     mem_next: Option<std::time::Instant>,
+    /// GPU 状态版本号（变化时把 GPU 状态推给 UI 并写 [gpu] 日志）
+    gpu_seen: u64,
     /// 电平推送限频（30Hz）；事件循环可能被 WebView 消息唤醒得很频繁，
     /// 不能按 tick 次数无脑 evaluate_script，否则会形成"eval→消息→再 eval"风暴。
     level_next: Option<std::time::Instant>,
@@ -385,6 +391,30 @@ impl App {
         } else {
             "document.documentElement.classList.remove('win-paused')"
         });
+        self.push_gpu_status();
+    }
+    /// 把 GPU 管线当前状态推给界面（计算设备行 / 标题栏胶囊 / 关于页）。
+    fn push_gpu_status(&self) {
+        let st = self.shared.gpu.status();
+        let (compute, engine, preload) = {
+            let g = self.shared.cfg.lock().unwrap();
+            (
+                g.settings.compute.clone(),
+                g.settings.engine.clone(),
+                g.settings.preload_models,
+            )
+        };
+        let payload = serde_json::json!({
+            "compute": compute,
+            "engine": engine,
+            "preload": preload,
+            "state": st.state.as_str(),
+            "adapter": st.adapter,
+            "reason": st.reason,
+        });
+        self.eval(&format!(
+            "window.__gpuStatus&&window.__gpuStatus({payload})"
+        ));
     }
     fn push_preview_model(&self) {
         let dir = self.shared.cfg.lock().unwrap().model_dir(&self.shared.root);
@@ -1721,6 +1751,7 @@ impl ApplicationHandler<Cmd> for App {
                     &model_dir,
                     OFFLINE_FINAL_THREADS,
                 );
+                compute::ensure_preload(&self.shared, &engine, &model_dir);
                 if self.shared.rec_active.swap(true, Ordering::SeqCst) {
                     return;
                 } // 去重：热键/球/胶囊
@@ -2126,6 +2157,7 @@ impl ApplicationHandler<Cmd> for App {
                             &mdir,
                             OFFLINE_FINAL_THREADS,
                         );
+                        compute::sync_preload(&self.shared, &eng, &mdir);
                     }
                     if let Some(s) = &mut self.stream {
                         s.warm_ready();
@@ -2463,12 +2495,13 @@ impl ApplicationHandler<Cmd> for App {
                             )
                         };
                         {
-                            let (new_engine, new_model_dir, new_dev) = {
+                            let (new_engine, new_model_dir, new_dev, new_compute) = {
                                 let g = self.shared.cfg.lock().unwrap();
                                 (
                                     g.settings.engine.clone(),
                                     g.model_dir(&self.shared.root),
                                     g.settings.dev.clone(),
+                                    g.settings.compute.clone(),
                                 )
                             };
                             if new_preload {
@@ -2478,6 +2511,10 @@ impl ApplicationHandler<Cmd> for App {
                                     &new_model_dir,
                                     OFFLINE_FINAL_THREADS,
                                 );
+                                compute::sync_preload(&self.shared, &new_engine, &new_model_dir);
+                            } else if new_compute == "cpu" && old.settings.compute != "cpu" {
+                                // 计算设备切成仅 CPU：立刻释放 GPU 显存（离线 CPU 模型不受影响）
+                                self.shared.gpu.unload();
                             }
                             if new_dev != old.settings.dev
                                 && !self.shared.rec_active.load(AO::SeqCst)
@@ -2499,6 +2536,7 @@ impl ApplicationHandler<Cmd> for App {
                                 self.live = None;
                                 self.preview_engine_ok = None;
                                 self.shared.offline.unload();
+                                self.shared.gpu.unload();
                                 let _ = append_log(
                                     &self.shared.root,
                                     &format!(
@@ -2695,6 +2733,23 @@ impl ApplicationHandler<Cmd> for App {
             }
             Cmd::GetPreviewModel => {
                 self.push_preview_model();
+            }
+            Cmd::GpuRetry => {
+                let (compute, engine, mdir) = {
+                    let g = self.shared.cfg.lock().unwrap();
+                    (
+                        g.settings.compute.clone(),
+                        g.settings.engine.clone(),
+                        g.model_dir(&self.shared.root),
+                    )
+                };
+                if compute::gpu_allowed(&compute, &engine) {
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!("[{}] [gpu] manual retry engine={engine}", now_cn().0),
+                    );
+                    compute::preload_engine(&self.shared, &engine, &mdir);
+                }
             }
             Cmd::PreviewDownload(source_start, restart) => {
                 if DOWNLOAD_ACTIVE.swap(true, AO::SeqCst) {
@@ -3048,6 +3103,7 @@ impl ApplicationHandler<Cmd> for App {
                             &model_dir_now,
                             OFFLINE_FINAL_THREADS,
                         );
+                        compute::sync_preload(&self.shared, &engine_now, &model_dir_now);
                     }
                 }
                 self.push_model();
@@ -3315,6 +3371,31 @@ impl ApplicationHandler<Cmd> for App {
                 }
             }
         }
+        // GPU 管线状态变化：推界面 + 写 [gpu] 日志（UI 线程每 tick 轮询版本号）
+        {
+            let v = self.shared.gpu.version();
+            if v != self.gpu_seen {
+                self.gpu_seen = v;
+                self.push_gpu_status();
+                let st = self.shared.gpu.status();
+                let (compute, engine) = {
+                    let g = self.shared.cfg.lock().unwrap();
+                    (g.settings.compute.clone(), g.settings.engine.clone())
+                };
+                let _ = append_log(
+                    &self.shared.root,
+                    &format!(
+                        "[{}] [gpu] state={} compute={} engine={} adapter={} reason={}",
+                        now_cn().0,
+                        st.state.as_str(),
+                        compute,
+                        engine,
+                        st.adapter,
+                        st.reason
+                    ),
+                );
+            }
+        }
         // 内存每 2 秒刷新一次（含 WebView2 子进程）
         if self.window.is_some()
             && self
@@ -3472,6 +3553,7 @@ impl App {
                     ),
                     "cancelDownload" => Cmd::CancelDownload,
                     "getPreviewModel" => Cmd::GetPreviewModel,
+                    "gpuRetry" => Cmd::GpuRetry,
                     "previewDownload" => Cmd::PreviewDownload(
                         v.get("source").and_then(|x| x.as_u64()).map(|x| x as usize),
                         v.get("restart").and_then(|x| x.as_bool()).unwrap_or(false),
@@ -4977,6 +5059,118 @@ HOTWORD corrected={text} changes={} ms={ms}",
         println!("{}", out);
         return Ok(());
     }
+    if let Some(path) = args.iter().find_map(|a| a.strip_prefix("--selftest-gpu=")) {
+        let cfg = config::Config::load(&root);
+        let (samples, rate) = read_wav_mono(std::path::Path::new(path))?;
+        let s16 = asr::resample_to_16k(&samples, rate);
+        let engine = args
+            .iter()
+            .find_map(|a| a.strip_prefix("--engine="))
+            .unwrap_or(&cfg.settings.engine)
+            .to_string();
+        let loop_n: u64 = args
+            .iter()
+            .find_map(|a| a.strip_prefix("--gpu-loop="))
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(3)
+            .max(1);
+        let models_root = cfg.model_dir(&root);
+        let model_dir = crate::download::find_model(&engine, &models_root)
+            .unwrap_or_else(|| models_root.clone());
+        let gpu = compute::GpuPipeline::spawn();
+        let t0 = std::time::Instant::now();
+        gpu.preload(&engine, &model_dir);
+        let mut st = gpu.status();
+        let mut ready_ms = None;
+        loop {
+            st = gpu.status();
+            if st.state == compute::GpuState::Ready {
+                ready_ms = Some(t0.elapsed().as_millis() as u64);
+                break;
+            }
+            if matches!(
+                st.state,
+                compute::GpuState::Disabled
+                    | compute::GpuState::Degraded
+                    | compute::GpuState::Unavailable
+            ) || t0.elapsed() > std::time::Duration::from_secs(40)
+            {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let mut results = Vec::new();
+        let mut texts: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
+        let mut times: Vec<u64> = Vec::new();
+        let mut errors = 0u64;
+        if st.state == compute::GpuState::Ready {
+            for i in 0..loop_n {
+                let t = std::time::Instant::now();
+                let res: Result<(), String> =
+                    match gpu.start_recognize(900 + i, &engine, s16.clone(), 16000) {
+                        Some(rx) => match rx.recv_timeout(std::time::Duration::from_secs(30)) {
+                            Ok(voicelet_gpu::service::GpuReply::Result {
+                                text,
+                                tokens,
+                                ms,
+                                ..
+                            }) => {
+                                *texts.entry(text.clone()).or_insert(0) += 1;
+                                times.push(t.elapsed().as_millis() as u64);
+                                if results.len() < 3 {
+                                    results.push(serde_json::json!({
+                                        "i": i,
+                                        "wait_ms": t.elapsed().as_millis() as u64,
+                                        "ms": ms,
+                                        "text": text,
+                                        "tokens": tokens,
+                                    }));
+                                }
+                                Ok(())
+                            }
+                            Ok(voicelet_gpu::service::GpuReply::Error { msg, .. }) => Err(msg),
+                            Ok(other) => Err(format!("unexpected {other:?}")),
+                            Err(e) => Err(format!("timeout {e}")),
+                        },
+                        None => Err("gpu worker gone".to_string()),
+                    };
+                if let Err(e) = res {
+                    errors += 1;
+                    if results.len() < 3 {
+                        results.push(serde_json::json!({ "i": i, "error": e }));
+                    }
+                }
+            }
+        }
+        let mut sorted = times.clone();
+        sorted.sort_unstable();
+        let pct = |p: usize| -> Option<u64> {
+            if sorted.is_empty() {
+                return None;
+            }
+            Some(sorted[((sorted.len() - 1) * p) / 100])
+        };
+        let out = serde_json::json!({
+            "engine": engine,
+            "state": st.state.as_str(),
+            "adapter": st.adapter,
+            "reason": st.reason,
+            "ready_ms": ready_ms,
+            "audio_sec": s16.len() as f64 / 16000.0,
+            "loops": loop_n,
+            "ok": times.len(),
+            "errors": errors,
+            "text_counts": texts,
+            "ms_min": sorted.first(),
+            "ms_p50": pct(50),
+            "ms_p90": pct(90),
+            "ms_max": sorted.last(),
+            "results": results,
+        });
+        println!("{}", out);
+        gpu.shutdown();
+        return Ok(());
+    }
     let long_out = args.iter().find_map(|a| a.strip_prefix("--long-asr-out="));
     if let Some(path) = args
         .iter()
@@ -5255,6 +5449,7 @@ HOTWORD corrected={text} changes={} ms={ms}",
         rec_active: std::sync::atomic::AtomicBool::new(false),
         rec_busy: std::sync::atomic::AtomicBool::new(false),
         offline: offline_client,
+        gpu: compute::GpuPipeline::spawn(),
         tx_typing,
         tx_cmd,
         sayall_tx: Mutex::new(None),
@@ -5273,6 +5468,7 @@ HOTWORD corrected={text} changes={} ms={ms}",
         shared
             .offline
             .preload(&eng, &shared.program_root, &mdir, OFFLINE_FINAL_THREADS);
+        compute::sync_preload(&shared, &eng, &mdir);
     }
 
     let event_loop: EventLoop<Cmd> = EventLoop::with_user_event().build()?;
@@ -5363,6 +5559,7 @@ HOTWORD corrected={text} changes={} ms={ms}",
         rec_phys_seen: false,
         rec_watch_off_logged: false,
         mem_next: None,
+        gpu_seen: 0,
         level_next: None,
         orb_drag_base: None,
         live: None,
@@ -6006,18 +6203,50 @@ fn process_utterance(
         && (caps_pre.max_ms == 0 || audio_ms <= caps_pre.max_ms as u64)
         && crate::download::find_model(&offline_engine, &model_dir).is_some();
     // 先发起进程内离线定稿（与等流式终稿并行），不阻塞录音线程。
+    // 计算设备路由：GPU 就绪且允许时走自研 GPU 管线，否则走 CPU 离线 worker；
+    // GPU 允许但未加载时顺带催一次预热（预热完成后下一句自动走 GPU）。
     let offline_req = if offline_eligible {
-        sh.offline
-            .start_recognize(
-                preview_seq,
-                s16.to_vec(),
-                16000,
-                &offline_engine,
-                &sh.program_root,
-                &model_dir,
-                OFFLINE_FINAL_THREADS,
-            )
-            .map(|rx| (rx, std::time::Instant::now(), offline_engine.clone()))
+        let compute_mode = cfg_snapshot.settings.compute.clone();
+        if compute::gpu_allowed(&compute_mode, &offline_engine) && !sh.gpu.is_ready() {
+            compute::ensure_preload(sh, &offline_engine, &model_dir);
+        }
+        let cpu_start = || {
+            sh.offline
+                .start_recognize(
+                    preview_seq,
+                    s16.to_vec(),
+                    16000,
+                    &offline_engine,
+                    &sh.program_root,
+                    &model_dir,
+                    OFFLINE_FINAL_THREADS,
+                )
+                .map(|rx| {
+                    compute::FinalJob::new(
+                        compute::FinalRx::Cpu(rx),
+                        compute::Source::Cpu,
+                        &offline_engine,
+                        budget_ms,
+                    )
+                })
+        };
+        if compute::use_gpu(&compute_mode, &offline_engine, sh.gpu.is_ready()) {
+            match sh
+                .gpu
+                .start_recognize(preview_seq, &offline_engine, s16.to_vec(), 16000)
+            {
+                Some(rx) => Some(compute::FinalJob::new(
+                    compute::FinalRx::Gpu(rx),
+                    compute::Source::Gpu,
+                    &offline_engine,
+                    budget_ms,
+                )),
+                // GPU 线程已不在 → 当前句直接改走 CPU
+                None => cpu_start(),
+            }
+        } else {
+            cpu_start()
+        }
     } else {
         None
     };
@@ -6093,10 +6322,34 @@ fn process_utterance(
             msg: String::new(),
         });
     }
-    if let Some((rx, t0, eng)) = offline_req {
-        let remaining = std::time::Duration::from_millis(budget_ms).saturating_sub(t0.elapsed());
-        match rx.recv_timeout(remaining) {
-            Ok(offline_worker::Reply::Ok {
+    if let Some(mut job) = offline_req {
+        let eng = job.engine.clone();
+        let (res, source) = job.wait(|why| {
+            let _ = append_log(
+                &root,
+                &format!(
+                    "[{}] [gpu] final failed ({}), 当前句改派 CPU engine={} audio={}ms",
+                    now_cn().0,
+                    why,
+                    offline_engine,
+                    audio_ms
+                ),
+            );
+            sh.offline
+                .start_recognize(
+                    preview_seq,
+                    s16.to_vec(),
+                    16000,
+                    &offline_engine,
+                    &sh.program_root,
+                    &model_dir,
+                    OFFLINE_FINAL_THREADS,
+                )
+                .map(compute::FinalRx::Cpu)
+        });
+        let src = source.as_str();
+        match res {
+            Ok(compute::FinalReply::Ok {
                 seq: s,
                 text: txt,
                 elapsed_ms,
@@ -6110,9 +6363,10 @@ fn process_utterance(
                     let _ = append_log(
                         &root,
                         &format!(
-                            "[{}] [asr] final engine={} rejected-short ms={} chars={} preview={} -> fallback",
+                            "[{}] [asr] final engine={} source={} rejected-short ms={} chars={} preview={} -> fallback",
                             now_cn().0,
                             eng,
+                            src,
                             elapsed_ms,
                             final_chars,
                             preview_chars
@@ -6127,11 +6381,12 @@ fn process_utterance(
                     let _ = append_log(
                         &root,
                         &format!(
-                            "[{}] [asr] final engine={} inproc=ok ms={} wait={}ms audio={}ms chars={} stream_ref={}",
+                            "[{}] [asr] final engine={} source={} inproc=ok ms={} wait={}ms audio={}ms chars={} stream_ref={}",
                             now_cn().0,
                             eng,
+                            src,
                             elapsed_ms,
-                            t0.elapsed().as_millis(),
+                            job.elapsed().as_millis(),
                             audio_ms,
                             raw.chars().filter(|c| !c.is_whitespace()).count(),
                             stream_ok
@@ -6139,37 +6394,48 @@ fn process_utterance(
                     );
                 }
             }
-            Ok(offline_worker::Reply::Ok { .. }) => {
+            Ok(compute::FinalReply::Ok { .. }) => {
                 let _ = append_log(
                     &root,
                     &format!(
-                        "[{}] [asr] final engine={} rejected seq/empty -> fallback",
+                        "[{}] [asr] final engine={} source={} rejected seq/empty -> fallback",
                         now_cn().0,
-                        eng
+                        eng,
+                        src
                     ),
                 );
             }
-            Ok(offline_worker::Reply::Err {
-                msg, elapsed_ms, ..
+            Ok(compute::FinalReply::Err {
+                seq,
+                msg,
+                elapsed_ms,
             }) => {
                 let _ = append_log(
                     &root,
                     &format!(
-                        "[{}] [asr] final engine={} FAILED ms={} err={} -> fallback",
+                        "[{}] [asr] final engine={} source={} seq={} FAILED ms={} err={} -> fallback",
                         now_cn().0,
                         eng,
+                        src,
+                        seq,
                         elapsed_ms,
                         msg.chars().take(160).collect::<String>()
                     ),
                 );
             }
-            Err(_) => {
+            Err(e) => {
+                let why = match e {
+                    compute::WaitErr::Timeout => "timeout",
+                    compute::WaitErr::Disconnected => "disconnected",
+                };
                 let _ = append_log(
                     &root,
                     &format!(
-                        "[{}] [asr] final engine={} timeout budget={}ms -> fallback",
+                        "[{}] [asr] final engine={} source={} {} budget={}ms -> fallback",
                         now_cn().0,
                         eng,
+                        src,
+                        why,
                         budget_ms
                     ),
                 );

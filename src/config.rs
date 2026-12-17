@@ -92,7 +92,7 @@ impl Default for Settings {
             dev: "cable".into(),
             sayall_mode: false,
             engine: "sensevoice".into(),
-            compute: "cpu".into(),
+            compute: "auto".into(),
             out: "type".into(),
             speed: "normal".into(),
             fallback: true,

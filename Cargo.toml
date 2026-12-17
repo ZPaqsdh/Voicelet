@@ -1,6 +1,6 @@
 [package]
 name = "voicelet"
-version = "0.2.2"
+version = "0.2.3"
 edition = "2021"
 description = "Voicelet - local offline voice typing for Windows (Rust + WebView2 + sherpa-onnx)"
 license = "Apache-2.0"
@@ -14,11 +14,12 @@ members = [
   "crates/voicelet-installer",
   "crates/voicelet-uninstaller",
   "crates/voicelet-ime",
+  "crates/voicelet-gpu",
 ]
 exclude = ["experiments/voicelet-native"]
 
 [workspace.package]
-version = "0.2.2"
+version = "0.2.3"
 edition = "2021"
 license = "Apache-2.0"
 
@@ -28,6 +29,7 @@ embed-resource = "3"
 [dependencies]
 voicelet-shared = { path = "crates/voicelet-shared" }
 voicelet-ime = { path = "crates/voicelet-ime" }
+voicelet-gpu = { path = "crates/voicelet-gpu" }
 wry = "0.57"
 winit = "0.30"
 serde = { version = "1", features = ["derive"] }
@@ -83,6 +85,6 @@ features = [
 
 [profile.release]
 opt-level = 2
-lto = false
+lto = "thin"
 codegen-units = 16
 strip = true
