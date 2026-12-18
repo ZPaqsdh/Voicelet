@@ -5,6 +5,13 @@
 格式遵循 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/)，
 版本号遵循 [Semantic Versioning 2.0.0](https://semver.org/)。
 
+## [0.2.3-beta.2] - 2026-12-18
+
+### Fixed
+
+- **BUG-105 按住还没出声被提前停录**：SayAll 的 2 秒静音兜底会把「没出声 / 句中停顿」误判为右 Alt 抬起丢失 → 提前 `StopRec` 并弹「没收到声音 · 说话时间太短」。改为 15 秒长静音孤儿兜底（`ORPHAN_SILENCE_MS`，记录是否听到人声；无声静默放弃、不提示）；按住期间不再提前停，松键由右 Alt UP 结束。
+- **BUG-106 说话中弹「没收到声音」但文字仍正常出**：内部停录清掉 `HK_DOWN` 后，仍按着的右 Alt 自动重复 DOWN 被当新一次按下（幽灵重录）产生空录音报错；且识别队列报错 toast 不检查句序号。内部停录保留热键状态；新增 120ms 松开确认（窗口内再按下继续同一段）；错误统一走 `Cmd::UtteranceError`，只对当前句且未在录音时展示，旧句只记 `error suppressed`。证据 `docs/evidence/2026-12-18-hold-talk-fix/`。
+
 ## [0.2.3-beta.1] - 2026-12-17
 
 ### Added

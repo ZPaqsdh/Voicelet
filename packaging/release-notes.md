@@ -1,28 +1,29 @@
-# Voicelet 0.2.3 beta 1
+# Voicelet 0.2.3 beta 2
 
-0.2.3 的第一个测试版。**CPU 和 GPU 都能跑，而且效果不错**：Qwen3-ASR 0.6B 新增 DX12 显卡本地加速，热态约 0.12–0.18 秒/句（CPU 约 0.34–0.43 秒，快 2–3 倍）；GPU 出问题自动回到 CPU，两条路都能用。仍然没有代码签名。
+0.2.3 的第二个测试版。**按住说话不再被提前打断**：还没出声、句中停顿、按键抖动都不会再被自动停录或误弹「没收到声音」；松手稍等确认后才开始识别上屏。仍然没有代码签名。
 
 ## 下载哪个
 
-- [在线安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.3-beta.1/Voicelet-0.2.3-win-x64-setup-online.exe)：安装时下载程序主体，需要联网。
-- [完整安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.3-beta.1/Voicelet-0.2.3-win-x64-setup-full.exe)：内置 WebView2，离线也能装，不含模型。
-- [便携 ZIP](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.3-beta.1/Voicelet-0.2.3-win-x64-portable.zip)：解压即用，不写注册表，不含模型。
+- [在线安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.3-beta.2/Voicelet-0.2.3-win-x64-setup-online.exe)：安装时下载程序主体，需要联网。
+- [完整安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.3-beta.2/Voicelet-0.2.3-win-x64-setup-full.exe)：内置 WebView2，离线也能装，不含模型。
+- [便携 ZIP](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.3-beta.2/Voicelet-0.2.3-win-x64-portable.zip)：解压即用，不写注册表，不含模型。
 
 三个包都不带模型，第一次打开会引导下载。
 
 ## 这次改了什么
 
-- **CPU、GPU 都能跑**：Qwen3-ASR 0.6B 现在有两条本地管线——CPU（原有路径，没动）和 DX12 显卡加速（新），效果都不错：GPU 热态约 0.12–0.18 秒/句，比 CPU（约 0.34–0.43 秒）快 2–3 倍；连续 300 句压测 300/300 成功、结果一致。设置 → 识别引擎 → 计算设备 新增「自动（推荐）/ CPU / GPU（DX12）」三选一；首次加载约 3 秒、占显存约 1.3 GB，不额外下载模型或运行时，主程序反而比上版小一点。
-- **GPU 出问题自动回 CPU**：GPU 没就绪、报错、超时或异常退出时，当前句自动改用 CPU 识别，识别不停。设置页显示 CPU / GPU 双管线状态（GPU 可用 / 预热中 / 异常已切 CPU / 不可用），异常时有「重试 GPU」；标题栏和关于页也能看到当前用 CPU 还是 GPU。
-- **范围**：只有 Qwen3-ASR 走 GPU；SenseVoice、FireRed 与流式预览仍走 CPU。旧配置里的计算设备保持原值，要到 设置 → 计算设备 选「自动」或「GPU（DX12）」才会启用（新装默认自动）。
-- **版本**：0.2.3 beta 1。
+- **按住期间一直听**：之前无线麦 SayAll 模式下，按住约 2 秒没出声、或说到一半停顿 2 秒，会被当成「松开丢失」提前停录并弹「没收到声音 · 说话时间太短」；现在只要还按着就一直保持录音，按住几秒没开口、句中停顿、按键抖动都不停。
+- **松手确认后才处理**：松手后等约 0.12 秒确认；期间又按下就当抖动/续按，继续同一段。彻底松开才开始识别上屏。
+- **提示不再串台**：空按/短按的「没收到声音 · 说话时间太短」只会在这一句真正结束后提示一次，不会在下一句说话时冒出来。
+- **两种用法一致**：无线麦 SayAll 与「键盘热键 + 系统麦克风」同样按上面的规则工作。
+- **版本**：0.2.3 beta 2。
 
 ## 这次能用什么
 
 - 按住右 Alt 说话，松开上屏；也可以改成按一次开、再按一次关。
 - 配合 SayAll 使用时打开设置 → 音频输入 → SayAll 模式，自动接好 CABLE Output 与右 Alt。
+- CPU、GPU 都能跑：Qwen3-ASR 0.6B 支持 DX12 显卡本地加速（热态约 0.12–0.18 秒/句，CPU 约 0.34–0.43 秒），GPU 出问题当前句自动回 CPU；设置 → 识别引擎 → 计算设备可选「自动 / CPU / GPU（DX12）」。
 - SenseVoice-Small / Qwen3-ASR-0.6B / FireRedASR2-CTC 三选一；模型下载支持断点续传、换源、取消与重试。
-- Qwen3-ASR 可在 设置 → 计算设备 切「自动 / CPU / GPU（DX12）」，GPU 异常自动回 CPU。
 - 语音条 / 流式预览框二选一；预览框默认关闭。
 - 输入法式上屏为主通道，失败时回退剪贴板。
 - 热词精确替换、拼音模糊匹配、历史修正学习、本地词库。
@@ -30,11 +31,10 @@
 
 ## 还没做好的
 
-- GPU 加速目前只支持 Qwen3-ASR 0.6B，其它模型与流式预览仍是 CPU。
-- GPU 需要支持 DX12 的显卡；NVIDIA 已验证，AMD / Intel 未验证；没有可用显卡时自动显示不可用并继续用 CPU。
-- GPU 结果没有逐词时间戳，自动标点用纯文本规则（模型自带标点不受影响）。
-- GPU 热路径做过 300 句连续压测（300/300 成功、无驱动重置）和两轮真机热键验证；拔驱动/设备丢失回 CPU 的极端场景、长时间挂机仍待实机确认。
-- AI 润色没做。
+- 松手后多约 0.12 秒确认时间才开始处理（为了不把抖动/续按切断）。
+- 按住期间完全没有任何声音且持续约 15 秒，会按“松开事件丢失”兜底停录（正常说话和短暂停顿不受影响）。
+- GPU 加速目前只支持 Qwen3-ASR 0.6B，其它模型与流式预览仍走 CPU；NVIDIA 已验证，AMD / Intel 未验证；拔驱动、设备丢失与长时间挂机仍待实机确认。
+- AI 润色还没做。
 - 约 1 秒以内的极短句，流式模型偶尔 0 字，只能等离线定稿。
 - 预览粘贴落点、UIA caret 的 Word/Office、多 DPI 尚未逐项签字。
 - 干净 VM 无 WebView2 的场景还在补测。

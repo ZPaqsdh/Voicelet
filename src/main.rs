@@ -43,12 +43,20 @@ use wry::http::Request;
 use wry::WebViewBuilder;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// 热键抬起后的松开确认时间：窗口内重新按下视为抖动/续按，继续同一段录音；
+/// 到期没有新按下才停录并进入文字处理。
+const RELEASE_CONFIRM_MS: u64 = 120;
 
 #[derive(Clone)]
 enum Cmd {
     Eval(String),
     StartRec,
     StopRec,
+    /// 内部停下录音（长静音孤儿兜底且听到过人声）：识别照旧，但不复位热键去重状态
+    /// （右 Alt 可能还按着；复位会让自动重复的 DOWN 变成一次幽灵新录音）。
+    StopRecInternal,
+    /// 按住模式的热键抬起：进入松开确认窗口（不立刻停）。
+    ReleaseRec,
     ToggleRec,
     SaveConfig(String),
     Log(String),
@@ -133,6 +141,13 @@ enum Cmd {
         st: String,
         msg: String,
     },
+    /// 一段录音识别失败：由主线程按 seq/当前是否新录音统一决定弹不弹（防旧句提示落到新句）。
+    UtteranceError {
+        seq: u64,
+        msg: String,
+        /// true = 预览队列 worker（沿用原表现：toast + 预览窗错误）；false = 普通 worker/看门狗。
+        from_queue: bool,
+    },
     /// 流式预览引擎加载结果（不影响最终离线识别）。
     PreviewEngine {
         ok: bool,
@@ -183,9 +198,11 @@ enum Cmd {
         ok: bool,
         msg: String,
     },
-    SayallSilenceStop {
+    SayallOrphanStop {
         gen: u64,
         token: u64,
+        /// 本段录音是否听到过人声（false → 静默放弃，不弹提示）。
+        heard_voice: bool,
     },
     SayallRebuild {
         gen: u64,
@@ -268,6 +285,8 @@ struct App {
     rec_phys_seen: bool,
     /// 本次录音是否已记录过“松开补偿不可用”
     rec_watch_off_logged: bool,
+    /// 松开确认截止时刻（热键已抬起，等待是否为抖动/续按）
+    release_stop_at: Option<std::time::Instant>,
     mem_next: Option<std::time::Instant>,
     /// GPU 状态版本号（变化时把 GPU 状态推给 UI 并写 [gpu] 日志）
     gpu_seen: u64,
@@ -1255,6 +1274,41 @@ impl App {
             }
         }
     }
+    /// 静默放弃当前录音（长静音孤儿兜底且没听到人声）：停采集/流式、收 UI，不识别也不提示。
+    /// 故意不清 HK_DOWN 等热键状态：右 Alt 可能还按着，清掉会让自动重复的 DOWN 变成一次新录音。
+    fn abandon_recording(&mut self) {
+        use std::sync::atomic::Ordering;
+        SAYALL_REC_TOKEN.store(0, Ordering::SeqCst);
+        self.release_stop_at = None;
+        if !self.shared.rec_active.swap(false, Ordering::SeqCst) {
+            return;
+        }
+        {
+            let g = self.shared.rec.lock().unwrap();
+            if let Some(r) = g.as_ref() {
+                r.set_tap(None, 0);
+                r.set_seg_tap(None, 0);
+                let _ = r.stop();
+            }
+            if let Some(live) = &self.live {
+                live.stop(self.preview_seq);
+            }
+        }
+        if let Some(s) = self.long.take() {
+            let _ = s.stop_tx.send(());
+        }
+        self.last_preview.clear();
+        self.eval("__realState('idle')");
+        if let Some(s) = &mut self.stream {
+            s.cancel();
+        }
+        self.hide_bar();
+        self.set_orb("idle");
+        if let Some(it) = &self.tray_rec_item {
+            let _ = it.set_text("开始录音");
+        }
+        self.sync_eco();
+    }
 }
 
 impl ApplicationHandler<Cmd> for App {
@@ -1305,6 +1359,7 @@ impl ApplicationHandler<Cmd> for App {
     }
 
     fn user_event(&mut self, el: &ActiveEventLoop, cmd: Cmd) {
+        let stop_is_internal = matches!(&cmd, Cmd::StopRecInternal);
         match cmd {
             Cmd::ToggleRec => {
                 use std::sync::atomic::Ordering;
@@ -1313,9 +1368,78 @@ impl ApplicationHandler<Cmd> for App {
                     return;
                 }
                 if self.shared.rec_active.load(Ordering::SeqCst) {
+                    self.release_stop_at = None;
                     self.user_event(el, Cmd::StopRec);
                 } else {
                     self.user_event(el, Cmd::StartRec);
+                }
+            }
+            Cmd::ReleaseRec => {
+                use std::sync::atomic::Ordering;
+                let rec_active = self.shared.rec_active.load(Ordering::SeqCst);
+                let from_hotkey = REC_FROM_HOTKEY.load(Ordering::SeqCst);
+                if should_schedule_release_stop(rec_active, from_hotkey) {
+                    let due = std::time::Instant::now()
+                        + std::time::Duration::from_millis(RELEASE_CONFIRM_MS);
+                    self.release_stop_at = Some(due);
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!(
+                            "[{}] [hotkey] 松开确认 {}ms（期间再按下则继续录音）",
+                            now_cn().0,
+                            RELEASE_CONFIRM_MS
+                        ),
+                    );
+                } else if !rec_active {
+                    // 已经不在录音（例如内部孤儿停录后真正的 UP 才到）：清热键去重状态。
+                    HK_DOWN.store(false, Ordering::SeqCst);
+                    REC_FROM_HOTKEY.store(false, Ordering::SeqCst);
+                    HK_RELEASE_TICKS.store(0, Ordering::SeqCst);
+                    REC_TICKS.store(0, Ordering::SeqCst);
+                }
+            }
+            Cmd::UtteranceError {
+                seq,
+                msg,
+                from_queue,
+            } => {
+                let _ = append_log(
+                    &self.shared.root,
+                    &format!("[{}] [utterance] error: {msg}", now_cn().0),
+                );
+                let active = self.shared.rec_active.load(AO::SeqCst);
+                if !should_surface_utterance_error(seq, self.preview_seq, active) {
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!(
+                            "[{}] [utterance] error suppressed (stale seq={} current={} active={}): {msg}",
+                            now_cn().0,
+                            seq,
+                            self.preview_seq,
+                            active
+                        ),
+                    );
+                    return;
+                }
+                let js = serde_json::to_string(&msg).unwrap();
+                if from_queue {
+                    self.eval(&format!("__realToast({js},'err')"));
+                    if self.overlay_mode() == config::DesktopMode::Preview {
+                        let _ = append_log(
+                            &self.shared.root,
+                            &format!("[{}] [preview] error seq={} {}", now_cn().0, seq, msg),
+                        );
+                        self.show_preview_error(&msg);
+                    }
+                } else {
+                    self.eval(&format!("__realState('idle',{js});__realToast({js},'err')"));
+                    self.user_event(
+                        el,
+                        Cmd::Bar {
+                            st: "err".into(),
+                            msg,
+                        },
+                    );
                 }
             }
             Cmd::Eval(js) => self.eval(&js),
@@ -1431,6 +1555,7 @@ impl ApplicationHandler<Cmd> for App {
             Cmd::CancelRec => {
                 use std::sync::atomic::Ordering;
                 SAYALL_REC_TOKEN.store(0, Ordering::SeqCst);
+                self.release_stop_at = None;
                 HK_DOWN.store(false, Ordering::SeqCst);
                 REC_FROM_HOTKEY.store(false, Ordering::SeqCst);
                 HK_RELEASE_TICKS.store(0, Ordering::SeqCst);
@@ -1635,7 +1760,11 @@ impl ApplicationHandler<Cmd> for App {
                     )));
                 });
             }
-            Cmd::SayallSilenceStop { gen, token } => {
+            Cmd::SayallOrphanStop {
+                gen,
+                token,
+                heard_voice,
+            } => {
                 use std::sync::atomic::Ordering;
                 if gen != 0
                     && gen == SAYALL_GEN.load(Ordering::SeqCst)
@@ -1644,11 +1773,25 @@ impl ApplicationHandler<Cmd> for App {
                     && SAYALL_REC_TOKEN.load(Ordering::SeqCst) == token
                     && self.shared.rec_active.load(Ordering::SeqCst)
                 {
-                    let _ = append_log(
-                        &self.shared.root,
-                        &format!("[{}] [sayall] 静音兜底 → StopRec token={token}", now_cn().0),
-                    );
-                    self.user_event(el, Cmd::StopRec);
+                    if heard_voice {
+                        let _ = append_log(
+                            &self.shared.root,
+                            &format!(
+                                "[{}] [sayall] 长静音孤儿兜底（有语音）→ 内部停录识别 token={token}",
+                                now_cn().0
+                            ),
+                        );
+                        self.user_event(el, Cmd::StopRecInternal);
+                    } else {
+                        let _ = append_log(
+                            &self.shared.root,
+                            &format!(
+                                "[{}] [sayall] 长静音孤儿兜底（未听到人声，疑似UP丢失）→ 放弃录音 token={token}",
+                                now_cn().0
+                            ),
+                        );
+                        self.abandon_recording();
+                    }
                 }
             }
             Cmd::SayallRebuild { gen } => {
@@ -1673,6 +1816,21 @@ impl ApplicationHandler<Cmd> for App {
                 let _ = set_eco_qos(false);
                 // 钩子只对“热键触发”置位；球/托盘/测试进来是 false，不参与松开补偿。
                 REC_FROM_HOTKEY.store(HK_STARTED.swap(false, Ordering::SeqCst), Ordering::SeqCst);
+                // 松开确认窗口期内又按下：视为抖动/续按，取消即将执行的停止，同一段录音继续。
+                if self.release_stop_at.is_some()
+                    && REC_FROM_HOTKEY.load(Ordering::SeqCst)
+                    && self.shared.rec_active.load(Ordering::SeqCst)
+                {
+                    self.release_stop_at = None;
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!(
+                            "[{}] [hotkey] 松开确认期内再次按下 → 取消停止，继续录音",
+                            now_cn().0
+                        ),
+                    );
+                    return;
+                }
                 let _ = append_log(
                     &self.shared.root,
                     &format!("[{}] trigger StartRec", now_cn().0),
@@ -1913,15 +2071,20 @@ impl ApplicationHandler<Cmd> for App {
                 }
                 drop(g);
             }
-            Cmd::StopRec => {
+            Cmd::StopRec | Cmd::StopRecInternal => {
                 use std::sync::atomic::Ordering;
                 SAYALL_REC_TOKEN.store(0, Ordering::SeqCst);
-                // 抬起事件可能没来（补偿路径 / 球触发 / 托盘触发），这里统一清钩子状态，
-                // 否则下一次按下会被 HK_DOWN 判成“重复按下”而不触发。
-                HK_DOWN.store(false, Ordering::SeqCst);
-                REC_FROM_HOTKEY.store(false, Ordering::SeqCst);
-                HK_RELEASE_TICKS.store(0, Ordering::SeqCst);
-                REC_TICKS.store(0, Ordering::SeqCst);
+                self.release_stop_at = None;
+                if !stop_is_internal {
+                    // 抬起事件可能没来（补偿路径 / 球触发 / 托盘触发），这里统一清钩子状态，
+                    // 否则下一次按下会被 HK_DOWN 判成“重复按下”而不触发。
+                    // 内部停录（长静音孤儿兜底）刻意不清：右 Alt 可能还按着，清掉会让自动重复
+                    // 的 DOWN 变成一次幽灵新录音。
+                    HK_DOWN.store(false, Ordering::SeqCst);
+                    REC_FROM_HOTKEY.store(false, Ordering::SeqCst);
+                    HK_RELEASE_TICKS.store(0, Ordering::SeqCst);
+                    REC_TICKS.store(0, Ordering::SeqCst);
+                }
                 let _ = append_log(
                     &self.shared.root,
                     &format!("[{}] trigger StopRec", now_cn().0),
@@ -2041,20 +2204,11 @@ impl ApplicationHandler<Cmd> for App {
                         let msg = "识别超时（45秒）· 已停止，未上屏".to_string();
                         let _ =
                             append_log(&sh_wd.root, &format!("[{}] [watchdog] {msg}", now_cn().0));
-                        let js = serde_json::to_string(&msg).unwrap();
-                        let _ = tx_wd.send(Cmd::Eval(format!(
-                            "__realState('idle',{js});__realToast({js},'err')"
-                        )));
-                        let _ = tx_wd.send(Cmd::Bar {
-                            st: "err".into(),
-                            msg: msg.clone(),
+                        let _ = tx_wd.send(Cmd::UtteranceError {
+                            seq: pseq,
+                            msg,
+                            from_queue: false,
                         });
-                        if preview_on {
-                            let _ = tx_wd.send(Cmd::PreviewError {
-                                seq: pseq,
-                                msg: msg.clone(),
-                            });
-                        }
                         let _ = tx_wd.send(Cmd::RecBusyDone);
                     });
                     let sh_worker = sh.clone();
@@ -2096,21 +2250,11 @@ impl ApplicationHandler<Cmd> for App {
                             }
                             Err(e) => {
                                 let msg = format!("{e}");
-                                let _ = append_log(
-                                    &sh_worker.root,
-                                    &format!("[{}] [utterance] error: {msg}", now_cn().0),
-                                );
-                                let js = serde_json::to_string(&msg).unwrap();
-                                let _ = tx_worker.send(Cmd::Eval(format!(
-                                    "__realState('idle',{js});__realToast({js},'err')"
-                                )));
-                                let _ = tx_worker.send(Cmd::Bar {
-                                    st: "err".into(),
-                                    msg: msg.clone(),
+                                let _ = tx_worker.send(Cmd::UtteranceError {
+                                    seq: pseq,
+                                    msg,
+                                    from_queue: false,
                                 });
-                                if preview_on {
-                                    let _ = tx_worker.send(Cmd::PreviewError { seq: pseq, msg });
-                                }
                                 let _ = tx_worker.send(Cmd::RecBusyDone);
                             }
                         }
@@ -3148,6 +3292,27 @@ impl ApplicationHandler<Cmd> for App {
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        // 松开确认到期：热键已抬起且窗口内没有新按下 → 正式停录进入文字处理。
+        if let Some(t) = self.release_stop_at {
+            if std::time::Instant::now() >= t {
+                self.release_stop_at = None;
+                if self
+                    .shared
+                    .rec_active
+                    .load(std::sync::atomic::Ordering::SeqCst)
+                {
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!(
+                            "[{}] [hotkey] 松开确认到期（{}ms）→ StopRec",
+                            now_cn().0,
+                            RELEASE_CONFIRM_MS
+                        ),
+                    );
+                    self.user_event(el, Cmd::StopRec);
+                }
+            }
+        }
         let rec_live = self
             .shared
             .rec_active
@@ -4343,7 +4508,8 @@ unsafe extern "system" fn kbd_proc(
                     {
                         Cmd::CancelRec
                     } else {
-                        Cmd::StopRec
+                        // 抬起不直接停：先进松开确认窗口（StartRec 的窗口内再按下会取消停止）。
+                        Cmd::ReleaseRec
                     };
                     let _ = tx.send(cmd);
                 }
@@ -5558,6 +5724,7 @@ HOTWORD corrected={text} changes={} ms={ms}",
         tray_dbl_until: None,
         rec_phys_seen: false,
         rec_watch_off_logged: false,
+        release_stop_at: None,
         mem_next: None,
         gpu_seen: 0,
         level_next: None,
@@ -6063,15 +6230,10 @@ fn asr_queue_worker(
             }
             Err(e) => {
                 let msg = format!("{e}");
-                let _ = append_log(
-                    &sh.root,
-                    &format!("[{}] [utterance] error: {msg}", now_cn().0),
-                );
-                let js = serde_json::to_string(&msg).unwrap();
-                let _ = tx.send(Cmd::Eval(format!("__realToast({js},'err')")));
-                let _ = tx.send(Cmd::PreviewError {
+                let _ = tx.send(Cmd::UtteranceError {
                     seq: u.seq,
-                    msg: msg.clone(),
+                    msg,
+                    from_queue: true,
                 });
             }
         }
@@ -6110,6 +6272,17 @@ fn wait_stream_final(
 /// 离线定稿是否把音频裁到 VAD 语音段：流式已出字、短促旁路放行或短录音都不裁；
 /// 只有长录音且 VAD 有 ≥1s 的明确浊音才裁，避免低电平/底噪偏高时 voiced 只框到
 /// 几百毫秒、把整段话裁没（吞字）。
+/// 旧句失败提示只在“它仍是最新句且当前没在录音”时展示；
+/// 否则（新一句已开始/正在听）只记日志，不弹 toast/不动 UI。
+fn should_surface_utterance_error(seq: u64, current_seq: u64, rec_active: bool) -> bool {
+    seq == current_seq && !rec_active
+}
+
+/// 热键抬起的松开确认只对“热键启动且仍在录音”的按住录音生效。
+fn should_schedule_release_stop(rec_active: bool, from_hotkey: bool) -> bool {
+    rec_active && from_hotkey
+}
+
 fn should_trim_offline(
     gate_accepted: bool,
     voiced_ms: u32,
@@ -6792,5 +6965,26 @@ mod tests {
         assert!(!should_trim_offline(true, 220, 0, 20_000));
         assert!(!should_trim_offline(true, 999, 0, 20_000));
         assert!(should_trim_offline(true, 1000, 0, 20_000));
+    }
+
+    #[test]
+    fn utterance_error_surfaces_only_for_current_idle_sentence() {
+        // 当前句、没在录音 → 正常提示
+        assert!(should_surface_utterance_error(7, 7, false));
+        // 旧句错误（新一句已开始）→ 抑制
+        assert!(!should_surface_utterance_error(6, 7, false));
+        // 正在录音（不管 seq 是否碰巧相同）→ 抑制
+        assert!(!should_surface_utterance_error(7, 7, true));
+        assert!(!should_surface_utterance_error(6, 7, true));
+    }
+
+    #[test]
+    fn release_confirm_only_for_active_hotkey_recording() {
+        assert!(should_schedule_release_stop(true, true));
+        assert!(!should_schedule_release_stop(false, true));
+        assert!(!should_schedule_release_stop(true, false));
+        assert!(!should_schedule_release_stop(false, false));
+        // 确认窗必须大于 0（否则等于立刻停），且不应过长（避免可感知延迟）
+        assert!(RELEASE_CONFIRM_MS >= 60 && RELEASE_CONFIRM_MS <= 250);
     }
 }

@@ -1,5 +1,5 @@
 //! SayAll 模式：不负责触发起录（起停始终由 SayAll 的右 Alt 热键信号驱动），
-//! 只常驻监听 CABLE Output，维护 0.5 秒预录环、录音中静音兜底停录和无帧看门狗。
+//! 只常驻监听 CABLE Output，维护 0.5 秒预录环、长静音孤儿兜底和无帧看门狗。
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,7 +12,9 @@ use crate::{Cmd, Shared};
 
 pub const PREROLL_MS: u32 = 500;
 const RING_MS: u32 = 1000;
-const SILENCE_STOP_MS: u32 = 2000;
+/// 长静音孤儿兜底：正常按住期间（没出声、句中停顿、抖动）绝不停录，松键由右 Alt UP 结束；
+/// 只有连续静音到这个时长仍没等到 UP，才怀疑抬起事件丢失（例如钩子被系统摘掉）。
+pub const ORPHAN_SILENCE_MS: u32 = 15_000;
 const QUIET_RMS_MIN: f32 = 0.001;
 const QUIET_FLOOR_MULT: f32 = 1.3;
 const FLOOR_CAP: f32 = 0.008;
@@ -71,11 +73,13 @@ fn frame_rms(samples: &[f32]) -> Option<f32> {
     Some((sum / samples.len() as f32).sqrt())
 }
 
-/// 录音中的静音兜底：持续 2 秒听不到任何声音才判定 SayAll 的右 Alt 松开丢了。
-/// 阈值压得很低（只看“接近数字静音”），避免真实遥控器轻声说话或句中停顿被误停。
+/// 录音中的长静音孤儿兜底：连续 `ORPHAN_SILENCE_MS` 听不到任何声音才判定 SayAll 的
+/// 右 Alt 松开事件可能丢了。阈值压得很低（只看“接近数字静音”），避免真实遥控器轻声
+/// 说话或句中停顿被误判；同时记录本段是否听到过人声，交给主线程决定“识别还是静默放弃”。
 struct SilenceTracker {
     floor: f32,
     silent_ms: u32,
+    heard_voice: bool,
 }
 
 impl SilenceTracker {
@@ -83,7 +87,14 @@ impl SilenceTracker {
         Self {
             floor: 0.0005,
             silent_ms: 0,
+            heard_voice: false,
         }
+    }
+
+    /// 新的一段录音开始（录音 token 变化）：静音计时与“听到过人声”都清零。
+    fn begin_recording(&mut self) {
+        self.silent_ms = 0;
+        self.heard_voice = false;
     }
 
     fn break_silence(&mut self) {
@@ -99,6 +110,7 @@ impl SilenceTracker {
         }
     }
 
+    /// 返回是否到达孤儿兜底阈值（不是正常收尾信号）。
     fn recording_frame(&mut self, samples: &[f32], rate: u32) -> bool {
         let Some(rms) = frame_rms(samples) else {
             return false;
@@ -109,8 +121,9 @@ impl SilenceTracker {
             self.silent_ms = self.silent_ms.saturating_add(ms);
         } else {
             self.silent_ms = 0;
+            self.heard_voice = true;
         }
-        self.silent_ms >= SILENCE_STOP_MS
+        self.silent_ms >= ORPHAN_SILENCE_MS
     }
 }
 
@@ -230,6 +243,7 @@ fn monitor_loop(
     let mut stall_logged = false;
     let mut rebuild_after = Instant::now() + Duration::from_millis(REBUILD_BACKOFF_MS);
     let mut stop_sent_for: u64 = 0;
+    let mut cur_token: u64 = 0;
     let mut last_ring_rate = 0u32;
 
     loop {
@@ -258,21 +272,33 @@ fn monitor_loop(
                 let token = crate::SAYALL_REC_TOKEN.load(Ordering::SeqCst);
                 if token == 0 {
                     stop_sent_for = 0;
+                    cur_token = 0;
                     tracker.idle_frame(&frame.samples);
-                } else if token != stop_sent_for
-                    && tracker.recording_frame(&frame.samples, frame.rate)
-                {
-                    stop_sent_for = token;
-                    let silent = tracker.silent_ms;
-                    tracker.break_silence();
-                    slog(
-                        &sh,
-                        &format!(
-                            "静音兜底停录 seq={token} silent={silent}ms floor={:.4}",
-                            tracker.floor
-                        ),
-                    );
-                    let _ = tx.send(Cmd::SayallSilenceStop { gen, token });
+                } else {
+                    if token != cur_token {
+                        cur_token = token;
+                        stop_sent_for = 0;
+                        tracker.begin_recording();
+                    }
+                    if token != stop_sent_for && tracker.recording_frame(&frame.samples, frame.rate)
+                    {
+                        stop_sent_for = token;
+                        let silent = tracker.silent_ms;
+                        let heard_voice = tracker.heard_voice;
+                        tracker.break_silence();
+                        slog(
+                            &sh,
+                            &format!(
+                                "长静音孤儿兜底 seq={token} silent={silent}ms floor={:.4} heard_voice={heard_voice}",
+                                tracker.floor
+                            ),
+                        );
+                        let _ = tx.send(Cmd::SayallOrphanStop {
+                            gen,
+                            token,
+                            heard_voice,
+                        });
+                    }
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -342,36 +368,71 @@ mod tests {
         assert!(ring.take_last(16000, PREROLL_MS).is_empty());
     }
 
-    #[test]
-    fn silence_tracker_triggers_only_after_two_seconds_quiet() {
-        let rate = 48000;
-        let mut tr = SilenceTracker::new();
-        tr.idle_frame(&silence(rate, 100));
-        assert!(!tr.recording_frame(&tone(rate, 300, 0.02), rate));
-        // 说话后先静音 1.9s 不应触发
-        for _ in 0..64 {
-            assert!(!tr.recording_frame(&silence(rate, 30), rate));
-        }
-        assert!(tr.silent_ms >= 1900 && tr.silent_ms < SILENCE_STOP_MS);
-        // 再说一句，静音计时必须清零
-        assert!(!tr.recording_frame(&tone(rate, 100, 0.02), rate));
-        assert_eq!(tr.silent_ms, 0);
-        // 之后连续静音满 2s 才触发
+    fn feed_silence(tr: &mut SilenceTracker, rate: u32, total_ms: u32) -> (bool, u32) {
+        // 30ms 一帧喂静音；返回 (是否触发孤儿兜底, 喂了几帧)
+        let frame_ms = 30u32;
+        let n = total_ms / frame_ms;
         let mut fired = false;
-        for _ in 0..70 {
-            if tr.recording_frame(&silence(rate, 30), rate) {
-                fired = true;
-                break;
-            }
+        for _ in 0..n {
+            fired |= tr.recording_frame(&silence(rate, frame_ms), rate);
         }
-        assert!(fired);
-        assert!(tr.silent_ms >= SILENCE_STOP_MS);
+        (fired, n)
     }
 
     #[test]
-    fn quiet_speech_does_not_trigger_silence_stop() {
+    fn hold_silence_never_triggers_within_short_pause() {
         let rate = 48000;
         let mut tr = SilenceTracker::new();
+        tr.begin_recording();
+        assert!(!tr.recording_frame(&tone(rate, 300, 0.02), rate));
+        assert!(tr.heard_voice);
+        // 用户还按着，停顿 5 秒（原先 2 秒就会被误停）
+        let (fired, _) = feed_silence(&mut tr, rate, 5_000);
+        assert!(!fired);
+        assert!(tr.silent_ms >= 4_900 && tr.silent_ms < ORPHAN_SILENCE_MS);
+        // 再说一句，静音计时必须清零、仍不触发
+        assert!(!tr.recording_frame(&tone(rate, 100, 0.02), rate));
+        assert_eq!(tr.silent_ms, 0);
+        let (fired, _) = feed_silence(&mut tr, rate, 3_000);
+        assert!(!fired);
+    }
+
+    #[test]
+    fn orphan_triggers_only_after_long_silence() {
+        let rate = 48000;
+        let mut tr = SilenceTracker::new();
+        tr.begin_recording();
+        // 499 帧 × 30ms = 14970ms，还没到 15s
+        let (fired, _) = feed_silence(&mut tr, rate, (ORPHAN_SILENCE_MS / 30 - 1) * 30);
+        assert!(!fired);
+        assert_eq!(tr.silent_ms, 14970);
+        // 再一帧凑满 15s 才触发
+        assert!(tr.recording_frame(&silence(rate, 30), rate));
+        assert!(tr.silent_ms >= ORPHAN_SILENCE_MS);
+        assert!(!tr.heard_voice);
+    }
+
+    #[test]
+    fn begin_recording_resets_silence_and_voice_flag() {
+        let rate = 48000;
+        let mut tr = SilenceTracker::new();
+        tr.begin_recording();
+        assert!(!tr.recording_frame(&tone(rate, 100, 0.02), rate));
+        let (fired, _) = feed_silence(&mut tr, rate, 10_000);
+        assert!(!fired);
+        // 下一段录音（token 变化）重新计时：不能继承上一段的 10s 静音
+        tr.begin_recording();
+        assert_eq!(tr.silent_ms, 0);
+        assert!(!tr.heard_voice);
+        let (fired, _) = feed_silence(&mut tr, rate, 10_000);
+        assert!(!fired);
+    }
+
+    #[test]
+    fn quiet_speech_is_voice_not_silence() {
+        let rate = 48000;
+        let mut tr = SilenceTracker::new();
+        tr.begin_recording();
         // 实测遥控器录音：30ms 帧 RMS 常在 0.002~0.008 之间，句间停顿约 0.0015+
         for _ in 0..120 {
             assert!(!tr.recording_frame(&tone(rate, 30, 0.004), rate));
@@ -381,21 +442,22 @@ mod tests {
             }
         }
         assert_eq!(tr.silent_ms, 0);
+        assert!(tr.heard_voice);
     }
 
     #[test]
-    fn break_silence_resets_accumulation() {
+    fn break_silence_resets_accumulation_without_clearing_voice() {
         let rate = 48000;
         let mut tr = SilenceTracker::new();
-        for _ in 0..60 {
-            assert!(!tr.recording_frame(&silence(rate, 30), rate));
-        }
-        assert!(tr.silent_ms >= 1800);
+        tr.begin_recording();
+        assert!(!tr.recording_frame(&tone(rate, 100, 0.02), rate));
+        let (fired, _) = feed_silence(&mut tr, rate, 1_000);
+        assert!(!fired);
         tr.break_silence();
         assert_eq!(tr.silent_ms, 0);
-        for _ in 0..60 {
-            assert!(!tr.recording_frame(&silence(rate, 30), rate));
-        }
-        assert!(tr.silent_ms < SILENCE_STOP_MS);
+        assert!(tr.heard_voice);
+        let (fired, _) = feed_silence(&mut tr, rate, 2_000);
+        assert!(!fired);
+        assert!(tr.silent_ms < ORPHAN_SILENCE_MS);
     }
 }
