@@ -1,0 +1,10 @@
+{
+  "library": "rare-ui",
+  "pinned_commit": "4cf2ea397288d78da96fa8b9e2d7f10a46c22bfd",
+  "source": "D:\\AAA\\APP\\开源源码储存地\\rare-ui",
+  "components": [
+    "utils",
+    "streaming-response",
+    "ai-status"
+  ]
+}

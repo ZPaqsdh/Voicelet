@@ -6,7 +6,8 @@
 <title>Voicelet</title>
 <style>
 /* 视觉语言参考 rareui.com（shadcn 注册表 / Lucide 图标 / Motion 微动效）。
-   本文件为纯 HTML 自绘实现，未包含 Rare UI 组件源码。 */
+   主界面本文件为纯 HTML 自绘实现；预览框流式文字已接入 Rare UI 原版 streaming-response 原组件源码
+   （见 .rare-ui/rare-ui 与 .rare-ui/preview-build，许可证 MIT + Commons Clause + Attribution，https://rareui.com）。 */
 :root{
   --bg:#fafafa; --card:#ffffff; --side:#fafafa;
   --fg:#09090b; --muted:#5b5b66; --faint:#6b6b74;
@@ -881,6 +882,7 @@ html.reduce-motion *::before,html.reduce-motion *::after{animation:none!importan
               <label><input type="radio" name="mode" value="hold" checked><span>按住说话</span></label>
               <label><input type="radio" name="mode" value="toggle"><span>按一次开/再按关</span></label>
             </div></div>
+          <div class="note">按住说话：松开后 1 秒内再按下同一热键，可接上同一段继续说（误松保护）；超过 1 秒才定稿上屏。松手瞬间不会马上断。</div>
         </div>
         <div class="group">
           <h3><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>音频输入</h3>
@@ -890,7 +892,7 @@ html.reduce-motion *::before,html.reduce-motion *::after{animation:none!importan
             <span class="michint">手动检测所选设备能否正常打开；检测后立即释放麦克风</span></div>
           <div class="row"><span class="lbl">SayAll 模式</span>
             <label class="switch"><input type="checkbox" id="sw-sayall" aria-label="SayAll 模式"><span class="track"></span><span class="sw-label">按 SayAll 默认设置（其他工具 → 右 Alt）工作：自动选 CABLE Output、热键对齐右 Alt，常驻预录最近 0.5 秒补开头</span></label></div>
-          <div class="note">SayAll 模式：Voicelet 按 SayAll 发出的右 Alt 起停录音，并常驻预录 CABLE Output 最近 0.5 秒补开头；若右 Alt 松开事件丢失，静音约 2 秒自动停录兜底。SayAll 保持默认（其他工具 → 右 Alt）即可，无需改动。本程序只从所选设备取声。</div>
+          <div class="note">SayAll 模式：Voicelet 按 SayAll 发出的右 Alt 起停录音，并常驻预录 CABLE Output 最近 0.5 秒补开头；按住期间不设静音自动停（想多久都不会断）。松开右 Alt 后 1 秒内再按可接上同一段继续说，超过 1 秒才定稿上屏。SayAll 保持默认（其他工具 → 右 Alt）即可，无需改动。本程序只从所选设备取声。</div>
           <div class="row" style="margin-top:12px"><span class="lbl">悬浮状态球</span>
             <label class="switch"><input type="checkbox" id="sw-orb"><span class="track"></span><span class="sw-label">桌面常驻点阵球 · 左键录音 / 右键菜单 / 可拖动</span></label>
           </div>
@@ -1071,6 +1073,7 @@ html.reduce-motion *::before,html.reduce-motion *::after{animation:none!importan
           <div class="row"><span class="lbl">日志文件</span><span id="about-logs" class="mono">读取中…</span></div>
           <div class="row"><span class="lbl">模型下载源</span><span style="font-size:12px;color:var(--muted)">sherpa-onnx 官方 release　<span class="mono">github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models</span></span></div>
           <div class="row"><span class="lbl">运行状态</span><span class="pill ok" id="memchip">引擎已加载</span><span class="pill" id="memval">内存占用 --</span></div>
+          <div class="row"><span class="lbl">开源组件</span><span style="font-size:12px;color:var(--muted)">预览框流式文字动效使用 Rare UI 原组件源码 · <span class="mono">https://rareui.com</span></span></div>
           <div class="row"><span class="lbl">计算设备</span><span id="aboutCompute">读取中…</span><span class="pill" id="aboutComputePill"><i class="status-dot" aria-hidden="true"></i><span id="aboutComputePillTxt">—</span></span></div>
           <div class="row"><span class="lbl">GPU 状态</span><span id="aboutGpuReason" style="font-size:12.5px;color:var(--muted)">读取中…</span><button class="mini" id="aboutGpuRetry" type="button" hidden>重试 GPU</button></div>
           <div class="row" style="align-items:flex-start"><span class="lbl">界面主题</span><div class="thsel" id="thsel" role="radiogroup"></div></div>

@@ -1,0 +1,272 @@
+diff --git "a/..\\rare-ui\\components\\ui\\streaming-response.tsx" "b/vendor\\components\\ui\\streaming-response.tsx"
+index f85a62f..e7b1348 100644
+--- "a/..\\rare-ui\\components\\ui\\streaming-response.tsx"
++++ "b/vendor\\components\\ui\\streaming-response.tsx"
+@@ -214,14 +214,41 @@ function wordEnds(text: string, final: boolean) {
+ 
+ const fresh = { at: 0, n: 0 }
+ 
+-function Word({ animate, ink, children }: { animate: boolean; ink?: string; children: React.ReactNode }) {
++// Voicelet 补丁（原版此处无 className/jitter/once）：纯文本逐字模式下给单个字加分层类与抖动壳。
++function Word({
++    animate,
++    ink,
++    children,
++    className,
++    jitter,
++    jitterRank,
++    once,
++}: {
++    animate: boolean
++    ink?: string
++    children: React.ReactNode
++    className?: string
++    jitter?: boolean
++    jitterRank?: number
++    once?: boolean
++}) {
+     const ref = useRef<HTMLSpanElement>(null)
++    // Voicelet 补丁：once（纯文本逐字）只认挂载瞬间是否该播，之后 instant/streaming 变化不重播旧字
++    const animateOnMount = useRef(animate)
++    const played = useRef(false)
+ 
+     useLayoutEffect(() => {
+         const el = ref.current
+-        if (!el || !animate) {
++        const on = once ? animateOnMount.current : animate
++        if (!el || !on) {
+             return
+         }
++        if (once) {
++            if (played.current) {
++                return
++            }
++            played.current = true
++        }
+         // words that mount in the same frame stagger in reading order
+         const now = performance.now()
+         if (now - fresh.at > 8) {
+@@ -230,7 +257,10 @@ function Word({ animate, ink, children }: { animate: boolean; ink?: string; chil
+         }
+         const delay = Math.min(fresh.n * STAGGER_MS, MAX_STAGGER_MS)
+         fresh.n += 1
+-        el.animate([{ filter: 'blur(5px)' }, { filter: 'blur(0px)' }], {
++        // Voicelet 补丁：末尾仍在模糊窗口里的字，渐清停在尾部稳态 blur(1.4px)（与 CSS .pv-tail-blur 一致）；
++        // 滑出窗口后类名移除 → 完全清晰。其余字仍是原版 5px→0px。
++        const tailBlur = el.classList.contains('pv-tail-blur')
++        el.animate([{ filter: 'blur(5px)' }, { filter: tailBlur ? 'blur(1.4px)' : 'blur(0px)' }], {
+             duration: SHARPEN_MS,
+             delay,
+             easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)',
+@@ -248,7 +278,84 @@ function Word({ animate, ink, children }: { animate: boolean; ink?: string; chil
+         }
+     }, [animate, ink])
+ 
+-    return <span ref={ref}>{children}</span>
++    const body = jitter ? (
++        <span className="pv-jit" style={jitterRank === undefined ? undefined : { animationDelay: `-${(jitterRank * 137) % 430}ms` }}>
++            {children}
++        </span>
++    ) : (
++        children
++    )
++    return (
++        <span ref={ref} className={className}>
++            {body}
++        </span>
++    )
++}
++
++// Voicelet 补丁（新增）：纯文本逐字渲染。原版 renderInline/parseInline 仅按词切分且会解释
++// Markdown（*、`、[]()、#、列表），中文整句会被当成一个“词”，也不适用于语音预览；这里按码位切分、
++// 原样输出，每个字复用原版 Word 的显影动画。末尾分层按“可见字（非空白）从后往前数”：
++// 最新 tail.blur 个字高斯模糊、最新 tail.jitter 个字轻抖、最新 tail.bold 个字视觉加粗；
++// 其余旧字无类名、完全静止；字符离开窗口即类名移除恢复常规。
++function renderPlain(
++    text: string,
++    opts: {
++        ink?: string
++        animate: boolean
++        tail: StreamingTailLayers | null
++        hot?: readonly (readonly [number, number])[]
++        weak?: readonly (readonly [number, number])[]
++    },
++): React.ReactNode[] {
++    const chars = Array.from(text)
++    const rank = new Array<number>(chars.length).fill(-1)
++    if (opts.tail) {
++        let r = 0
++        for (let i = chars.length - 1; i >= 0; i -= 1) {
++            if (/\S/.test(chars[i])) {
++                rank[i] = r
++                r += 1
++            }
++        }
++    }
++    const hit = (idx: number, ranges?: readonly (readonly [number, number])[]) => !!ranges?.some(([a, b]) => idx >= a && idx < b)
++    const blur = Math.max(0, opts.tail?.blur ?? 0)
++    const jitter = Math.max(0, opts.tail?.jitter ?? 0)
++    const bold = Math.max(0, opts.tail?.bold ?? 0)
++    return chars.map((ch, i) => {
++        // 空白（含换行/空格）不参与分层，也不进 Word 显影（没有可见字形）；保留原字符让 pre-wrap 排版
++        if (/\s/.test(ch)) {
++            return (
++                <span key={`p${i}`} className="pv-space">
++                    {ch}
++                </span>
++            )
++        }
++        const r = rank[i]
++        const isBlur = r >= 0 && r < blur
++        const isJitter = r >= 0 && r < jitter
++        const isBold = r >= 0 && r < bold
++        return (
++            <Word
++                key={`p${i}`}
++                once
++                animate={opts.animate}
++                ink={opts.ink}
++                className={cn(
++                    'pv-w',
++                    isBlur && 'pv-tail-blur',
++                    isJitter && 'pv-tail-jit',
++                    isBold && 'pv-tail-bold',
++                    hit(i, opts.hot) && 'pv-hot',
++                    hit(i, opts.weak) && 'pv-weak',
++                )}
++                jitter={isJitter}
++                jitterRank={isJitter ? r : undefined}
++            >
++                {ch}
++            </Word>
++        )
++    })
+ }
+ 
+ type Ctx = { i: number; from: number; ink?: string; caret: React.ReactNode }
+@@ -353,7 +460,7 @@ function Caret({ ink, reduced, trackRef }: { ink?: string; reduced: boolean; tra
+             ref={ref}
+             aria-hidden
+             data-slot="streaming-response-caret"
+-            className="ml-1.5 inline-block size-[0.4em] rounded-full bg-current align-[0.05em] opacity-60 motion-safe:animate-pulse"
++            className="pv-caret ml-1.5 inline-block size-[0.4em] rounded-full bg-current align-[0.05em] opacity-60 motion-safe:animate-pulse"
+             style={ink ? { backgroundColor: ink } : undefined}
+         />
+     )
+@@ -437,8 +544,27 @@ export type StreamingResponseProps = Omit<React.ComponentProps<'div'>, 'children
+     onFeedback?: (feedback: StreamingResponseFeedback) => void
+     onRetry?: () => void
+     onCopy?: (text: string) => void
++    // Voicelet 补丁：预览框纯文本逐字接入用的可选属性（原版调用不传 = 行为不变）
++    /** 纯文本逐字模式：不解析 Markdown，按字符（码位）渲染；ASR 文本原样显示 */
++    plain?: boolean
++    /** 实时同步：text 即所见（不走原版按 speed 的逐词排队）；新字挂载仍播原版显影 */
++    live?: boolean
++    /** 草稿瞬时定格：新挂载的字不播入场显影 */
++    instant?: boolean
++    /** 外部“减少动效”开关（预览框关于页设置；缺省时只看系统 prefers-reduced-motion） */
++    reduced?: boolean
++    /** 是否显示结尾圆点光标（缺省 true） */
++    showCaret?: boolean
++    /** 末尾最新可见字分层窗口（仅 plain 且 streaming 生效）：最新 N 字高斯模糊/轻抖/加粗 */
++    tail?: StreamingTailLayers | null
++    /** 字符索引范围高亮（[start, end)，码位）：纠错常亮 */
++    hot?: readonly (readonly [number, number])[]
++    /** 字符索引范围：弱纠错虚线下划线 */
++    weak?: readonly (readonly [number, number])[]
+ }
+ 
++export type StreamingTailLayers = { blur?: number; jitter?: number; bold?: number }
++
+ function StreamingResponse({
+     text,
+     status = 'done',
+@@ -450,13 +576,23 @@ function StreamingResponse({
+     onRetry,
+     onCopy,
+     className,
++    plain = false,
++    live = false,
++    instant = false,
++    reduced: reducedProp,
++    showCaret = true,
++    tail: tailLayers = null,
++    hot,
++    weak,
+     ...props
+ }: StreamingResponseProps) {
+-    const reduced = !!useReducedMotion()
++    const prefersReduced = !!useReducedMotion()
++    const reduced = reducedProp === undefined ? prefersReduced : reducedProp || prefersReduced
+     const streaming = status === 'streaming'
++    const liveMode = plain && live
+ 
+     // text that is already there on mount, like history, shows at once without animating
+-    const [initial] = useState(() => (status === 'streaming' ? 0 : text.length))
++    const [initial] = useState(() => (status === 'streaming' && !liveMode ? 0 : text.length))
+     const [shown, setShown] = useState(initial)
+     const [initialWords] = useState(() => {
+         const ctx: Ctx = { i: 0, from: Infinity, ink, caret: null }
+@@ -469,7 +605,7 @@ function StreamingResponse({
+     const seen = useRef(text.slice(0, initial))
+ 
+     useEffect(() => {
+-        if (status === 'stopped') {
++        if (status === 'stopped' || liveMode) {
+             return
+         }
+         const ends = wordEnds(text, !streaming)
+@@ -507,18 +643,37 @@ function StreamingResponse({
+         }
+         frame = requestAnimationFrame(tick)
+         return () => cancelAnimationFrame(frame)
+-    }, [text, status, streaming, speed, reduced])
++    }, [text, status, streaming, speed, reduced, liveMode])
+ 
+-    const visible = text.slice(0, shown)
+-    const settled = status === 'stopped' || (!streaming && shown >= text.length)
++    const visible = liveMode ? text : text.slice(0, shown)
++    const settled = liveMode ? status !== 'streaming' : status === 'stopped' || (!streaming && shown >= text.length)
+     const caretTrack = useRef<CaretTrack>(null)
+-    const caret = !settled ? <Caret key="caret" ink={ink} reduced={reduced} trackRef={caretTrack} /> : null
++    const caretShown = showCaret && (liveMode ? streaming : !settled)
++    const caret = caretShown ? <Caret key="caret" ink={ink} reduced={reduced} trackRef={caretTrack} /> : null
+ 
+     const ctx: Ctx = { i: 0, from: reduced ? Infinity : run ? 0 : initialWords, ink, caret }
+     const blocks = parseBlocks(visible)
+-    const content = blocks.map((block, n) => (
+-        <React.Fragment key={`b${run}-${n}`}>{renderBlock(block, ctx, n === blocks.length - 1 && !!caret, !streaming)}</React.Fragment>
+-    ))
++    let body: React.ReactNode
++    if (plain) {
++        // Voicelet 补丁：减少动效时退回静态直出——不清字、不播入场、不模糊/不抖，保留末尾加粗层次
++        const tail = streaming && tailLayers
++            ? { blur: reduced ? 0 : tailLayers.blur, jitter: reduced ? 0 : tailLayers.jitter, bold: tailLayers.bold }
++            : null
++        const nodes = renderPlain(visible, { ink, animate: streaming && !instant && !reduced, tail, hot, weak })
++        body = nodes.length ? (
++            <div className="pv-plain">
++                {nodes}
++                {caret}
++            </div>
++        ) : (
++            caret && <p>{caret}</p>
++        )
++    } else {
++        const content = blocks.map((block, n) => (
++            <React.Fragment key={`b${run}-${n}`}>{renderBlock(block, ctx, n === blocks.length - 1 && !!caret, !streaming)}</React.Fragment>
++        ))
++        body = content.length ? content : caret && <p>{caret}</p>
++    }
+ 
+     const [feedback, setFeedback] = useState<StreamingResponseFeedback>(defaultFeedback)
+     const [copied, setCopied] = useState(false)
+@@ -550,7 +705,7 @@ function StreamingResponse({
+             className={cn('flex flex-col text-[15px] leading-7', className)}
+             {...props}
+         >
+-            <div className="flex flex-col gap-4 break-words">{content.length ? content : caret && <p>{caret}</p>}</div>
++            <div className="flex flex-col gap-4 break-words">{body}</div>
+ 
+             <AnimatePresence>
+                 {actions && settled && (

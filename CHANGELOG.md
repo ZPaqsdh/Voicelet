@@ -5,6 +5,24 @@
 格式遵循 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/)，
 版本号遵循 [Semantic Versioning 2.0.0](https://semver.org/)。
 
+## [0.2.3-beta.3] - 2026-12-21
+
+### Changed
+
+- **预览框流式文字改用 Rare UI 原版 `streaming-response` 原组件源码**：`.rare-ui/preview-build`（Vite + React 19 + Tailwind v4 + Motion）打包后内联进 `app/ui/preview.html`，只做必要修改（纯文本逐字流式、实时同步、末尾分层等，差异见 `.rare-ui/preview-build/patches/streaming-response.patch`），保留原组件 LICENSE/ATTRIBUTION 并在“关于”页与 `THIRD_PARTY_NOTICES.txt` 署名。末尾最新 **2 字高斯模糊**、最新 **3 字轻微抖动**、最新 **5 字加粗**（描边不改字宽、不重排），更早旧字完全静止；3 行滚动、纠错高亮、减少动效、终稿交叉过渡、发送动画与 TSF/IME 上屏链路保持。录屏实测通过（2026-12-20）：`docs/evidence/录屏实测/2026-12-20-preview-rare-ui-layers/`。
+
+### Fixed
+
+- **BUG-118 无线麦（SayAll）按住时被静音兜底自动断录**：`src/sayall.rs` 的 15 秒「长静音孤儿兜底」把连续 15 秒没声音当作右 Alt 抬起事件丢失，按着键想事情 15 秒就会自动停录（听到过人声→提前定稿上屏；没听过→静默放弃）。**彻底删除**全部「没声音就停止」逻辑（`SilenceTracker`/`LONG_SILENCE_MS`/`SAYALL_REC_TOKEN` 全删）——按住就录、松开才结束；并按用户拍板把「松开确认」窗口 **120ms→3000ms**：松开后 3 秒内再按同一（可自定义）热键 → 取消停止、同一段继续说，到期没有再接才定稿上屏（`RELEASE_CONFIRM_MS`；同时修物理键 watchdog 会提前 0.5s 打断窗口的闸）。同时修正设置页旧“2 秒静音兜底”文案。录屏实测：`docs/evidence/录屏实测/2026-12-21-release-window/`（终版 exe 83e4…）。
+- **BUG-119 松开确认窗口与「词语纠正/热词纠正」融合**：上一版 3 秒窗是纯空等、松手预纠错还把热词高亮洗掉（last_preview 已实时纠正 → changes=0 → hot=[]）→ `Cmd::ReleaseRec` 立刻 `preview_release_correction`（textnorm::normalize + preview_diff::build + show_final）显示纠错后文字与强/弱高亮；3 秒内再按 `resume_after_release` 回同一段流式；新增 `last_preview_hot` 沿用原 hot span。录屏 `docs/evidence/录屏实测/2026-12-21-release-correction-fuse/`。
+- **BUG-119 追加（00:57 用户再调）**：3 秒→**1 秒**；撤回“松手即预纠错定格”的硬切画面（太生硬），松手后保持原流式动画/实时热词高亮，1 秒到期才定稿；无新增提示词。录屏 `docs/evidence/录屏实测/2026-12-21-soft-release-window/`。
+
+- **BUG-107 长句上屏慢**：10–20 秒长句松手后要等 1.0–1.6 秒（最长 3.8 秒）才上屏 → 现在 ≥8 秒且预览可用的 Qwen 长句直接用流式终稿，松手到上屏约 0.1 秒；<8 秒仍走离线定稿。
+- **BUG-108 弹幕停顿**：流式预览首字偏慢、中途停顿 1–2 秒 → 提升预览线程优先级并给流式 partial 限流（≤14 次/秒）。
+- **BUG-109/112 极短误触误弹**：≤600ms 的误触/轻触会弹「没收到声音 · 说话时间太短」→ 改为静默忽略，不弹红字、不空跑 CPU。
+- **BUG-111 录音中按到其他键整段丢字**：改为只在热键按下后 220ms 组合键窗口内才算取消，窗口外按其他键不影响录音。
+- **BUG-113/114/115 流式弹幕抖动**：旧字整屏重抖、末尾无限抖、连续说话叠批 → 旧字原位复用、只让最新一批新字做一次 0.16s 短暂入场；随后由 BUG-116 Rare UI 原版重做统一。
+
 ## [0.2.3-beta.2] - 2026-12-18
 
 ### Fixed

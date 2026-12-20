@@ -43,18 +43,16 @@ use wry::http::Request;
 use wry::WebViewBuilder;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-/// 热键抬起后的松开确认时间：窗口内重新按下视为抖动/续按，继续同一段录音；
-/// 到期没有新按下才停录并进入文字处理。
-const RELEASE_CONFIRM_MS: u64 = 120;
+/// 热键抬起后的「松开确认」窗口（按键抖动过滤/续说同段；2026-12-21 00:57 用户再调：3 秒太长，压到 1 秒左右）。
+/// 松开后先等 1 秒，窗口内重新按下 = 误松接续，取消停止、继续同一段录音；
+/// 到期没有新按下才停录并进入文字处理。适用于热键设置里用户自定义的任意按住热键（不写死右 Alt）。
+const RELEASE_CONFIRM_MS: u64 = 1000;
 
 #[derive(Clone)]
 enum Cmd {
     Eval(String),
     StartRec,
     StopRec,
-    /// 内部停下录音（长静音孤儿兜底且听到过人声）：识别照旧，但不复位热键去重状态
-    /// （右 Alt 可能还按着；复位会让自动重复的 DOWN 变成一次幽灵新录音）。
-    StopRecInternal,
     /// 按住模式的热键抬起：进入松开确认窗口（不立刻停）。
     ReleaseRec,
     ToggleRec,
@@ -126,7 +124,9 @@ enum Cmd {
     OrbIdle(u32),
     RecBusyDone,
     BarHide(u64),
-    CancelRec,
+    CancelRec {
+        rec_id: u64,
+    },
     OrbDragStart,
     OrbMove(i32, i32),
     OrbMoveEnd,
@@ -147,6 +147,8 @@ enum Cmd {
         msg: String,
         /// true = 预览队列 worker（沿用原表现：toast + 预览窗错误）；false = 普通 worker/看门狗。
         from_queue: bool,
+        /// true = 静默忽略（极短误触/无声/空结果）：只记日志并回 idle，不弹红字。
+        silent: bool,
     },
     /// 流式预览引擎加载结果（不影响最终离线识别）。
     PreviewEngine {
@@ -197,12 +199,6 @@ enum Cmd {
     PreviewDownloadDone {
         ok: bool,
         msg: String,
-    },
-    SayallOrphanStop {
-        gen: u64,
-        token: u64,
-        /// 本段录音是否听到过人声（false → 静默放弃，不弹提示）。
-        heard_voice: bool,
     },
     SayallRebuild {
         gen: u64,
@@ -683,12 +679,8 @@ impl App {
                 match st {
                     "rec" => self.show_preview_arm(msg),
                     "busy" => {
-                        let m = if self.last_preview.trim().is_empty() {
-                            "正在识别…"
-                        } else {
-                            "快速结果 · 正在校对…"
-                        };
-                        self.show_preview_finalizing(m);
+                        // 用户口径：预览框不出现“正在识别/正在校对/正在处理”等字样。
+                        self.show_preview_finalizing("");
                     }
                     "err" => {
                         if !self
@@ -803,7 +795,7 @@ impl App {
         self.preview_paste_result = None;
         self.preview_anim_done = false;
         self.preview_delivered = None;
-        self.show_preview_arm("正在听…（演示）");
+        self.show_preview_arm("正在聆听");
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let steps = [
@@ -855,11 +847,20 @@ impl App {
                 } else {
                     deliver_preview_text(&text, target, &root, fallback)
                 };
+                let deliver_ms = t0.elapsed().as_millis() as u64;
+                let _ = append_log(
+                    &root,
+                    &format!(
+                        "[{}] [quick] deliver done seq={} ms={deliver_ms}",
+                        now_cn().0,
+                        seq
+                    ),
+                );
                 let _ = tx.send(Cmd::PreviewDelivered {
                     seq,
                     ok,
                     msg,
-                    ms: t0.elapsed().as_millis() as u64,
+                    ms: deliver_ms,
                 });
             });
     }
@@ -1274,15 +1275,16 @@ impl App {
             }
         }
     }
-    /// 静默放弃当前录音（长静音孤儿兜底且没听到人声）：停采集/流式、收 UI，不识别也不提示。
+    /// 静默放弃当前录音（modifier-only 组合键取消）：停采集/流式、收 UI，不识别也不提示。
     /// 故意不清 HK_DOWN 等热键状态：右 Alt 可能还按着，清掉会让自动重复的 DOWN 变成一次新录音。
     fn abandon_recording(&mut self) {
         use std::sync::atomic::Ordering;
-        SAYALL_REC_TOKEN.store(0, Ordering::SeqCst);
         self.release_stop_at = None;
         if !self.shared.rec_active.swap(false, Ordering::SeqCst) {
             return;
         }
+        // live.stop 必须用被放弃这句的原 seq；随后再把 preview_seq 前移，让旧句收尾消息作废。
+        let old_seq = self.preview_seq;
         {
             let g = self.shared.rec.lock().unwrap();
             if let Some(r) = g.as_ref() {
@@ -1291,9 +1293,10 @@ impl App {
                 let _ = r.stop();
             }
             if let Some(live) = &self.live {
-                live.stop(self.preview_seq);
+                live.stop(old_seq);
             }
         }
+        self.preview_seq = self.preview_seq.wrapping_add(1);
         if let Some(s) = self.long.take() {
             let _ = s.stop_tx.send(());
         }
@@ -1359,7 +1362,6 @@ impl ApplicationHandler<Cmd> for App {
     }
 
     fn user_event(&mut self, el: &ActiveEventLoop, cmd: Cmd) {
-        let stop_is_internal = matches!(&cmd, Cmd::StopRecInternal);
         match cmd {
             Cmd::ToggleRec => {
                 use std::sync::atomic::Ordering;
@@ -1391,7 +1393,7 @@ impl ApplicationHandler<Cmd> for App {
                         ),
                     );
                 } else if !rec_active {
-                    // 已经不在录音（例如内部孤儿停录后真正的 UP 才到）：清热键去重状态。
+                    // 已经不在录音（例如取消后真正的 UP 才到）：清热键去重状态。
                     HK_DOWN.store(false, Ordering::SeqCst);
                     REC_FROM_HOTKEY.store(false, Ordering::SeqCst);
                     HK_RELEASE_TICKS.store(0, Ordering::SeqCst);
@@ -1402,23 +1404,38 @@ impl ApplicationHandler<Cmd> for App {
                 seq,
                 msg,
                 from_queue,
+                silent,
             } => {
+                let kind = if silent { "ignored (silent)" } else { "error" };
                 let _ = append_log(
                     &self.shared.root,
-                    &format!("[{}] [utterance] error: {msg}", now_cn().0),
+                    &format!("[{}] [utterance] {kind}: {msg}", now_cn().0),
                 );
                 let active = self.shared.rec_active.load(AO::SeqCst);
                 if !should_surface_utterance_error(seq, self.preview_seq, active) {
                     let _ = append_log(
                         &self.shared.root,
                         &format!(
-                            "[{}] [utterance] error suppressed (stale seq={} current={} active={}): {msg}",
+                            "[{}] [utterance] {kind} suppressed (stale seq={} current={} active={}): {msg}",
                             now_cn().0,
                             seq,
                             self.preview_seq,
                             active
                         ),
                     );
+                    return;
+                }
+                if silent {
+                    // 极短误触/无声/空结果：只记日志并回 idle，不弹红字、不出预览错误。
+                    self.preview_seq = self.preview_seq.wrapping_add(1);
+                    self.eval("__realState('idle')");
+                    if let Some(s) = &mut self.stream {
+                        s.cancel();
+                    }
+                    self.hide_bar();
+                    self.set_orb("idle");
+                    self.last_preview.clear();
+                    self.sync_eco();
                     return;
                 }
                 let js = serde_json::to_string(&msg).unwrap();
@@ -1552,37 +1569,39 @@ impl ApplicationHandler<Cmd> for App {
                     self.sync_eco();
                 }
             }
-            Cmd::CancelRec => {
+            Cmd::CancelRec { rec_id } => {
                 use std::sync::atomic::Ordering;
-                SAYALL_REC_TOKEN.store(0, Ordering::SeqCst);
-                self.release_stop_at = None;
-                HK_DOWN.store(false, Ordering::SeqCst);
-                REC_FROM_HOTKEY.store(false, Ordering::SeqCst);
-                HK_RELEASE_TICKS.store(0, Ordering::SeqCst);
-                REC_TICKS.store(0, Ordering::SeqCst);
-                let was_active = self.shared.rec_active.swap(false, Ordering::SeqCst);
-                if was_active {
-                    let g = self.shared.rec.lock().unwrap();
-                    if let Some(r) = g.as_ref() {
-                        let _ = r.stop();
-                    }
-                    drop(g);
-                    self.eval("__realState('idle')");
-                    // 预览窗复位到 idle 再收起：直接隐藏会让它下次打开时还带着
-                    // “正在听…”的旧状态（2026-12-14 卡死现场就是停在这个状态）。
-                    if let Some(s) = &mut self.stream {
-                        s.cancel();
-                    }
-                    self.hide_bar();
-                    self.set_orb("idle");
+                let current = HK_REC_ID.load(Ordering::SeqCst);
+                if rec_id != current {
+                    // 定时器/钩子发来的旧代取消命令，不能误杀已经开始的下一段录音。
                     let _ = append_log(
                         &self.shared.root,
                         &format!(
-                            "[{}] trigger CancelRec (modifier-only + other key) active=true→已收尾",
+                            "[{}] trigger CancelRec 忽略（过期 rec_id={} current={}）",
+                            now_cn().0,
+                            rec_id,
+                            current
+                        ),
+                    );
+                    return;
+                }
+                self.release_stop_at = None;
+                HK_DOWN.store(false, Ordering::SeqCst);
+                HK_OTHER_KEY.store(false, Ordering::SeqCst);
+                REC_FROM_HOTKEY.store(false, Ordering::SeqCst);
+                HK_RELEASE_TICKS.store(0, Ordering::SeqCst);
+                REC_TICKS.store(0, Ordering::SeqCst);
+                let was_active = self.shared.rec_active.load(Ordering::SeqCst);
+                if was_active {
+                    // 复用静默放弃的完整清理：停录制/停流式(live.stop)/停离线/复位预览窗与浮条。
+                    self.abandon_recording();
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!(
+                            "[{}] trigger CancelRec (modifier-only + other key) active=true→已收尾（live/long 已停）",
                             now_cn().0
                         ),
                     );
-                    self.sync_eco();
                 } else {
                     // 状态已经不在录音，也照样留痕：否则“按了没反应”永远查不到。
                     let _ = append_log(
@@ -1760,40 +1779,6 @@ impl ApplicationHandler<Cmd> for App {
                     )));
                 });
             }
-            Cmd::SayallOrphanStop {
-                gen,
-                token,
-                heard_voice,
-            } => {
-                use std::sync::atomic::Ordering;
-                if gen != 0
-                    && gen == SAYALL_GEN.load(Ordering::SeqCst)
-                    && SAYALL_MODE.load(Ordering::SeqCst)
-                    && token != 0
-                    && SAYALL_REC_TOKEN.load(Ordering::SeqCst) == token
-                    && self.shared.rec_active.load(Ordering::SeqCst)
-                {
-                    if heard_voice {
-                        let _ = append_log(
-                            &self.shared.root,
-                            &format!(
-                                "[{}] [sayall] 长静音孤儿兜底（有语音）→ 内部停录识别 token={token}",
-                                now_cn().0
-                            ),
-                        );
-                        self.user_event(el, Cmd::StopRecInternal);
-                    } else {
-                        let _ = append_log(
-                            &self.shared.root,
-                            &format!(
-                                "[{}] [sayall] 长静音孤儿兜底（未听到人声，疑似UP丢失）→ 放弃录音 token={token}",
-                                now_cn().0
-                            ),
-                        );
-                        self.abandon_recording();
-                    }
-                }
-            }
             Cmd::SayallRebuild { gen } => {
                 use std::sync::atomic::Ordering;
                 if gen != 0
@@ -1914,8 +1899,6 @@ impl ApplicationHandler<Cmd> for App {
                     return;
                 } // 去重：热键/球/胶囊
                 self.rec_seq = self.rec_seq.wrapping_add(1);
-                SAYALL_REC_TOKEN.store(0, Ordering::SeqCst);
-                let busy = self.shared.rec_busy.load(Ordering::SeqCst);
                 if !self.preview_pasted && !self.preview_final_text.trim().is_empty() {
                     let text = self.preview_final_text.clone();
                     let seq = self.preview_seq;
@@ -1927,14 +1910,7 @@ impl ApplicationHandler<Cmd> for App {
                 }
                 // 先把语音条亮出来（内部会收起文字窗），声卡初始化再在后台完成；
                 // 否则用户按住后长时间看不到反馈。
-                self.show_bar(
-                    "rec",
-                    if busy && preview_on {
-                        "正在听…（上一条处理中）"
-                    } else {
-                        "正在听…"
-                    },
-                );
+                self.show_bar("rec", "正在聆听");
                 self.eval("__realState('rec')");
                 self.set_orb("rec");
                 if let Some(it) = &self.tray_rec_item {
@@ -2052,9 +2028,6 @@ impl ApplicationHandler<Cmd> for App {
                     } else {
                         r.start();
                     }
-                    if sayall_rec {
-                        SAYALL_REC_TOKEN.store(self.rec_seq, Ordering::SeqCst);
-                    }
                     let _ = append_log(
                         &self.shared.root,
                         &format!(
@@ -2071,20 +2044,15 @@ impl ApplicationHandler<Cmd> for App {
                 }
                 drop(g);
             }
-            Cmd::StopRec | Cmd::StopRecInternal => {
+            Cmd::StopRec => {
                 use std::sync::atomic::Ordering;
-                SAYALL_REC_TOKEN.store(0, Ordering::SeqCst);
                 self.release_stop_at = None;
-                if !stop_is_internal {
-                    // 抬起事件可能没来（补偿路径 / 球触发 / 托盘触发），这里统一清钩子状态，
-                    // 否则下一次按下会被 HK_DOWN 判成“重复按下”而不触发。
-                    // 内部停录（长静音孤儿兜底）刻意不清：右 Alt 可能还按着，清掉会让自动重复
-                    // 的 DOWN 变成一次幽灵新录音。
-                    HK_DOWN.store(false, Ordering::SeqCst);
-                    REC_FROM_HOTKEY.store(false, Ordering::SeqCst);
-                    HK_RELEASE_TICKS.store(0, Ordering::SeqCst);
-                    REC_TICKS.store(0, Ordering::SeqCst);
-                }
+                // 抬起事件可能没来（补偿路径 / 球触发 / 托盘触发），这里统一清钩子状态，
+                // 否则下一次按下会被 HK_DOWN 判成“重复按下”而不触发。
+                HK_DOWN.store(false, Ordering::SeqCst);
+                REC_FROM_HOTKEY.store(false, Ordering::SeqCst);
+                HK_RELEASE_TICKS.store(0, Ordering::SeqCst);
+                REC_TICKS.store(0, Ordering::SeqCst);
                 let _ = append_log(
                     &self.shared.root,
                     &format!("[{}] trigger StopRec", now_cn().0),
@@ -2141,9 +2109,23 @@ impl ApplicationHandler<Cmd> for App {
                 });
                 if samples.len() < 1600 {
                     self.shared.rec_busy.store(false, Ordering::SeqCst);
-                    self.eval("__realState('idle','未检测到语音')");
-                    self.set_orb("err");
-                    self.show_bar("err", "没收到声音 · 说话时间太短");
+                    self.preview_seq = self.preview_seq.wrapping_add(1);
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!(
+                            "[{}] [utterance] ignored (silent): too-short-recording samples={}",
+                            now_cn().0,
+                            samples.len()
+                        ),
+                    );
+                    self.eval("__realState('idle')");
+                    if let Some(s) = &mut self.stream {
+                        s.cancel();
+                    }
+                    self.hide_bar();
+                    self.set_orb("idle");
+                    self.last_preview.clear();
+                    self.sync_eco();
                     return;
                 }
                 let sh = self.shared.clone();
@@ -2208,6 +2190,7 @@ impl ApplicationHandler<Cmd> for App {
                             seq: pseq,
                             msg,
                             from_queue: false,
+                            silent: false,
                         });
                         let _ = tx_wd.send(Cmd::RecBusyDone);
                     });
@@ -2249,11 +2232,13 @@ impl ApplicationHandler<Cmd> for App {
                                 let _ = tx_worker.send(Cmd::RecBusyDone);
                             }
                             Err(e) => {
+                                let silent = is_silent_utterance(&e);
                                 let msg = format!("{e}");
                                 let _ = tx_worker.send(Cmd::UtteranceError {
                                     seq: pseq,
                                     msg,
                                     from_queue: false,
+                                    silent,
                                 });
                                 let _ = tx_worker.send(Cmd::RecBusyDone);
                             }
@@ -3326,7 +3311,9 @@ impl ApplicationHandler<Cmd> for App {
                 HK_OTHER_CANCEL_MS.store(0, Ordering::SeqCst);
                 if HK_OTHER_KEY.load(Ordering::SeqCst) {
                     if let Some(tx) = HK_TX.get() {
-                        let _ = tx.send(Cmd::CancelRec);
+                        let _ = tx.send(Cmd::CancelRec {
+                            rec_id: HK_OTHER_REC_ID.load(Ordering::SeqCst),
+                        });
                     }
                 }
             }
@@ -3336,7 +3323,8 @@ impl ApplicationHandler<Cmd> for App {
                 let vk = HK_VK.load(Ordering::Relaxed) as u16;
                 let physically_down =
                     hotkey_physically_down(vk, HK_MODIFIER_ONLY.load(Ordering::Relaxed));
-                if from_hotkey && HK_HOLD.load(Ordering::Relaxed) {
+                if from_hotkey && HK_HOLD.load(Ordering::Relaxed) && self.release_stop_at.is_none()
+                {
                     if physically_down {
                         self.rec_phys_seen = true;
                     }
@@ -4281,18 +4269,33 @@ static REC_TICKS: AtomicU32 = AtomicU32::new(0);
 /// 纯修饰键按下后 220ms 内若又按了别的键（Alt+Tab 等）则取消录音；
 /// 由主循环按到期时间检查，不在钩子回调里 spawn 线程（降低被系统摘钩风险）。
 static HK_OTHER_CANCEL_MS: AtomicU64 = AtomicU64::new(0);
+/// 每次热键按下（新录音）自增的代号：防止延迟的 CancelRec 误杀下一段录音。
+static HK_REC_ID: AtomicU64 = AtomicU64::new(0);
+/// 本次“取消候选”所属的录音代号（只在按下后 220ms 组合键窗口内被标记）。
+static HK_OTHER_REC_ID: AtomicU64 = AtomicU64::new(0);
+/// 窗口外的其他键每次录音只记一行日志（用于追 F5 等来源），不影响录音。
+static HK_OTHER_OUTSIDE_LOGGED: AtomicBool = AtomicBool::new(false);
 static HK_T0: OnceLock<std::time::Instant> = OnceLock::new();
 
 /// SayAll 模式镜像（配置）：监听线程只读原子，不锁 cfg。
 pub(crate) static SAYALL_MODE: AtomicBool = AtomicBool::new(false);
 pub(crate) static SAYALL_GEN: AtomicU64 = AtomicU64::new(0);
-pub(crate) static SAYALL_REC_TOKEN: AtomicU64 = AtomicU64::new(0);
 
 fn hk_now_ms() -> u64 {
     HK_T0
         .get_or_init(std::time::Instant::now)
         .elapsed()
         .as_millis() as u64
+}
+
+/// 其他键只在“热键按下后 220ms 的组合键窗口内”才算取消候选；窗口外一律不影响录音。
+fn other_key_marks_cancel(is_down: bool, hk_down: bool, now_ms: u64, deadline_ms: u64) -> bool {
+    is_down && hk_down && deadline_ms != 0 && now_ms <= deadline_ms
+}
+
+/// 松开时是否走取消：仅 modifier-only 热键 + 窗口内标记过其他键。
+fn should_cancel_on_up(modifier_only: bool, other_key: bool) -> bool {
+    modifier_only && other_key
 }
 /// 钩子日志走独立线程：低层钩子回调里绝不能同步开文件写盘（会超 LowLevelHooksTimeout
 /// 被系统静默摘钩），这里只做一次 try_send。
@@ -4430,12 +4433,25 @@ unsafe extern "system" fn kbd_proc(
             };
         }
         if vk != target {
-            // 纯修饰键热键（如左 Alt）开始录音后，若 220ms 内又按了别的键
-            // （Alt+Tab、Alt+菜单字母等），标记并在定时器里取消，避免系统快捷键误触发识别。
-            if is_down && HK_DOWN.load(AO::Relaxed) {
-                if !HK_OTHER_KEY.swap(true, AO::SeqCst) {
+            // 纯修饰键热键（如右 Alt）开始录音后，只有“按下后 220ms 内”的其他键才算
+            // 组合键候选（Alt+Tab、Alt+菜单字母等）；长录音中途的任何按键只放行，不影响录音。
+            let down_during = is_down && HK_DOWN.load(AO::Relaxed);
+            let deadline = HK_OTHER_CANCEL_MS.load(AO::SeqCst);
+            if down_during {
+                // kb.flags.0 & 0x10 = LLKHF_INJECTED：区分实体按键与软件模拟（追 F5 来源用）。
+                let injected = (kb.flags.0 & 0x10) != 0;
+                if other_key_marks_cancel(is_down, true, hk_now_ms(), deadline) {
+                    if !HK_OTHER_KEY.swap(true, AO::SeqCst) {
+                        HK_OTHER_REC_ID.store(HK_REC_ID.load(AO::SeqCst), AO::SeqCst);
+                        hook_log(format!(
+                            "[hotkey] 录音中按下其他键 vk=0x{vk:02X} scan=0x{:02X} injected={injected}（组合键窗口内，标记取消候选）",
+                            kb.scanCode
+                        ));
+                    }
+                } else if !HK_OTHER_OUTSIDE_LOGGED.swap(true, AO::SeqCst) {
                     hook_log(format!(
-                        "[hotkey] 录音中按下其他键 vk=0x{vk:02X}（标记为取消候选）"
+                        "[hotkey] 录音中按下其他键 vk=0x{vk:02X} scan=0x{:02X} injected={injected}（窗口外，忽略，不影响录音）",
+                        kb.scanCode
                     ));
                 }
             }
@@ -4469,7 +4485,9 @@ unsafe extern "system" fn kbd_proc(
                         };
                     }
                 }
+                HK_REC_ID.fetch_add(1, AO::SeqCst);
                 HK_OTHER_KEY.store(false, AO::SeqCst);
+                HK_OTHER_OUTSIDE_LOGGED.store(false, AO::SeqCst);
                 HK_OTHER_CANCEL_MS.store(0, AO::SeqCst);
                 hook_log(format!(
                     "[hotkey] DOWN vk=0x{vk:02X} hold={} modifier_only={}",
@@ -4504,9 +4522,13 @@ unsafe extern "system" fn kbd_proc(
             ));
             if was_down && HK_HOLD.load(AO::Relaxed) {
                 if let Some(tx) = HK_TX.get() {
-                    let cmd = if HK_MODIFIER_ONLY.load(AO::Relaxed) && HK_OTHER_KEY.load(AO::SeqCst)
-                    {
-                        Cmd::CancelRec
+                    let cmd = if should_cancel_on_up(
+                        HK_MODIFIER_ONLY.load(AO::Relaxed),
+                        HK_OTHER_KEY.load(AO::SeqCst),
+                    ) {
+                        Cmd::CancelRec {
+                            rec_id: HK_OTHER_REC_ID.load(AO::SeqCst),
+                        }
                     } else {
                         // 抬起不直接停：先进松开确认窗口（StartRec 的窗口内再按下会取消停止）。
                         Cmd::ReleaseRec
@@ -6229,11 +6251,13 @@ fn asr_queue_worker(
                 let _ = tx.send(Cmd::Eval(js));
             }
             Err(e) => {
+                let silent = is_silent_utterance(&e);
                 let msg = format!("{e}");
                 let _ = tx.send(Cmd::UtteranceError {
                     seq: u.seq,
                     msg,
                     from_queue: true,
+                    silent,
                 });
             }
         }
@@ -6269,6 +6293,28 @@ fn wait_stream_final(
     }
 }
 
+/// 极短且无预览字的轻触（如 290ms 轻碰）：结果为空时静默忽略，不弹红字也不回退 CPU 白等。
+/// 只看有效声段（active/voiced），不看总录音时长（长按里带一段极小噪声/语气也照样静默）。
+fn tiny_silent_utterance(preview_chars: usize, voiced_ms: u32, active_ms: u32) -> bool {
+    preview_chars == 0 && voiced_ms < 400 && active_ms <= 600
+}
+
+/// 静默忽略标记：只落日志并复位 UI，不弹红字（极短误触/无声/空结果）。
+#[derive(Debug)]
+struct SilentUtterance(&'static str);
+impl std::fmt::Display for SilentUtterance {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+impl std::error::Error for SilentUtterance {}
+fn silent_utterance(reason: &'static str) -> anyhow::Error {
+    anyhow::Error::new(SilentUtterance(reason))
+}
+fn is_silent_utterance(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<SilentUtterance>().is_some()
+}
+
 /// 离线定稿是否把音频裁到 VAD 语音段：流式已出字、短促旁路放行或短录音都不裁；
 /// 只有长录音且 VAD 有 ≥1s 的明确浊音才裁，避免低电平/底噪偏高时 voiced 只框到
 /// 几百毫秒、把整段话裁没（吞字）。
@@ -6295,6 +6341,27 @@ fn should_trim_offline(
 /// 离线定稿结果是否明显比预览短（疑似吞字）：明显短就拒绝，回退到流式/预览。
 fn offline_result_too_short(final_chars: usize, preview_chars: usize) -> bool {
     preview_chars >= 4 && final_chars + 2 < preview_chars
+}
+
+/// 长句（≥8s）且预览已经出字可用：直接走流式终稿快出（不再等离线 Qwen 1–1.5s）。
+const FAST_STREAM_MIN_MS: u64 = 8_000;
+fn fast_stream_eligible(
+    preview_mode: bool,
+    preview_usable: bool,
+    audio_ms: u64,
+    engine: &str,
+) -> bool {
+    preview_mode && preview_usable && audio_ms >= FAST_STREAM_MIN_MS && engine == "qwen"
+}
+
+/// 离线 Qwen 拒稿（空/过短）时把当前句音频留样到 data/rejected-<seq>.wav（本机观察用，不进 Git）。
+fn keep_rejected_sample(root: &std::path::Path, seq: u64) {
+    let dir = root.join("data");
+    let src = dir.join("last.wav");
+    let dst = dir.join(format!("rejected-{seq}.wav"));
+    if src.exists() && !dst.exists() {
+        let _ = std::fs::copy(&src, &dst);
+    }
 }
 
 fn process_utterance(
@@ -6344,7 +6411,18 @@ fn process_utterance(
     );
     let rescue = vad::preview_rescue(preview_text, gate.peak);
     if !gate.accepted && !rescue {
-        anyhow::bail!("没收到声音 · 说话时间太短");
+        let _ = append_log(
+            &root,
+            &format!(
+                "[{}] [utterance] silent ignore no-voice (active={}ms voiced={}ms peak={:.4} preview={}字)",
+                now_cn().0,
+                gate.active_ms,
+                gate.voiced_ms,
+                gate.peak,
+                preview_chars
+            ),
+        );
+        return Err(silent_utterance("no-voice"));
     }
     if !gate.accepted {
         let _ = append_log(
@@ -6364,14 +6442,22 @@ fn process_utterance(
         s16_full.as_slice()
     };
     if s16.is_empty() {
-        anyhow::bail!("没收到声音 · 说话时间太短");
+        return Err(silent_utterance("empty-audio"));
     }
     let audio_ms = s16.len() as u64 * 1000 / 16000;
     check_cancel()?;
     let offline_engine = cfg_snapshot.settings.engine.clone();
     let caps_pre = asr::caps(&offline_engine);
     let budget_ms = offline_final_budget_ms();
-    let offline_eligible = budget_ms > 0
+    let preview_mode_now =
+        cfg_snapshot.settings.desktop_preview && cfg_snapshot.settings.out == "clip";
+    let preview_usable = preview_chars >= 10 && !asr::degenerate(preview_text.trim());
+    let fast_stream_pre =
+        fast_stream_eligible(preview_mode_now, preview_usable, audio_ms, &offline_engine);
+    // 快出通道：长句且预览可用时不等离线 Qwen（否则 10–20s 句松手后要等 1–1.5s）；
+    // 直接等流式终稿（≤500ms），拿不到再用预览文本兜底，不进 CPU recognize_full。
+    let offline_eligible = !fast_stream_pre
+        && budget_ms > 0
         && matches!(offline_engine.as_str(), "sensevoice" | "qwen" | "firered")
         && (caps_pre.max_ms == 0 || audio_ms <= caps_pre.max_ms as u64)
         && crate::download::find_model(&offline_engine, &model_dir).is_some();
@@ -6423,16 +6509,18 @@ fn process_utterance(
     } else {
         None
     };
-    // 流式终稿通常松手后几十毫秒内进槽；给 250ms，拿不到才退回离线识别。
+    // 流式终稿通常松手后几十毫秒内进槽；快出句给 500ms，其余 250ms，拿不到才退回离线识别。
+    let wait_ms: u64 = if fast_stream_pre { 500 } else { 250 };
     let stream_start = std::time::Instant::now();
     let stream_final = match &final_slot {
-        Some(slot) => wait_stream_final(slot, preview_seq, std::time::Duration::from_millis(250)),
+        Some(slot) => {
+            wait_stream_final(slot, preview_seq, std::time::Duration::from_millis(wait_ms))
+        }
         None => None,
     };
     let stream_ms = stream_start.elapsed().as_millis() as u64;
     let asr = asr::Asr::locate(&sh.program_root, &model_dir, &cfg_snapshot.settings.engine)?;
     let caps = asr::caps(&cfg_snapshot.settings.engine);
-    let preview_usable = preview_chars >= 10 && !asr::degenerate(preview_text.trim());
     let long_result = if let Some(rx) = long_rx {
         let mut parts = Vec::new();
         let mut done = false;
@@ -6487,8 +6575,6 @@ fn process_utterance(
     let mut ts: Vec<f32> = Vec::new();
     let mut ms = 0u64;
     let mut offline_used = false;
-    let preview_mode_now =
-        cfg_snapshot.settings.desktop_preview && cfg_snapshot.settings.out == "clip";
     if offline_req.is_some() && preview_mode_now {
         let _ = sh.tx_cmd.send(Cmd::Bar {
             st: "busy".into(),
@@ -6533,6 +6619,7 @@ fn process_utterance(
                 let final_chars = txt.text.chars().filter(|c| !c.is_whitespace()).count();
                 if offline_result_too_short(final_chars, preview_chars) {
                     // 离线结果比预览少太多，多半是音频被裁短/识别退化；别用它覆盖预览，走回退。
+                    keep_rejected_sample(&root, preview_seq);
                     let _ = append_log(
                         &root,
                         &format!(
@@ -6568,6 +6655,7 @@ fn process_utterance(
                 }
             }
             Ok(compute::FinalReply::Ok { .. }) => {
+                keep_rejected_sample(&root, preview_seq);
                 let _ = append_log(
                     &root,
                     &format!(
@@ -6650,6 +6738,31 @@ fn process_utterance(
                     audio_ms
                 ),
             );
+        } else if fast_stream_pre {
+            // 长句快出通道：流式终稿 500ms 没进槽 → 用预览文本兜底，绝不掉进 CPU Qwen 长时间等待。
+            raw = preview_text.trim().to_string();
+            tokens = Vec::new();
+            ts = Vec::new();
+            ms = 0;
+            let _ = append_log(
+                &root,
+                &format!(
+                    "[{}] [asr] skip engine=qwen audio={}ms fallback=preview-fast (fast-stream miss)",
+                    now_cn().0,
+                    audio_ms
+                ),
+            );
+        } else if tiny_silent_utterance(preview_chars, gate.voiced_ms, gate.active_ms) {
+            let _ = append_log(
+                &root,
+                &format!(
+                    "[{}] [asr] silent ignore tiny/quiet empty audio={}ms voiced={}ms (skip CPU fallback)",
+                    now_cn().0,
+                    audio_ms,
+                    gate.voiced_ms
+                ),
+            );
+            return Err(silent_utterance("tiny-empty"));
         } else {
             let _ = append_log(
                 &root,
@@ -6691,6 +6804,18 @@ fn process_utterance(
         tokens.clear();
         ts.clear();
     } else if bad {
+        if tiny_silent_utterance(preview_chars, gate.voiced_ms, gate.active_ms) {
+            let _ = append_log(
+                &root,
+                &format!(
+                    "[{}] [asr] silent ignore tiny/quiet degenerate audio={}ms voiced={}ms",
+                    now_cn().0,
+                    audio_ms,
+                    gate.voiced_ms
+                ),
+            );
+            return Err(silent_utterance("tiny-bad"));
+        }
         match asr::Asr::locate(&sh.program_root, &model_dir, "sensevoice")
             .and_then(|fb| fb.recognize_full(&wav))
         {
@@ -6717,10 +6842,25 @@ fn process_utterance(
             }
         }
         if asr::degenerate(&raw) {
+            if tiny_silent_utterance(preview_chars, gate.voiced_ms, gate.active_ms) {
+                return Err(silent_utterance("tiny-bad"));
+            }
             anyhow::bail!("没听清 · 再说一遍");
         }
     }
     if raw.trim().is_empty() {
+        if tiny_silent_utterance(preview_chars, gate.voiced_ms, gate.active_ms) {
+            let _ = append_log(
+                &root,
+                &format!(
+                    "[{}] [asr] silent ignore tiny/quiet empty audio={}ms voiced={}ms",
+                    now_cn().0,
+                    audio_ms,
+                    gate.voiced_ms
+                ),
+            );
+            return Err(silent_utterance("tiny-empty"));
+        }
         let _ = append_log(
             &root,
             &format!("[{}] 模型无输出（有电平但没听清），未上屏", now_cn().0),
@@ -6737,6 +6877,9 @@ fn process_utterance(
                 gate.voiced_ms
             ),
         );
+        if tiny_silent_utterance(preview_chars, gate.voiced_ms, gate.active_ms) {
+            return Err(silent_utterance("tiny-filler"));
+        }
         anyhow::bail!("没听清 · 再说一遍");
     }
     let opts = textnorm::Opts {
@@ -6984,7 +7127,53 @@ mod tests {
         assert!(!should_schedule_release_stop(false, true));
         assert!(!should_schedule_release_stop(true, false));
         assert!(!should_schedule_release_stop(false, false));
-        // 确认窗必须大于 0（否则等于立刻停），且不应过长（避免可感知延迟）
-        assert!(RELEASE_CONFIRM_MS >= 60 && RELEASE_CONFIRM_MS <= 250);
+        // 2026-12-21 00:57 用户再调：松开确认窗=1 秒左右的防抖/续说窗口
+        assert!(RELEASE_CONFIRM_MS >= 500 && RELEASE_CONFIRM_MS <= 1500);
+    }
+
+    #[test]
+    fn other_key_only_cancels_inside_initial_combo_window() {
+        // 按下右 Alt 后 220ms 内按到别的键 → 取消候选（Alt+Tab 等组合键）
+        assert!(other_key_marks_cancel(true, true, 100, 220));
+        assert!(other_key_marks_cancel(true, true, 220, 220)); // 边界含
+                                                               // 窗口外（长录音第 3 秒才按 F5 等）→ 不算取消候选
+        assert!(!other_key_marks_cancel(true, true, 221, 220));
+        assert!(!other_key_marks_cancel(true, true, 3000, 220));
+        // 没有窗口（非 modifier-only / 未按下热键 / 已抬起）→ 永不标记
+        assert!(!other_key_marks_cancel(true, true, 100, 0));
+        assert!(!other_key_marks_cancel(false, true, 100, 220));
+        assert!(!other_key_marks_cancel(true, false, 100, 220));
+        // 松开时只有 modifier-only 且窗口内标记过才取消
+        assert!(should_cancel_on_up(true, true));
+        assert!(!should_cancel_on_up(true, false));
+        assert!(!should_cancel_on_up(false, true));
+        assert!(!should_cancel_on_up(false, false));
+    }
+
+    #[test]
+    fn fast_stream_eligible_table() {
+        // 长句（≥8s）+ 预览可用 + preview 模式 + qwen → 走流式终稿快出
+        assert!(fast_stream_eligible(true, true, 8_000, "qwen"));
+        assert!(fast_stream_eligible(true, true, 16_000, "qwen"));
+        // 短句、预览不可用、非 preview 模式、非 qwen → 维持原离线定稿
+        assert!(!fast_stream_eligible(true, true, 7_999, "qwen"));
+        assert!(!fast_stream_eligible(true, false, 16_000, "qwen"));
+        assert!(!fast_stream_eligible(false, true, 16_000, "qwen"));
+        assert!(!fast_stream_eligible(true, true, 16_000, "sensevoice"));
+        assert!(!fast_stream_eligible(true, true, 16_000, "firered"));
+    }
+
+    #[test]
+    fn tiny_silent_utterance_table() {
+        // 2026-12-19 现场：290ms 低电平轻触（preview=0, voiced=290, active=290）→ 静默忽略
+        assert!(tiny_silent_utterance(0, 290, 290));
+        assert!(tiny_silent_utterance(0, 390, 500));
+        // 浊音够长 / 有效段更长 / 有预览字 → 不是 tiny（结果为空仍按正常错误或正常输出）
+        assert!(!tiny_silent_utterance(0, 440, 500));
+        assert!(!tiny_silent_utterance(0, 760, 770));
+        assert!(!tiny_silent_utterance(0, 400, 500));
+        assert!(!tiny_silent_utterance(0, 300, 700));
+        assert!(!tiny_silent_utterance(1, 100, 300));
+        assert!(!tiny_silent_utterance(5, 0, 300));
     }
 }

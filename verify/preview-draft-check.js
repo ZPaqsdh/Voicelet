@@ -81,10 +81,10 @@ function connect(url) {
 
     const result = {
       ok: before.text === '前' && before.state === 'finalizing' &&
-        draft.text === '前文很好，今天天气不错' && draft.meta === '快速结果 · 正在校对…' && draft.state === 'finalizing' &&
+        draft.text === '前文很好，今天天气不错' && draft.meta === '' && draft.state === 'finalizing' &&
         final.text === '千问很好，今天天气不错。' && final.state === 'correcting' && final.old === 1 &&
         late.text === '千问很好，今天天气不错。' && late.state === 'correcting' &&
-        noPartial.text === '无 partial 也有草稿' && noPartial.meta === '快速结果 · 正在校对…' && noPartial.state === 'finalizing',
+        noPartial.text === '无 partial 也有草稿' && noPartial.meta === '' && noPartial.state === 'finalizing',
       before, draft, final, late, noPartial,
     };
     fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify(result, null, 2));

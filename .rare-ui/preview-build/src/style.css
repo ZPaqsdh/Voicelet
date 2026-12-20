@@ -1,0 +1,100 @@
+/* Tailwind v4：只要 theme + utilities，不引入 preflight，避免重置 preview.html 既有自绘样式。
+   组件的工具类在 @layer utilities 里；下面的预览专属规则不放入 layer，天然压过工具类。 */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+@source "../vendor/components/ui/streaming-response.tsx";
+@source "./main.tsx";
+
+/* ---- 预览框流式文字：宿主根保持原预览的 13.5px / 1.65 行高与 pre-wrap 断行 ---- */
+.pv-stream {
+    display: block;
+    font-size: 13.5px;
+    line-height: 1.65;
+    color: inherit;
+}
+.pv-stream > div {
+    display: block;
+    gap: 0;
+}
+.pv-plain {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: normal;
+}
+.pv-stream p {
+    margin: 0;
+}
+
+/* ---- 末尾最新字分层（由组件按可见字符从后往前计数加类） ---- */
+.pv-w {
+    display: inline;
+}
+.pv-space {
+    white-space: pre-wrap;
+}
+
+/* 最新 2 字：高斯模糊（新字入场由 5px 渐清到 1.4px 稳态；滑出窗口即恢复清晰） */
+.pv-tail-blur {
+    filter: blur(1.4px);
+    transition: filter 0.22s ease;
+}
+
+/* 最新 3 字：轻微抖动（只抖这 3 字，位移不超过 0.6px、旋转不超过 0.7°） */
+.pv-tail-jit {
+    will-change: transform;
+}
+.pv-jit {
+    display: inline-block;
+    animation: pv-jit 0.46s ease-in-out infinite;
+}
+@keyframes pv-jit {
+    0%, 100% { transform: translate(0, 0) rotate(0deg); }
+    25% { transform: translate(0.42px, 0.55px) rotate(-0.7deg); }
+    50% { transform: translate(-0.35px, -0.5px) rotate(0.6deg); }
+    75% { transform: translate(0.35px, -0.3px) rotate(-0.4deg); }
+}
+
+/* 最新 5 字：加粗（视觉加粗：描边不占排版宽度，不重排旧字） */
+.pv-tail-bold {
+    -webkit-text-stroke: 0.7px currentColor;
+}
+
+/* 纠错高亮（沿用原预览的自绘样式）：热词修正常亮 / 弱纠错虚线下划线 */
+.pv-hot {
+    color: var(--amber);
+    background: var(--amber-bg);
+    border-radius: 3px;
+    box-shadow: 0 0 0 1px var(--amber-bg);
+}
+.pv-weak {
+    text-decoration: underline;
+    text-decoration-style: dotted;
+    text-underline-offset: 3px;
+    text-decoration-color: var(--weak);
+}
+
+/* 圆点光标：prefers-reduced-motion 由 Tailwind 的 motion-safe 处理；html.reduce-motion（应用内开关）在此处理 */
+html.reduce-motion .pv-caret {
+    animation: none !important;
+}
+html.reduce-motion .pv-jit {
+    animation: none !important;
+}
+html.reduce-motion .pv-tail-blur {
+    filter: none !important;
+    transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pv-jit {
+        animation: none !important;
+    }
+    .pv-tail-blur {
+        filter: none !important;
+        transition: none !important;
+    }
+}

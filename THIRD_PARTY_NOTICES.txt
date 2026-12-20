@@ -13,7 +13,12 @@ Voicelet 的代码以 Apache-2.0 发布。下面列出运行时二进制和 Rust
 
 模型不随安装包分发，首次启动按需下载；SenseVoice / Qwen3-ASR / FireRedASR2 各自保留上游模型许可证，使用前请核对模型卡。
 
-Rare UI 仅作为视觉与动效参考，未移植源码；其许可证为 MIT + Commons Clause + 署名要求。
+## Rare UI
+
+预览框流式文字使用 Rare UI（https://rareui.com）原版 `streaming-response` 组件源码（pin `4cf2ea3`），
+经必要修改（纯文本逐字流式、实时同步、末尾最新 2/3/5 字分层、纠错高亮、减少动效）。
+许可证：MIT + Commons Clause + Attribution；原许可证、版权声明与来源见项目 `.rare-ui/rare-ui/LICENSE`、
+`ATTRIBUTION.md`、`SOURCE.json` 及 `.rare-ui/preview-build/`。主界面其余自绘部分仅参考其视觉与动效语言。
 
 ## Rust crates
 

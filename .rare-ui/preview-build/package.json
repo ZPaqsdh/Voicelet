@@ -1,0 +1,24 @@
+{
+  "name": "voicelet-preview-stream",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Voicelet 预览框流式文字：打包接入 Rare UI 原版 streaming-response 原组件源码（React + Tailwind + Motion），产物内联进 app/ui/preview.html",
+  "scripts": {
+    "build": "vite build && node scripts/inline-into-preview.mjs"
+  },
+  "dependencies": {
+    "clsx": "2.1.1",
+    "lucide-react": "1.94.0",
+    "motion": "15.0.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwind-merge": "3.7.3"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@vitejs/plugin-react": "6.3.1",
+    "tailwindcss": "4.3.5",
+    "vite": "8.4.4"
+  }
+}

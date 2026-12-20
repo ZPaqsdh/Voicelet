@@ -489,6 +489,13 @@ fn live_worker(
     ctrl_rx: Receiver<LiveCmd>,
     final_slot: Arc<Mutex<Option<StreamFinal>>>,
 ) {
+    // 弹幕线程优先于普通后台工作，减少被系统调度/GPU收尾抢占导致的吐字停顿。
+    unsafe {
+        use windows::Win32::System::Threading::{
+            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL,
+        };
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    }
     let asr = match LiveAsr::load(&root, &model_dir) {
         Ok(a) => {
             let _ = tx.send(crate::Cmd::PreviewEngine {
@@ -517,6 +524,8 @@ fn live_worker(
     let mut first_chunk_ms: Option<u128> = None;
     let mut first_text_ms: Option<u128> = None;
     let mut last_beat = Instant::now();
+    let mut perf_push_max: u64 = 0;
+    let mut perf_part_max: u64 = 0;
     loop {
         // 先处理 Start/Stop，再喂音频。快速“停-再按”时，新 seq 的
         // 音频只能进新 stream，不能把旧 stream 的尾巴和新句开头混在一起。
@@ -608,17 +617,20 @@ fn live_worker(
                             );
                         }
                         audio_ms += (chunk.samples.len() as u64 * 1000) / u64::from(rate.max(1));
+                        let t_push = Instant::now();
                         asr.push(st, rate, &chunk.samples);
+                        perf_push_max = perf_push_max.max(t_push.elapsed().as_millis() as u64);
                     }
                     Err(TryRecvError::Empty) | Err(TryRecvError::Disconnected) => break,
                 }
             }
-            if got {
+            // 首字前每次都取结果（保首字延迟）；首字后最多约 14 次/秒再解析 JSON，
+            // 避免长句里每次都整段 result_json+serde 解析拖慢解码循环。
+            if got && (first_text_ms.is_none() || last_at.elapsed() >= Duration::from_millis(70)) {
+                let t_part = Instant::now();
                 let part = asr.partial_result(st);
-                if !part.text.is_empty()
-                    && part.text != last_text
-                    && last_at.elapsed() >= Duration::from_millis(70)
-                {
+                perf_part_max = perf_part_max.max(t_part.elapsed().as_millis() as u64);
+                if !part.text.is_empty() && part.text != last_text {
                     if first_text_ms.is_none() {
                         first_text_ms = Some(rec_start_at.elapsed().as_millis());
                         let _ = crate::append_log(
@@ -649,12 +661,16 @@ fn live_worker(
                 let _ = crate::append_log(
                     &root,
                     &format!(
-                        "[{}] [stream] heartbeat seq={seq} audio={}ms last_text={}ms ago",
+                        "[{}] [stream] heartbeat seq={seq} audio={}ms last_text={}ms ago push_max={}ms part_max={}ms",
                         crate::now_cn().0,
                         audio_ms,
-                        last_at.elapsed().as_millis()
+                        last_at.elapsed().as_millis(),
+                        perf_push_max,
+                        perf_part_max
                     ),
                 );
+                perf_push_max = 0;
+                perf_part_max = 0;
             }
         }
         let wait = if stream.is_some() {
