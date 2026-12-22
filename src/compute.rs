@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use voicelet_gpu::service::GpuReply;
 
-pub use voicelet_gpu::service::{GpuPipeline, GpuState, GpuStatus};
+pub use voicelet_gpu::service::{GpuPipeline, GpuState};
 
 use crate::offline_worker;
 
@@ -111,14 +111,14 @@ impl FinalRx {
     }
 }
 
-/// 本句是否尝试 GPU：仅 Qwen3-ASR 有 GPU 引擎，且 GPU 线程已就绪。
+/// 本句是否尝试 GPU：引擎能力表 gpu=true（当前仅 Qwen3-ASR）且 GPU 线程已就绪。
 pub fn use_gpu(compute: &str, engine: &str, gpu_ready: bool) -> bool {
-    compute != "cpu" && engine == "qwen" && gpu_ready
+    compute != "cpu" && crate::download::supports_gpu(engine) && gpu_ready
 }
 
 /// 设置/引擎是否允许启用 GPU（决定预热与惰性加载）。
 pub fn gpu_allowed(compute: &str, engine: &str) -> bool {
-    compute != "cpu" && engine == "qwen"
+    compute != "cpu" && crate::download::supports_gpu(engine)
 }
 
 /// 在模型根目录里找到引擎对应的模型子目录，再请求 GPU 预加载；找不到模型就卸载待机。

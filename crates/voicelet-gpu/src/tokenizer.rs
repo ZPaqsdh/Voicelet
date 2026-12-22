@@ -168,7 +168,7 @@ impl Tokenizer {
                     .merges
                     .get(&(symbols[i].clone(), symbols[i + 1].clone()))
                 {
-                    if best.map_or(true, |(r, _)| rank < r) {
+                    if best.is_none_or(|(r, _)| rank < r) {
                         best = Some((rank, i));
                     }
                 }
@@ -279,8 +279,8 @@ fn is_letter_cp(cp: u32) -> bool {
     match cp {
         0x00C0..=0x00D6 | 0x00D8..=0x00F6 | 0x00F8..=0x00FF => true,
         0x0100..=0x017F | 0x0180..=0x024F | 0x1E00..=0x1EFF => true,
-        0x0370..=0x03FF | 0x0400..=0x052F => true,
-        0x0590..=0x05FF | 0x0600..=0x06FF => true,
+        0x0370..=0x052F => true,
+        0x0590..=0x06FF => true,
         0x0900..=0x097F => true,
         0x3040..=0x30FF => true,
         0x3400..=0x4DBF | 0x4E00..=0x9FFF => true,

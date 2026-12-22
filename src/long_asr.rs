@@ -2,7 +2,9 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::time::Duration;
 
-use crate::asr::{self, Asr, Part, Recognition};
+#[cfg(test)]
+use crate::asr::Recognition;
+use crate::asr::{self, Asr, Part};
 use crate::audio::AudioChunk;
 use crate::vad;
 

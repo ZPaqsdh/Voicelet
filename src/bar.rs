@@ -329,7 +329,7 @@ fn ensure_mouse_hook() {
             MOUSE_HOOK.store(h.0 as isize, Ordering::SeqCst);
         }
         Err(e) => {
-            let _ = eprintln!("鼠标钩子安装失败: {e}");
+            eprintln!("鼠标钩子安装失败: {e}");
             if let Ok(g) = STOP_TX.lock() {
                 if let Some(tx) = g.as_ref() {
                     let _ = tx.send(crate::Cmd::Log(format!("鼠标钩子安装失败: {e}")));

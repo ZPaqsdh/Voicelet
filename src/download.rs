@@ -21,6 +21,8 @@ const CURL_SPEED_TIME: &str = "30";
 pub struct ModelSpec {
     pub engine: &'static str,
     pub name: &'static str,
+    /// 是否有自研 GPU 引擎（当前只有 Qwen3-ASR 0.6B；其余始终 CPU）
+    pub gpu: bool,
     pub url: &'static str,
     pub archive: &'static str,
     pub bytes: u64,
@@ -38,6 +40,7 @@ pub struct ModelSpec {
 pub const SENSEVOICE_SPEC: ModelSpec = ModelSpec {
     engine: "sensevoice",
     name: "SenseVoice-Small",
+    gpu: false,
     url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09.tar.bz2",
     archive: "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09.tar.bz2",
     bytes: 165_783_878,
@@ -51,6 +54,7 @@ pub const SENSEVOICE_SPEC: ModelSpec = ModelSpec {
 pub const QWEN_SPEC: ModelSpec = ModelSpec {
     engine: "qwen",
     name: "Qwen3-ASR-0.6B",
+    gpu: true,
     url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25.tar.bz2",
     archive: "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25.tar.bz2",
     bytes: 878_702_423,
@@ -73,6 +77,7 @@ pub const QWEN_SPEC: ModelSpec = ModelSpec {
 pub const PREVIEW_SPEC: ModelSpec = ModelSpec {
     engine: "preview",
     name: "流式预览模型（中英 · 低延迟）",
+    gpu: false,
     url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-x-asr-160ms-streaming-zipformer-transducer-zh-en-int8-2026-06-05.tar.bz2",
     archive: "sherpa-onnx-x-asr-160ms-streaming-zipformer-transducer-zh-en-int8-2026-06-05.tar.bz2",
     bytes: 134_370_008,
@@ -91,6 +96,7 @@ pub const PREVIEW_SPEC: ModelSpec = ModelSpec {
 pub const FIRERED_SPEC: ModelSpec = ModelSpec {
     engine: "firered",
     name: "FireRedASR2-CTC",
+    gpu: false,
     url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-fire-red-asr2-ctc-zh_en-int8-2026-02-25.tar.bz2",
     archive: "sherpa-onnx-fire-red-asr2-ctc-zh_en-int8-2026-02-25.tar.bz2",
     bytes: 520_516_278,
@@ -109,6 +115,11 @@ pub fn spec(engine: &str) -> Option<&'static ModelSpec> {
         "preview" => Some(&PREVIEW_SPEC),
         _ => None,
     }
+}
+
+/// 该引擎是否有可用的自研 GPU 管线；GPU 路由与界面都从这一处能力位读。
+pub fn supports_gpu(engine: &str) -> bool {
+    spec(engine).map(|s| s.gpu).unwrap_or(false)
 }
 
 #[derive(Debug, Serialize, Clone)]

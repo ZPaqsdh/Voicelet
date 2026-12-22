@@ -128,7 +128,9 @@ pub fn read_f32_tensor(t: &TensorRef, file: &mut File) -> Result<Vec<f32>> {
                 bail!("f32 tensor raw length {} not divisible by 4", raw.len());
             }
             Ok(raw
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
                 .collect())
         }
@@ -143,7 +145,9 @@ pub fn read_i32_tensor(t: &TensorRef, file: &mut File) -> Result<Vec<i32>> {
         TensorData::RawFile { .. } | TensorData::OwnedRaw(_) => {
             let raw = read_raw_tensor(t, file)?;
             Ok(raw
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]))
                 .collect())
         }
@@ -313,7 +317,7 @@ impl StreamingReader {
                 (4, 2) => {
                     let len = self.read_varint()?;
                     let bytes = self.read_exact_vec(len)?;
-                    for c in bytes.chunks_exact(4) {
+                    for c in bytes.as_chunks::<4>().0 {
                         f32v.push(f32::from_le_bytes([c[0], c[1], c[2], c[3]]));
                     }
                 }
@@ -524,7 +528,7 @@ fn parse_tensor_slice(bytes: &[u8]) -> Result<(String, TensorRef)> {
                 let (len, u) = decode_varint(&bytes[i..])?;
                 i += u;
                 let end = i + len as usize;
-                for c in bytes[i..end].chunks_exact(4) {
+                for c in bytes[i..end].as_chunks::<4>().0 {
                     f32v.push(f32::from_le_bytes([c[0], c[1], c[2], c[3]]));
                 }
                 i = end;

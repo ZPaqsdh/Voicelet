@@ -12,7 +12,7 @@ fn op_gemm_vec(arena: &mut ParamsArena, pass: &mut wgpu::ComputePass<'_>, k: &Ke
     let off = arena.push(&p)?;
     pass.set_pipeline(&k.pipeline);
     pass.set_bind_group(0, bg, &[off]);
-    pass.dispatch_workgroups((p.n + 3) / 4, 1, 1);
+    pass.dispatch_workgroups(p.n.div_ceil(4), 1, 1);
     Ok(())
 }
 
@@ -20,7 +20,7 @@ fn op_gemm_batch(arena: &mut ParamsArena, pass: &mut wgpu::ComputePass<'_>, k: &
     let off = arena.push(&p)?;
     pass.set_pipeline(&k.pipeline);
     pass.set_bind_group(0, bg, &[off]);
-    pass.dispatch_workgroups((p.n + 3) / 4, (p.batch + 7) / 8, 1);
+    pass.dispatch_workgroups(p.n.div_ceil(4), p.batch.div_ceil(8), 1);
     Ok(())
 }
 
@@ -84,7 +84,7 @@ fn op_silu(arena: &mut ParamsArena, pass: &mut wgpu::ComputePass<'_>, k: &Kernel
     let off = arena.push(&p)?;
     pass.set_pipeline(&k.pipeline);
     pass.set_bind_group(0, bg, &[off]);
-    pass.dispatch_workgroups((p.total + 255) / 256, 1, 1);
+    pass.dispatch_workgroups(p.total.div_ceil(256), 1, 1);
     Ok(())
 }
 
@@ -93,7 +93,7 @@ fn op_enc_init(arena: &mut ParamsArena, pass: &mut wgpu::ComputePass<'_>, k: &Ke
     let total = p.tokens * p.cols;
     pass.set_pipeline(&k.pipeline);
     pass.set_bind_group(0, bg, &[off]);
-    pass.dispatch_workgroups((total + 255) / 256, 1, 1);
+    pass.dispatch_workgroups(total.div_ceil(256), 1, 1);
     Ok(())
 }
 
@@ -109,7 +109,7 @@ fn op_im2col(arena: &mut ParamsArena, pass: &mut wgpu::ComputePass<'_>, k: &Kern
     let off = arena.push(&p)?;
     pass.set_pipeline(&k.pipeline);
     pass.set_bind_group(0, bg, &[off]);
-    pass.dispatch_workgroups((p.total + 255) / 256, 1, 1);
+    pass.dispatch_workgroups(p.total.div_ceil(256), 1, 1);
     Ok(())
 }
 
@@ -117,7 +117,7 @@ fn op_gemm_f32(arena: &mut ParamsArena, pass: &mut wgpu::ComputePass<'_>, k: &Ke
     let off = arena.push(&p)?;
     pass.set_pipeline(&k.pipeline);
     pass.set_bind_group(0, bg, &[off]);
-    pass.dispatch_workgroups((p.p + 15) / 16, (p.m + 15) / 16, 1);
+    pass.dispatch_workgroups(p.p.div_ceil(16), p.m.div_ceil(16), 1);
     Ok(())
 }
 
@@ -126,7 +126,7 @@ fn op_transpose(arena: &mut ParamsArena, pass: &mut wgpu::ComputePass<'_>, k: &K
     let total = p.m * p.p;
     pass.set_pipeline(&k.pipeline);
     pass.set_bind_group(0, bg, &[off]);
-    pass.dispatch_workgroups((total + 255) / 256, 1, 1);
+    pass.dispatch_workgroups(total.div_ceil(256), 1, 1);
     Ok(())
 }
 
@@ -144,9 +144,9 @@ pub fn feat_to_audio_tokens_len(feat_len: usize, chunk_size: usize) -> usize {
     let full = feat_len / chunk_size;
     let rem = feat_len % chunk_size;
     let conv3 = |n: usize| -> usize {
-        let x = (n + 1) / 2;
-        let x = (x + 1) / 2;
-        (x + 1) / 2
+        let x = n.div_ceil(2);
+        let x = x.div_ceil(2);
+        x.div_ceil(2)
     };
     let mut out = full * conv3(chunk_size);
     if rem > 0 {
@@ -248,7 +248,7 @@ impl Engine {
 
     fn run_conv_stage(&mut self, feats: &[f32], frames: usize) -> Result<(usize, usize)> {
         ensure!(frames >= 1 && feats.len() == frames * 128, "bad features len/frames");
-        let chunks = (frames + 99) / 100;
+        let chunks = frames.div_ceil(100);
         ensure!(chunks <= MAX_CONV_CHUNKS, "audio too long: {frames} frames ({} chunks)", chunks);
         let t_conv = chunks * 13;
         ensure!(t_conv <= MAX_AUDIO_TOK, "conv tokens {t_conv} exceed max");
@@ -319,7 +319,7 @@ impl Engine {
 
     fn run_encoder_stage(&mut self, valid_frames: usize) -> Result<()> {
         let t = valid_frames;
-        ensure!(t >= 1 && t <= MAX_AUDIO_TOK, "bad valid_frames {t}");
+        ensure!((1..=MAX_AUDIO_TOK).contains(&t), "bad valid_frames {t}");
         let t32 = t as u32;
         let cols = ENC_DIM as u32;
         let total_d = (t * ENC_DIM) as u32;
@@ -432,8 +432,8 @@ impl Engine {
 
     fn run_decoder_prefill(&mut self, prompt: &[u32], audio_len: usize) -> Result<Vec<f32>> {
         let s = prompt.len();
-        ensure!(s >= 1 && s <= MAX_SEQ, "prompt len {s} out of range");
-        ensure!(audio_len >= 1 && audio_len <= MAX_AUDIO_TOK, "audio_len {audio_len} out of range");
+        ensure!((1..=MAX_SEQ).contains(&s), "prompt len {s} out of range");
+        ensure!((1..=MAX_AUDIO_TOK).contains(&audio_len), "audio_len {audio_len} out of range");
         self.upload_ids(prompt);
         self.arena.reset();
         let mut enc = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("decoder-prefill") });
@@ -497,7 +497,7 @@ impl Engine {
         )?;
         op_dec_attn(
             &mut self.arena, pass, &self.kernels.dec_attn, &self.binds.dec_attn,
-            DecAttnParams { s, start_pos, layer: l as u32, max_len: MAX_SEQ as u32, scale: 0.08838834764831845, q_stride: 2048, o_stride: 2048, _pad: 0 },
+            DecAttnParams { s, start_pos, layer: l as u32, max_len: MAX_SEQ as u32, scale: 0.088_388_346, q_stride: 2048, o_stride: 2048, _pad: 0 },
         )?;
         op_quant(
             &mut self.arena, pass, &self.kernels.quant, &self.binds.dec_q_attn,
@@ -559,7 +559,7 @@ impl Engine {
         )?;
         op_dec_attn(
             &mut self.arena, pass, &self.kernels.dec_attn, &self.binds.dec_attn,
-            DecAttnParams { s: 1, start_pos: pos, layer: l as u32, max_len: MAX_SEQ as u32, scale: 0.08838834764831845, q_stride: 2048, o_stride: 2048, _pad: 0 },
+            DecAttnParams { s: 1, start_pos: pos, layer: l as u32, max_len: MAX_SEQ as u32, scale: 0.088_388_346, q_stride: 2048, o_stride: 2048, _pad: 0 },
         )?;
         op_quant(
             &mut self.arena, pass, &self.kernels.quant, &self.binds.dec_q_attn,
@@ -693,7 +693,7 @@ impl Engine {
         }
         let mut prompt = Vec::with_capacity(overhead + audio_len);
         prompt.extend_from_slice(&self.prompt_before);
-        prompt.extend(std::iter::repeat(self.audio_pad_id).take(audio_len));
+        prompt.extend(std::iter::repeat_n(self.audio_pad_id, audio_len));
         prompt.extend_from_slice(&self.prompt_after);
 
         let t_pre = Instant::now();
@@ -810,7 +810,7 @@ impl Engine {
     pub fn debug_prefill_until(&mut self, prompt: &[u32], audio_feat: &[f32], audio_len: usize, layers: usize) -> Result<Vec<f32>> {
         ensure!(audio_feat.len() == audio_len * AUDIO_DIM, "audio_feat len mismatch");
         let s = prompt.len();
-        ensure!(s >= 1 && s <= MAX_SEQ, "prompt len {s}");
+        ensure!((1..=MAX_SEQ).contains(&s), "prompt len {s}");
         self.gpu.queue.write_buffer(&self.bufs.audio_feat, 0, bytemuck::cast_slice(audio_feat));
         self.upload_ids(prompt);
         self.arena.reset();
@@ -857,7 +857,7 @@ impl Engine {
         op_k_rope(&mut self.arena, &mut pass, &self.kernels.k_rope, &self.binds.dec_k_rope,
             KRopeParams { s: s32, start_pos: 0, layer: 0, qkv_stride: 4096, k_off: 2048, v_off: 3072, w_off: a.k_norm, inv_off: self.dec_top.inv_freq, max_len: MAX_SEQ as u32, _p0: 0, _p1: 0, _p2: 0 })?;
         op_dec_attn(&mut self.arena, &mut pass, &self.kernels.dec_attn, &self.binds.dec_attn,
-            DecAttnParams { s: s32, start_pos: 0, layer: 0, max_len: MAX_SEQ as u32, scale: 0.08838834764831845, q_stride: 2048, o_stride: 2048, _pad: 0 })?;
+            DecAttnParams { s: s32, start_pos: 0, layer: 0, max_len: MAX_SEQ as u32, scale: 0.088_388_346, q_stride: 2048, o_stride: 2048, _pad: 0 })?;
         op_quant(&mut self.arena, &mut pass, &self.kernels.quant, &self.binds.dec_q_attn,
             QuantParams { total: s32 * 2048, rows: s32, cols: 2048, x_off: 0, q_off_words: 0, qm_off: qoff(1), _p0: 0, _p1: 0 })?;
         op_gemm_batch(&mut self.arena, &mut pass, &self.kernels.gemm_batch, &self.binds.dec_o.batch_bg,
@@ -893,7 +893,7 @@ impl Engine {
     pub fn debug_prefill_attn_res(&mut self, prompt: &[u32], audio_feat: &[f32], audio_len: usize, layer: usize) -> Result<Vec<f32>> {
         ensure!(audio_feat.len() == audio_len * AUDIO_DIM, "audio_feat len mismatch");
         let s = prompt.len();
-        ensure!(s >= 1 && s <= MAX_SEQ, "prompt len {s}");
+        ensure!((1..=MAX_SEQ).contains(&s), "prompt len {s}");
         ensure!(layer < DEC_LAYERS, "bad layer");
         self.gpu.queue.write_buffer(&self.bufs.audio_feat, 0, bytemuck::cast_slice(audio_feat));
         self.upload_ids(prompt);
@@ -921,7 +921,7 @@ impl Engine {
         op_k_rope(&mut self.arena, &mut pass, &self.kernels.k_rope, &self.binds.dec_k_rope,
             KRopeParams { s: s32, start_pos: 0, layer: layer as u32, qkv_stride: 4096, k_off: 2048, v_off: 3072, w_off: a.k_norm, inv_off: self.dec_top.inv_freq, max_len: MAX_SEQ as u32, _p0: 0, _p1: 0, _p2: 0 })?;
         op_dec_attn(&mut self.arena, &mut pass, &self.kernels.dec_attn, &self.binds.dec_attn,
-            DecAttnParams { s: s32, start_pos: 0, layer: layer as u32, max_len: MAX_SEQ as u32, scale: 0.08838834764831845, q_stride: 2048, o_stride: 2048, _pad: 0 })?;
+            DecAttnParams { s: s32, start_pos: 0, layer: layer as u32, max_len: MAX_SEQ as u32, scale: 0.088_388_346, q_stride: 2048, o_stride: 2048, _pad: 0 })?;
         op_quant(&mut self.arena, &mut pass, &self.kernels.quant, &self.binds.dec_q_attn,
             QuantParams { total: s32 * 2048, rows: s32, cols: 2048, x_off: 0, q_off_words: 0, qm_off: qoff(1), _p0: 0, _p1: 0 })?;
         op_gemm_batch(&mut self.arena, &mut pass, &self.kernels.gemm_batch, &self.binds.dec_o.batch_bg,

@@ -109,7 +109,7 @@ impl WhisperMel {
             .unwrap_or(1)
             .clamp(1, 8);
         if frames >= 8 && threads > 1 {
-            let chunk = (frames + threads - 1) / threads;
+            let chunk = frames.div_ceil(threads);
             std::thread::scope(|scope| {
                 let mut rest = feats.as_mut_slice();
                 let mut base = 0usize;
@@ -166,7 +166,7 @@ fn mel_scale_slaney(freq: f32) -> f32 {
     if freq <= 1000.0 {
         freq * 3.0 / 200.0
     } else {
-        15.0 + 14.545078505785561f32 * (freq / 1000.0).ln()
+        15.0 + 14.545_078_f32 * (freq / 1000.0).ln()
     }
 }
 
@@ -174,7 +174,7 @@ fn inv_mel_scale_slaney(mel: f32) -> f32 {
     if mel <= 15.0 {
         200.0 / 3.0 * mel
     } else {
-        1000.0 * ((mel - 15.0) * 0.06875177742094911f32).exp()
+        1000.0 * ((mel - 15.0) * 0.068_751_775_f32).exp()
     }
 }
 

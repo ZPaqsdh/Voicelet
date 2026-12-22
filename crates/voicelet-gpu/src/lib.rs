@@ -6,6 +6,13 @@
 //! Phase 2: [`service`] wraps the engine in an independent `voicelet-gpu`
 //! worker thread with a request/status channel API for the main app.
 
+#![allow(
+    clippy::chunks_exact_to_as_chunks,
+    clippy::needless_range_loop,
+    clippy::match_like_matches_macro,
+    clippy::no_effect
+)]
+
 pub mod engine;
 pub mod gpu;
 pub mod mel;

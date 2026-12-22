@@ -217,6 +217,7 @@ pub struct OfflineText {
     pub tokens: Vec<String>,
     pub timestamps: Vec<f32>,
     pub ms: u64,
+    #[allow(dead_code)]
     pub engine: String,
 }
 
@@ -454,7 +455,6 @@ enum Cmd {
         reply: Sender<Reply>,
     },
     Unload,
-    Shutdown,
 }
 
 pub enum Reply {
@@ -579,7 +579,6 @@ fn offline_loop(rx: Receiver<Cmd>, log_root: PathBuf) {
                     log(&log_root, "[asr] offline unload ok");
                 }
             }
-            Cmd::Shutdown => return,
         }
     }
 }

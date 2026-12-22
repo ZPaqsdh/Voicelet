@@ -305,7 +305,10 @@ impl PackBuilder {
             k == expect_in && n == expect_out,
             "{w_name}: dims [{k},{n}] expected [{expect_in},{expect_out}]"
         );
-        ensure!(k % 4 == 0, "weight {w_name}: K={k} not multiple of 4");
+        ensure!(
+            k.is_multiple_of(4),
+            "weight {w_name}: K={k} not multiple of 4"
+        );
         let dtype = t.dtype;
         ensure!(
             dtype == onnx::DT_UINT8 || dtype == onnx::DT_INT8,
@@ -356,7 +359,7 @@ impl PackBuilder {
                 zps_raw.iter().all(|&z| z == 0),
                 "{zp_name}: expected symmetric zero points"
             );
-            self.zps.extend(std::iter::repeat(128.0f32).take(n));
+            self.zps.extend(std::iter::repeat_n(128.0f32, n));
         } else {
             self.zps.extend(zps_raw.iter().map(|&z| z as f32));
         }
@@ -380,7 +383,9 @@ fn read_int_values(onnx_file: &OnnxFile, file: &mut File, name: &str) -> Result<
                 onnx::DT_UINT8 => Ok(raw.iter().map(|&b| b as i32).collect()),
                 onnx::DT_INT8 => Ok(raw.iter().map(|&b| b as i8 as i32).collect()),
                 onnx::DT_INT32 => Ok(raw
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]))
                     .collect()),
                 other => bail!("{name}: unsupported int dtype {other}"),
@@ -977,12 +982,12 @@ impl Engine {
             &mut dec_aux,
             &dec_onnx.read_f32("thinker.model.norm.weight", &mut dec_file)?,
         );
-        let inv_freq_t = dec_onnx
+        dec_onnx
             .tensor("/rope_fallback/Constant_output_0")
             .ok()
             .and_then(|t| (t.dims == vec![64]).then_some(()))
             .ok_or_else(|| anyhow!("decoder inv_freq constant not found"))?;
-        let _ = inv_freq_t;
+        ();
         let inv_freq = dec_onnx.read_f32("/rope_fallback/Constant_output_0", &mut dec_file)?;
         ensure!(inv_freq.len() == 64, "inv_freq len {}", inv_freq.len());
         let inv_off = push_f32(&mut dec_aux, &inv_freq);

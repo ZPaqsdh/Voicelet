@@ -26,6 +26,7 @@ try {
   Write-Host "== G0 safe checks =="
   RunNative "cargo-fmt" "cargo" @("fmt", "--check")
   RunNative "cargo-test" "cargo" @("test", "--release")
+  RunNative "cargo-clippy" "cargo" @("clippy", "--all-targets", "--message-format=short", "--", "-D", "warnings")
   & node "verify/doc-check.js"
   Check "doc-check" ($LASTEXITCODE -eq 0) ("exit=" + $LASTEXITCODE)
   & "$PSScriptRoot\app-integrity-check.ps1" -AppDir "app"
@@ -72,6 +73,13 @@ try {
 
     node "verify/numeric-gate-check.js"
     Check "numeric-gate" ($LASTEXITCODE -eq 0) ("exit=" + $LASTEXITCODE)
+
+    node "verify/settings-layout-check.js"
+    Check "settings-layout" ($LASTEXITCODE -eq 0) ("exit=" + $LASTEXITCODE)
+    node "verify/ui-copy-budget.js"
+    Check "ui-copy-budget" ($LASTEXITCODE -eq 0) ("exit=" + $LASTEXITCODE)
+    node "verify/regression/blur-threshold.js"
+    Check "regression-blur-threshold" ($LASTEXITCODE -eq 0) ("exit=" + $LASTEXITCODE)
 
     & "$PSScriptRoot\single-instance-check.ps1" -NoTray -ExePath (Join-Path $stage "voicelet.exe") -OutDir (Join-Path $out "single-instance")
     Check "single-instance" ($LASTEXITCODE -eq 0) ("exit=" + $LASTEXITCODE)

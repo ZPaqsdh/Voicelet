@@ -152,9 +152,10 @@ mod tests {
             from: "并娇".into(),
             to: "病娇".into(),
             layer: "词库".into(),
+            src: "手动".into(),
         };
         let s = build("并娇", "病娇", &[c]);
-        assert!(s.hot.iter().any(|r| *r == (0, 2)));
+        assert!(s.hot.contains(&(0, 2)));
     }
 
     #[test]
@@ -163,6 +164,7 @@ mod tests {
             from: "前文".into(),
             to: "千问".into(),
             layer: "词库".into(),
+            src: "手动".into(),
         };
         let spans = hot_spans_for("今天千问和千问", &[c]);
         assert_eq!(spans, vec![(2, 4), (5, 7)]);

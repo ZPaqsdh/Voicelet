@@ -46,9 +46,6 @@ pub struct Settings {
     pub out: String,
     pub speed: String,
     pub fallback: bool,
-    /// 已废弃：旧版“句尾标点”开关，仅为兼容旧配置保留，不再影响输出。
-    #[serde(default = "d_true")]
-    pub punc: bool,
     /// 英文句首/专名/缩写大小写（默认开启）
     #[serde(default = "d_true")]
     pub en_cap: bool,
@@ -96,7 +93,6 @@ impl Default for Settings {
             out: "type".into(),
             speed: "normal".into(),
             fallback: true,
-            punc: true,
             en_cap: true,
             auto_punc: true,
             arabic_num: true,
@@ -214,6 +210,8 @@ pub struct PackMeta {
     pub count: usize,
     /// v1 只允许 replace；suggest 预留
     pub mode: String,
+    /// 累计命中次数（仅本地统计，用于词库页显示是否真的用上）
+    pub hits: u64,
 }
 impl Default for PackMeta {
     fn default() -> Self {
@@ -228,12 +226,14 @@ impl Default for PackMeta {
             file: String::new(),
             count: 0,
             mode: "replace".into(),
+            hits: 0,
         }
     }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
+#[derive(Default)]
 pub struct Config {
     pub onboarded: bool,
     pub settings: Settings,
@@ -280,20 +280,6 @@ impl Downloaded {
         } else {
             *slot = value;
             true
-        }
-    }
-}
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            onboarded: false,
-            settings: Settings::default(),
-            hotwords: vec![],
-            packs: vec![],
-            history: vec![],
-            candidates: vec![],
-            downloaded: Downloaded::default(),
-            logs: vec![],
         }
     }
 }
@@ -344,10 +330,56 @@ impl Config {
                 file: file.to_string(),
                 count: 0,
                 mode: "replace".into(),
+                hits: 0,
             });
             changed = true;
         }
         changed
+    }
+
+    /// 学习候选自动进“我的热词”，不再等用户逐条点“采纳”。
+    /// 前端“历史修正”点保存时已算好候选；后端保存配置时直接收下：
+    /// - `settings.learn` 关闭时不学习，候选原样保留；
+    /// - 仅大小写差异的英文按不区分大小写去重并标 `ci`；
+    /// - 自动学习词默认参与拼音模糊；来源统一记“自动学习”。
+    ///
+    /// 返回本次新增的 `(错写, 正确)`，供日志/提示使用。
+    pub fn auto_adopt_candidates(&mut self) -> Vec<(String, String)> {
+        if !self.settings.learn || self.candidates.is_empty() {
+            return vec![];
+        }
+        let pending = std::mem::take(&mut self.candidates);
+        let mut added = Vec::new();
+        for c in pending {
+            let wrong = c.wrong.trim().to_string();
+            let right = c.right.trim().to_string();
+            if wrong.is_empty() || right.is_empty() || wrong == right {
+                continue;
+            }
+            let ci = (wrong.chars().any(|ch| ch.is_ascii_alphabetic())
+                || right.chars().any(|ch| ch.is_ascii_alphabetic()))
+                && wrong.eq_ignore_ascii_case(&right)
+                && wrong != right;
+            let exists = self.hotwords.iter().any(|h| {
+                (h.word == right && h.wrong == wrong)
+                    || (ci
+                        && h.word.eq_ignore_ascii_case(&right)
+                        && h.wrong.eq_ignore_ascii_case(&wrong))
+            });
+            if exists {
+                continue;
+            }
+            self.hotwords.push(Hotword {
+                word: right.clone(),
+                wrong: wrong.clone(),
+                py: String::new(),
+                src: "自动学习".into(),
+                ci,
+                fuzzy: true,
+            });
+            added.push((wrong, right));
+        }
+        added
     }
 }
 
@@ -401,6 +433,15 @@ impl Config {
         let mut changed = false;
         if hotkey_block_reason(&self.settings.hotkey).is_some() {
             self.settings.hotkey = HotkeyCfg::default();
+            changed = true;
+        }
+        // 旧的 mode=auto 是临时 UI 选项；自动监听现在只属于 SayAll 模式。
+        // 老配置迁回 hold，并确保 sayall_mode 打开，界面上不再出现第三个触发模式。
+        if self.settings.mode == "auto" {
+            self.settings.mode = "hold".into();
+            if !self.settings.sayall_mode {
+                self.settings.sayall_mode = true;
+            }
             changed = true;
         }
         let before_hot = self.hotwords.len();
@@ -687,7 +728,6 @@ mod tests {
     fn default_text_normalization_is_on() {
         assert!(Settings::default().auto_punc);
         assert!(Settings::default().arabic_num);
-        assert!(Settings::default().punc);
     }
 
     #[test]
@@ -751,6 +791,17 @@ mod tests {
     }
 
     #[test]
+    fn auto_mode_turns_on_sayall_listening() {
+        let mut c = Config::default();
+        c.settings.mode = "auto".into();
+        c.settings.sayall_mode = false;
+        assert!(c.normalize());
+        assert_eq!(c.settings.mode, "hold");
+        assert!(c.settings.sayall_mode);
+        assert!(!c.normalize());
+    }
+
+    #[test]
     fn reduce_motion_defaults_false_and_roundtrips() {
         let mut v = serde_json::to_value(Config::default()).unwrap();
         v["settings"]
@@ -771,9 +822,6 @@ mod tests {
         let s: Settings = serde_json::from_str(r#"{"out":"type"}"#).unwrap();
         assert!(s.auto_punc);
         assert!(s.arabic_num);
-        assert!(s.punc);
-        let legacy: Settings = serde_json::from_str(r#"{"out":"type","punc":false}"#).unwrap();
-        assert!(!legacy.punc);
         let mut s2 = Settings::default();
         s2.auto_punc = false;
         s2.arabic_num = false;
@@ -993,6 +1041,7 @@ mod tests {
             file: "user-one.vpack".into(),
             count: 1,
             mode: "replace".into(),
+            hits: 0,
         });
         c.packs.push(PackMeta {
             id: "bad".into(),
@@ -1001,13 +1050,12 @@ mod tests {
             ..PackMeta::default()
         });
         let _ = c.normalize();
-        assert_eq!(
-            c.packs
+        assert!(
+            !c.packs
                 .iter()
                 .find(|p| p.id == "base-chat")
                 .unwrap()
-                .enabled,
-            false
+                .enabled
         );
         assert!(c.packs.iter().any(|p| p.id == "user-one"));
         assert!(!c.packs.iter().any(|p| p.id == "bad"));
@@ -1116,5 +1164,71 @@ mod tests {
         assert!(loaded.settings.desktop_preview);
         assert_eq!(loaded.settings.out, "clip");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn auto_adopt_candidates_adds_automatically_and_respects_learn_switch() {
+        let mut c = Config::default();
+        c.hotwords.clear();
+        c.candidates = vec![
+            Candidate {
+                wrong: " 反诉 ".into(),
+                right: " 反思 ".into(),
+                count: 2,
+            },
+            Candidate {
+                wrong: "github".into(),
+                right: "GitHub".into(),
+                count: 1,
+            },
+            Candidate {
+                wrong: "".into(),
+                right: "无效".into(),
+                count: 1,
+            },
+        ];
+        let added = c.auto_adopt_candidates();
+        assert_eq!(
+            added,
+            vec![
+                ("反诉".to_string(), "反思".to_string()),
+                ("github".to_string(), "GitHub".to_string())
+            ]
+        );
+        assert!(c.candidates.is_empty());
+        let fan = c
+            .hotwords
+            .iter()
+            .find(|h| h.word == "反思")
+            .expect("反思 adopted");
+        assert_eq!(fan.wrong, "反诉");
+        assert_eq!(fan.src, "自动学习");
+        assert!(fan.fuzzy && !fan.ci);
+        let gh = c
+            .hotwords
+            .iter()
+            .find(|h| h.word == "GitHub")
+            .expect("GitHub adopted");
+        assert!(gh.ci && gh.fuzzy);
+
+        // 重复候选不再生成重复词
+        c.candidates.push(Candidate {
+            wrong: "github".into(),
+            right: "GITHUB".into(),
+            count: 1,
+        });
+        assert!(c.auto_adopt_candidates().is_empty());
+        assert!(c.candidates.is_empty());
+
+        // 关闭学习：不采纳、也不清掉候选
+        c.settings.learn = false;
+        c.candidates.push(Candidate {
+            wrong: "在么".into(),
+            right: "在吗".into(),
+            count: 1,
+        });
+        assert!(c.auto_adopt_candidates().is_empty());
+        assert_eq!(c.candidates.len(), 1);
+        assert_eq!(c.candidates[0].right, "在吗");
     }
 }

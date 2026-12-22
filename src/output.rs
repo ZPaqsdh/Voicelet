@@ -94,6 +94,7 @@ pub struct SpeedProfile {
     pub clause_pause_ms: u64,
 }
 
+#[cfg(test)]
 pub fn speed_profile(speed: &str) -> SpeedProfile {
     match speed {
         "fast" => SpeedProfile {
@@ -229,21 +230,14 @@ pub fn type_text_animated(
 
 /// 输出策略：直输失败时按设置回退到剪贴板，且只粘贴尚未直输的尾段。
 /// 用泛型闭包是为了单测能模拟“直输失败/粘贴失败/部分成功”。
+#[cfg(test)]
 #[derive(Debug, PartialEq, Eq)]
 pub enum Delivery {
     Typed,
     Pasted,
 }
 
-impl Delivery {
-    pub fn mode(&self) -> &'static str {
-        match self {
-            Delivery::Typed => "typed",
-            Delivery::Pasted => "pasted",
-        }
-    }
-}
-
+#[cfg(test)]
 pub fn deliver_text<F, G>(
     text: &str,
     mode: &str,
@@ -276,6 +270,7 @@ where
 
 /// 整段输出优先：先整体粘贴，失败才逐字注入。
 /// 长文不再逐字等待；按“一起输出”的用户体验要求，type 模式也先试整段。
+#[cfg(test)]
 pub fn deliver_text_ordered<F, G>(
     text: &str,
     mode: &str,

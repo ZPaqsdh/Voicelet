@@ -10,6 +10,7 @@
 //!   所以服务端可以安全地向所有已连接实例广播同一帧。
 
 #![cfg(windows)]
+#![allow(clippy::single_match)]
 
 use std::collections::VecDeque;
 use std::ffi::c_void;
@@ -301,58 +302,55 @@ impl ITfEditSession_Impl for CommitEditSession_Impl {
 fn pipe_reader_loop() {
     use std::io::{Read, Write};
     loop {
-        match std::fs::OpenOptions::new()
+        if let Ok(mut f) = std::fs::OpenOptions::new()
             .read(true)
             .write(true)
             .open(PIPE_NAME)
         {
-            Ok(mut f) => {
-                dll_trace("pipe connected");
-                let _ = f.write_all(&std::process::id().to_le_bytes());
-                let _ = f.flush();
-                loop {
-                    let mut len = [0u8; 4];
-                    if f.read_exact(&mut len).is_err() {
-                        break;
+            dll_trace("pipe connected");
+            let _ = f.write_all(&std::process::id().to_le_bytes());
+            let _ = f.flush();
+            loop {
+                let mut len = [0u8; 4];
+                if f.read_exact(&mut len).is_err() {
+                    break;
+                }
+                let n = u32::from_le_bytes(len) as usize;
+                if n == 0 || n > 1_000_000 {
+                    break;
+                }
+                let mut buf = vec![0u8; n];
+                if f.read_exact(&mut buf).is_err() {
+                    break;
+                }
+                if let Ok(text) = String::from_utf8(buf) {
+                    let chars = text.chars().count();
+                    let (tx, rx) = std::sync::mpsc::channel::<bool>();
+                    let st = state();
+                    if let Ok(mut q) = st.queue.lock() {
+                        q.push_back((text, tx));
                     }
-                    let n = u32::from_le_bytes(len) as usize;
-                    if n == 0 || n > 1_000_000 {
-                        break;
+                    let hwnd = st.hwnd.load(Ordering::SeqCst);
+                    dll_trace(&format!("frame received chars={chars} hwnd={hwnd}"));
+                    let mut ok = false;
+                    if hwnd != 0 {
+                        let r = unsafe {
+                            PostMessageW(
+                                Some(HWND(hwnd as *mut c_void)),
+                                WM_APP_COMMIT,
+                                WPARAM(0),
+                                LPARAM(0),
+                            )
+                        };
+                        dll_trace(&format!("postmessage {:?}", r));
+                        ok = rx.recv_timeout(Duration::from_secs(3)).unwrap_or(false);
                     }
-                    let mut buf = vec![0u8; n];
-                    if f.read_exact(&mut buf).is_err() {
+                    let ack = if ok { 1u8 } else { 0u8 };
+                    if f.write_all(&[ack]).is_err() || f.flush().is_err() {
                         break;
-                    }
-                    if let Ok(text) = String::from_utf8(buf) {
-                        let chars = text.chars().count();
-                        let (tx, rx) = std::sync::mpsc::channel::<bool>();
-                        let st = state();
-                        if let Ok(mut q) = st.queue.lock() {
-                            q.push_back((text, tx));
-                        }
-                        let hwnd = st.hwnd.load(Ordering::SeqCst);
-                        dll_trace(&format!("frame received chars={chars} hwnd={hwnd}"));
-                        let mut ok = false;
-                        if hwnd != 0 {
-                            let r = unsafe {
-                                PostMessageW(
-                                    Some(HWND(hwnd as *mut c_void)),
-                                    WM_APP_COMMIT,
-                                    WPARAM(0),
-                                    LPARAM(0),
-                                )
-                            };
-                            dll_trace(&format!("postmessage {:?}", r));
-                            ok = rx.recv_timeout(Duration::from_secs(3)).unwrap_or(false);
-                        }
-                        let ack = if ok { 1u8 } else { 0u8 };
-                        if f.write_all(&[ack]).is_err() || f.flush().is_err() {
-                            break;
-                        }
                     }
                 }
             }
-            Err(_) => {}
         }
         std::thread::sleep(Duration::from_millis(400));
     }
@@ -389,6 +387,7 @@ impl IClassFactory_Impl for VoiceletClassFactory_Impl {
 }
 
 #[no_mangle]
+#[allow(clippy::not_unsafe_ptr_arg_deref)] // COM 导出入口由系统调用；先判空再解引用
 pub extern "system" fn DllGetClassObject(
     rclsid: *const GUID,
     riid: *const GUID,

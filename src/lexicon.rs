@@ -184,6 +184,7 @@ pub fn parse_pack(text: &str, source: &str) -> Result<ParsedPack, String> {
         file,
         count: rows.len(),
         mode,
+        hits: 0,
     };
     Ok(ParsedPack {
         meta,
@@ -395,13 +396,20 @@ mod tests {
             "{:?}",
             got.iter().map(|p| &p.error).collect::<Vec<_>>()
         );
-        assert_eq!(got[0].meta.count, 16);
+        assert_eq!(got[0].meta.count, 20);
         assert_eq!(got[1].meta.count, 20);
-        assert!(got[0].entries.iter().all(|e| !e.fuzzy));
+        assert!(got[0].entries.iter().all(|e| e.fuzzy));
+        assert!(got[1].entries.iter().all(|e| e.fuzzy));
+        let chat = &got[0].entries;
+        assert_eq!(
+            crate::correct::apply("帮我打开同义千问", chat, true).0,
+            "帮我打开通义千问"
+        );
         let office = &got[1].entries;
-        assert_eq!(crate::correct::apply("会义", office, true).0, "会议");
-        // fuzzy=0：正常词“会意”不能被拼音纠成“会议”
-        assert_eq!(crate::correct::apply("会意", office, true).0, "会意");
+        assert_eq!(
+            crate::correct::apply("打开腾讯会意", office, true).0,
+            "打开腾讯会议"
+        );
     }
 
     #[test]

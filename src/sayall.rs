@@ -171,6 +171,9 @@ fn monitor_loop(
     let mut stall_logged = false;
     let mut rebuild_after = Instant::now() + Duration::from_millis(REBUILD_BACKOFF_MS);
     let mut last_ring_rate = 0u32;
+    let mut auto_last_alive: Option<Instant> = None;
+    let mut auto_stop_sent = false;
+    let mut auto_was_active = false;
 
     loop {
         if stop.load(Ordering::SeqCst)
@@ -195,8 +198,61 @@ fn monitor_loop(
                     .lock()
                     .unwrap()
                     .push(frame.rate, &frame.samples);
+                let now = Instant::now();
+                let auto = crate::AUTO_MODE.load(Ordering::SeqCst);
+                if auto {
+                    let level = crate::auto_frame_level(&frame.samples);
+                    let loud = level >= crate::AUTO_SPEECH_LEVEL;
+                    if crate::auto_stream_is_alive(&frame.samples) {
+                        auto_last_alive = Some(now);
+                    }
+                    let active = sh.rec_active.load(Ordering::SeqCst);
+                    let busy = sh.rec_busy.load(Ordering::SeqCst);
+                    // 不管由 SayAll 日志事件还是电平兜底起录，都以 rec_active 上升沿重置
+                    // 音频流计时（两路共用一个全局冷却，不会连发 StartRec）。
+                    if active && !auto_was_active {
+                        auto_was_active = true;
+                        auto_stop_sent = false;
+                        auto_last_alive = Some(now);
+                    } else if !active {
+                        auto_was_active = false;
+                    }
+                    if crate::auto_should_start(auto, active, busy, loud)
+                        && crate::auto_request_start(&tx)
+                    {
+                        slog(&sh, &format!("自动听电平兜底触发 start level={level:.3}"));
+                    }
+                    let zero_ms =
+                        auto_last_alive.map_or(0, |at| now.duration_since(at).as_millis() as u64);
+                    if crate::auto_should_stop(auto, active, auto_stop_sent, zero_ms) {
+                        auto_stop_sent = true;
+                        slog(
+                            &sh,
+                            &format!("自动听语音流结束（CABLE 归零 {zero_ms}ms）→ StopRec"),
+                        );
+                        let _ = tx.send(Cmd::StopRec);
+                    }
+                } else {
+                    auto_last_alive = None;
+                    auto_stop_sent = false;
+                    auto_was_active = false;
+                }
             }
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                // 设备不再回调音频帧（暂停推流/睡眠）时看门狗兜底，不依赖最后电平。
+                if crate::AUTO_MODE.load(Ordering::SeqCst)
+                    && !auto_stop_sent
+                    && sh.rec_active.load(Ordering::SeqCst)
+                    && last_frame.elapsed() >= Duration::from_millis(crate::AUTO_FRAME_STALL_MS)
+                {
+                    auto_stop_sent = true;
+                    slog(
+                        &sh,
+                        &format!("自动听无音频帧 {}ms → StopRec", crate::AUTO_FRAME_STALL_MS),
+                    );
+                    let _ = tx.send(Cmd::StopRec);
+                }
+            }
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
         // 流卡死看门狗：启用中超过 3s 没有任何帧

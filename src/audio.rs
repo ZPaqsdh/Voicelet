@@ -37,7 +37,6 @@ pub struct Recorder {
     monitor: Arc<Mutex<Option<(u64, SyncSender<MonitorFrame>)>>>,
     monitor_on: Arc<AtomicBool>,
     dropped: Arc<AtomicU64>,
-    monitor_dropped: Arc<AtomicU64>,
     pub rate: u32,
     /// 创建时使用的设备偏好（配置原值），用于判断"设置里换了设备"
     pub pref: String,
@@ -119,7 +118,6 @@ impl Recorder {
         let monitor = Arc::new(Mutex::new(None::<(u64, SyncSender<MonitorFrame>)>));
         let monitor_on = Arc::new(AtomicBool::new(false));
         let dropped = Arc::new(AtomicU64::new(0));
-        let monitor_dropped = Arc::new(AtomicU64::new(0));
         let c2 = capture.clone();
         let t2 = tap.clone();
         let t3 = tap_seq.clone();
@@ -128,7 +126,6 @@ impl Recorder {
         let d3 = dropped.clone();
         let m2 = monitor.clone();
         let m_on2 = monitor_on.clone();
-        let md2 = monitor_dropped.clone();
         let err_fn = |e| eprintln!("audio stream error: {e}");
         let push = move |data: &[f32]| {
             let rec_on = c2.lock().unwrap().recording;
@@ -171,9 +168,7 @@ impl Recorder {
                         rate,
                         samples: mono,
                     };
-                    if tx.try_send(frame).is_err() {
-                        md2.fetch_add(1, Ordering::Relaxed);
-                    }
+                    let _ = tx.try_send(frame);
                 }
             }
         };
@@ -212,7 +207,6 @@ impl Recorder {
             monitor,
             monitor_on,
             dropped,
-            monitor_dropped,
             rate,
             pref: dev_pref.to_string(),
             device_name,
@@ -239,14 +233,8 @@ impl Recorder {
             }
         }
     }
-    pub fn monitor_enabled(&self) -> bool {
-        self.monitor_on.load(Ordering::Relaxed)
-    }
     pub fn take_dropped(&self) -> u64 {
         self.dropped.swap(0, Ordering::Relaxed)
-    }
-    pub fn take_monitor_dropped(&self) -> u64 {
-        self.monitor_dropped.swap(0, Ordering::Relaxed)
     }
     pub fn start(&self) {
         self.start_with_preroll(&[]);
@@ -324,11 +312,11 @@ mod tests {
     fn recent_level_uses_last_10ms_only() {
         // 旧信号响、最近 10ms 静音：电平必须归零（不留尾）
         let mut v = vec![0.9f32; 9600];
-        v.extend(std::iter::repeat(0.0).take(4800));
+        v.extend(std::iter::repeat_n(0.0, 4800));
         assert_eq!(recent_level(&v, 48000), 0.0);
         // 最近 10ms 有声音：立即拉起
         let mut w = vec![0.0f32; 4800];
-        w.extend(std::iter::repeat(0.9).take(480));
+        w.extend(std::iter::repeat_n(0.9, 480));
         assert!(recent_level(&w, 48000) > 0.2);
     }
 }

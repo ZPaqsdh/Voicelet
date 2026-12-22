@@ -419,7 +419,7 @@ fn synth_clicks(rate: u32, secs: f32, seed: u64) -> Vec<f32> {
             s = s
                 .wrapping_mul(6364136223846793005)
                 .wrapping_add(1442695040888963407);
-            let n = (((s >> 32) as f32 / 2147483648.0) - 1.0);
+            let n = ((s >> 32) as f32 / 2147483648.0) - 1.0;
             out[start + i] = n * 0.4 * (-(i as f32) / (rate as f32 * 0.003)).exp();
         }
     }

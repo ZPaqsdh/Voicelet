@@ -8,6 +8,8 @@ pub struct Change {
     pub from: String,
     pub to: String,
     pub layer: String,
+    /// 来源：手动 / 自动学习 / 导入 / 词包:名@版 —— 用于日志和命中统计
+    pub src: String,
 }
 
 // 近音声母/韵母表：只收常见混淆，避免把任何同韵的字都纠掉。
@@ -53,6 +55,7 @@ impl PinyinCache {
 
 struct PreparedHotword<'a> {
     word: &'a str,
+    src: &'a str,
     chars: Vec<char>,
     py: Vec<Vec<String>>,
 }
@@ -68,6 +71,7 @@ fn prepare_hotwords(hotwords: &[Hotword]) -> Vec<PreparedHotword<'_>> {
             let py = chars.iter().map(|c| pinyin_options(*c)).collect();
             Some(PreparedHotword {
                 word: &h.word,
+                src: &h.src,
                 chars,
                 py,
             })
@@ -91,6 +95,7 @@ pub fn apply(text: &str, hotwords: &[Hotword], fuzzy: bool) -> (String, Vec<Chan
                         from,
                         to: h.word.clone(),
                         layer: "词库".into(),
+                        src: h.src.clone(),
                     });
                 }
             }
@@ -102,6 +107,7 @@ pub fn apply(text: &str, hotwords: &[Hotword], fuzzy: bool) -> (String, Vec<Chan
                     from: h.wrong.clone(),
                     to: h.word.clone(),
                     layer: "词库".into(),
+                    src: h.src.clone(),
                 });
             }
         }
@@ -134,6 +140,7 @@ pub fn apply(text: &str, hotwords: &[Hotword], fuzzy: bool) -> (String, Vec<Chan
                             from: window.iter().collect(),
                             to: h.word.to_string(),
                             layer: "拼音".into(),
+                            src: h.src.to_string(),
                         });
                         i += n;
                         continue;
@@ -156,16 +163,33 @@ pub fn apply(text: &str, hotwords: &[Hotword], fuzzy: bool) -> (String, Vec<Chan
 /// 常用缩写白名单：全大写时保留；其它全大写词转 Title Case。
 const ACRONYMS: &[&str] = &[
     "AI", "API", "ASR", "CEO", "CLI", "CPU", "CSS", "CTO", "DLL", "DNS", "EXE", "GPU", "GUI",
-    "HTML", "HTTP", "HTTPS", "ID", "IDE", "IP", "IT", "JPG", "JS", "JSON", "LLM", "OCR", "OK",
-    "OS", "PC", "PDF", "PNG", "PPT", "SDK", "SQL", "TTS", "TXT", "UI", "URI", "URL", "USB", "UX",
-    "VPN", "WAV", "XML",
+    "HTML", "HTTP", "HTTPS", "ID", "IDE", "IP", "IT", "JPG", "JS", "JSON", "LLM", "MCP", "OCR",
+    "OK", "OS", "PC", "PDF", "PNG", "PPT", "SDK", "SQL", "TTS", "TXT", "UI", "URI", "URL", "USB",
+    "UX", "VPN", "WAV", "XML",
 ];
 
 /// 小写输入时也能安全还原的缩写；去掉 IT/OK/ID/IP/PC/OS/CEO/CTO 这类普通词。
 const LOWER_SAFE_ACRONYMS: &[&str] = &[
     "AI", "API", "ASR", "CLI", "CPU", "CSS", "DLL", "DNS", "EXE", "GPU", "GUI", "HTML", "HTTP",
-    "HTTPS", "JPG", "JS", "JSON", "LLM", "OCR", "PDF", "PNG", "PPT", "SDK", "SQL", "TTS", "TXT",
-    "UI", "URI", "URL", "USB", "UX", "VPN", "WAV", "XML",
+    "HTTPS", "JPG", "JS", "JSON", "LLM", "MCP", "OCR", "PDF", "PNG", "PPT", "SDK", "SQL", "TTS",
+    "TXT", "UI", "URI", "URL", "USB", "UX", "VPN", "WAV", "XML",
+];
+
+/// 内置专名规范写法（不依赖用户是否还保留热词）；与热词里的英文专名合并后统一做大小写还原。
+const BUILTIN_CANONICAL: &[&str] = &[
+    "DeepSeek Harness",
+    "DeepSeek",
+    "GitHub",
+    "ChatGPT",
+    "OpenAI",
+    "Voicelet",
+    "SayAll",
+    "iPhone",
+    "iPad",
+    "macOS",
+    "iOS",
+    "YouTube",
+    "WeChat",
 ];
 
 fn lower_acronym(word: &str) -> Option<String> {
@@ -181,11 +205,53 @@ fn lower_acronym(word: &str) -> Option<String> {
     Some(out)
 }
 
-/// 英文句首大小写：只有句首、换行后、句末标点后的第一个词大写；
-/// 缩写白名单始终大写；混合大小写专名（GitHub/iPhone）保持。
-/// 跳过 URL/邮箱/代码/路径/数字/下划线/连字符。
+/// 从用户词库/纠错词里取规范大小写写法（如 GitHub / Skill / Agent / DeepSeek Harness）。
+/// 只收同时含大小写且为 ASCII 的词/短语；纯全大写缩写仍走 ACRONYMS 白名单。
+pub fn canonical_names(hotwords: &[Hotword]) -> Vec<String> {
+    let mut names: Vec<String> = BUILTIN_CANONICAL.iter().map(|s| s.to_string()).collect();
+    for h in hotwords {
+        let w = h.word.trim();
+        if w.is_empty() || !w.is_ascii() {
+            continue;
+        }
+        let has_upper = w.chars().any(|c| c.is_ascii_uppercase());
+        let has_lower = w.chars().any(|c| c.is_ascii_lowercase());
+        if has_upper
+            && has_lower
+            && w.chars()
+                .all(|c| c.is_ascii_alphabetic() || c == ' ' || c == '-')
+            && !names.iter().any(|n| n.eq_ignore_ascii_case(w))
+        {
+            names.push(w.to_string());
+        }
+    }
+    // 长短句优先，避免短词先截断“DeepSeek Harness”。
+    names.sort_by_key(|n| std::cmp::Reverse(n.len()));
+    names
+}
+
+/// 把已识别文本中的指定专名/短语按词库里的规范大小写还原（不区分输入大小写）。
+pub fn capitalize_english_words_for(text: &str, hotwords: &[Hotword]) -> String {
+    let names = canonical_names(hotwords);
+    capitalize_english_words_with(text, &names)
+}
+
+#[cfg(test)]
 pub fn capitalize_english_words(text: &str) -> String {
+    capitalize_english_words_with(text, &[])
+}
+
+/// 英文句首大小写：只有句首、换行后、句末标点后的第一个词大写；
+/// 缩写白名单始终大写；混合大小写专名（GitHub/iPhone）保持；
+/// `canonical` 里的词库专名不区分输入大小写统一还原为规范写法。
+/// 跳过 URL/邮箱/代码/路径/数字/下划线/连字符。
+pub fn capitalize_english_words_with(text: &str, canonical: &[String]) -> String {
     let chars: Vec<char> = text.chars().collect();
+    let canonical_chars: Vec<(Vec<char>, &str)> = canonical
+        .iter()
+        .filter(|n| !n.is_empty())
+        .map(|n| (n.chars().collect::<Vec<char>>(), n.as_str()))
+        .collect();
     let mut out = String::with_capacity(text.len() + 4);
     let mut sentence_start = true;
     let mut i = 0usize;
@@ -193,6 +259,37 @@ pub fn capitalize_english_words(text: &str) -> String {
         let c = chars[i];
         if c.is_ascii_alphabetic() {
             let start = i;
+            let mut matched_canonical = false;
+            for (name_chars, canonical_word) in &canonical_chars {
+                let end = start + name_chars.len();
+                if end > chars.len() {
+                    continue;
+                }
+                let before_ok = start == 0
+                    || !(chars[start - 1].is_ascii_alphanumeric() || chars[start - 1] == '_');
+                let after_ok = end == chars.len()
+                    || !(chars[end].is_ascii_alphanumeric() || chars[end] == '_');
+                if !before_ok || !after_ok {
+                    continue;
+                }
+                let same = chars[start..end].iter().zip(name_chars).all(|(a, b)| {
+                    if a.is_ascii_alphabetic() {
+                        a.eq_ignore_ascii_case(b)
+                    } else {
+                        a == b
+                    }
+                });
+                if same && !cap_context_skip(&chars, start, end) {
+                    out.push_str(canonical_word);
+                    sentence_start = false;
+                    i = end;
+                    matched_canonical = true;
+                    break;
+                }
+            }
+            if matched_canonical {
+                continue;
+            }
             let mut j = i;
             while j < chars.len() {
                 let ch = chars[j];
@@ -341,7 +438,14 @@ fn cap_context_skip(chars: &[char], start: usize, end: usize) -> bool {
 pub fn summarize(changes: &[Change]) -> String {
     changes
         .iter()
-        .map(|c| format!("[{}]{}=>{}", c.layer, c.from, c.to))
+        .map(|c| {
+            let src = if c.src.is_empty() {
+                "?"
+            } else {
+                c.src.as_str()
+            };
+            format!("[{}:{}]{}=>{}", c.layer, src, c.from, c.to)
+        })
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -354,10 +458,31 @@ fn replace_exact<'a>(text: &'a str, wrong: &str, word: &str) -> (Cow<'a, str>, u
     if wrong.is_empty() {
         return (Cow::Borrowed(text), 0);
     }
+    // ASCII 热词（DSH / D S H / qwen 等）必须整词边界匹配，避免把 DSHX、xDSH 改坏。
+    let ascii_bounded = wrong
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+        && wrong
+            .chars()
+            .last()
+            .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+        && wrong.is_ascii();
     let mut out = String::with_capacity(text.len() + 8);
     let mut last = 0usize;
     let mut hits = 0usize;
     for (idx, _) in text.match_indices(wrong) {
+        if ascii_bounded {
+            let end = idx + wrong.len();
+            let prev_word = idx > 0
+                && (text.as_bytes()[idx - 1].is_ascii_alphanumeric()
+                    || text.as_bytes()[idx - 1] == b'_');
+            let next_word = end < text.len()
+                && (text.as_bytes()[end].is_ascii_alphanumeric() || text.as_bytes()[end] == b'_');
+            if prev_word || next_word {
+                continue;
+            }
+        }
         out.push_str(&text[last..idx]);
         out.push_str(word);
         last = idx + wrong.len();
@@ -613,6 +738,14 @@ mod tests {
     }
 
     #[test]
+    fn exact_ascii_hotword_respects_word_boundaries() {
+        let hot = vec![hw("DeepSeek Harness", "DSH")];
+        let (t, ch) = apply("用 DSH 和 dsh，不要改 DSHX、xDSH", &hot, false);
+        assert_eq!(t, "用 DeepSeek Harness 和 dsh，不要改 DSHX、xDSH");
+        assert_eq!(ch.len(), 1);
+    }
+
+    #[test]
     fn ci_does_not_rewrite_exact_form() {
         let (t, ch) = apply("Qwen", &[hw_ci("Qwen", "qwen")], false);
         assert_eq!(t, "Qwen");
@@ -717,6 +850,37 @@ mod tests {
         assert_eq!(capitalize_english_words("hello"), "Hello");
         assert_eq!(capitalize_english_words("GitHub iPhone"), "GitHub iPhone");
         assert_eq!(capitalize_english_words("i'm here"), "I'm here");
+    }
+
+    #[test]
+    fn canonical_hotword_names_keep_case_for_github_skill_agent() {
+        let names: Vec<String> = ["GitHub", "Skill", "Agent", "DeepSeek Harness"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(
+            capitalize_english_words_with("GITHUB SKILL AGENT", &names),
+            "GitHub Skill Agent"
+        );
+        assert_eq!(
+            capitalize_english_words_with("用github和SKILL以及agent，DEEPSEEK HARNESS。", &names),
+            "用GitHub和Skill以及Agent，DeepSeek Harness。"
+        );
+        // URL/域名上下文不误改
+        assert_eq!(
+            capitalize_english_words_with("github.com 和 GITHUB", &names),
+            "github.com 和 GitHub"
+        );
+        // 词库边界：句中 skills 不匹配 Skill
+        assert_eq!(
+            capitalize_english_words_with("use skills", &names),
+            "Use skills"
+        );
+        // 内置专名/技术缩写：热词为空时也保持规范大小写
+        assert_eq!(
+            capitalize_english_words_for("GITHUB VOICELET SAYALL MCP", &[]),
+            "GitHub Voicelet SayAll MCP"
+        );
     }
 
     #[test]

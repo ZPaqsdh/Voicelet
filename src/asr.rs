@@ -327,7 +327,7 @@ impl Asr {
 pub fn degenerate(text: &str) -> bool {
     let t = text
         .trim()
-        .trim_end_matches(|c| c == '.' || c == '。' || c == ':' || c == '：')
+        .trim_end_matches(['.', '。', ':', '：'])
         .trim()
         .to_ascii_lowercase();
     t == "language" || t == "lang" || t == "languages"

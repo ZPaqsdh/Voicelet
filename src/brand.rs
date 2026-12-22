@@ -1,16 +1,14 @@
 //! 品牌常量单一真源。改名时只改这里，避免字符串散落。
 
+#[cfg(test)]
 pub const SLUG: &str = "voicelet";
 pub const DISPLAY_NAME: &str = "Voicelet";
-pub const DESCRIPTION: &str =
-    "Voicelet - local offline voice typing for Windows (Rust + WebView2 + sherpa-onnx)";
 
 pub const TITLE_MAIN: &str = "Voicelet";
 pub const TITLE_BAR: &str = "Voicelet Status";
 pub const TITLE_ORB: &str = "Voicelet Orb";
 pub const TITLE_PREVIEW: &str = "Voicelet Preview";
 pub const TOOLTIP: &str = "Voicelet · 本地离线语音输入";
-pub const SUBTITLE: &str = "本地离线语音输入";
 
 pub const LOG_FILE: &str = "voicelet.log";
 pub const LEGACY_LOG_FILE: &str = "minivoco.log";

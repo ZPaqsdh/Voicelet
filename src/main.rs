@@ -1,4 +1,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// 历史派发/UI/测试代码的风格 lint 保留原样；正确性 lint 仍全部启用，-D warnings 必须零。
+#![allow(
+    clippy::field_reassign_with_default,
+    clippy::ptr_arg,
+    clippy::type_complexity,
+    clippy::too_many_arguments,
+    clippy::if_same_then_else,
+    clippy::while_let_loop,
+    clippy::manual_checked_ops,
+    clippy::assertions_on_constants,
+    clippy::needless_range_loop
+)]
 mod asr;
 mod audio;
 mod autostart;
@@ -19,6 +31,7 @@ mod output;
 mod preflight;
 mod preview_diff;
 mod sayall;
+mod sayall_monitor;
 mod stream;
 mod textnorm;
 mod update;
@@ -47,6 +60,58 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// 松开后先等 1 秒，窗口内重新按下 = 误松接续，取消停止、继续同一段录音；
 /// 到期没有新按下才停录并进入文字处理。适用于热键设置里用户自定义的任意按住热键（不写死右 Alt）。
 const RELEASE_CONFIRM_MS: u64 = 1000;
+/// SayAll（无线麦）模式下，遥控器会在说话停顿处提前发 AUDIO_STOP(0x02) 并释放
+/// 虚拟右 Alt；用户日志里的续说停顿为 3–7.5 秒。热键抬起后保留录音到这段宽限结束，
+/// 期间新的 STREAM_START/按下沿会取消停止、继续同一段录音，避免把一句话切成多段上屏。
+const SAYALL_RELEASE_CONFIRM_MS: u64 = 8000;
+/// 松开确认到期时，录音电平还高于此值 → 还听得到说话声，判为假 UP，继续录音。
+const RELEASE_STILL_SPEAK_LEVEL: f32 = 0.01;
+
+/// 松开确认窗长度：SayAll 模式用跨 STOP 续听宽限，其余模式保持 1 秒。
+fn release_confirm_ms(sayall_mode: bool) -> u64 {
+    if sayall_mode {
+        SAYALL_RELEASE_CONFIRM_MS
+    } else {
+        RELEASE_CONFIRM_MS
+    }
+}
+/// 自动听模式（SayAll「不按键」）：直接听 CABLE Output 的电平触发；
+/// 按住说话期间 CABLE 有麦克风底噪；SayAll 真正停止后 CABLE 变为纯零。
+/// 停顿期间不停止，纯零保持 1 秒即定稿，松手后无需再等 8 秒。
+const AUTO_SPEECH_LEVEL: f32 = 0.02;
+const AUTO_START_COOLDOWN_MS: u64 = 1500;
+const AUTO_STREAM_ZERO_LEVEL: f32 = 0.00001;
+const AUTO_STREAM_END_GRACE_MS: u64 = 1000;
+const AUTO_FRAME_STALL_MS: u64 = 8000;
+
+/// 自动听模式：语音帧电平是否达到“开始说话”的阈值。
+fn auto_frame_level(samples: &[f32]) -> f32 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    let rms = (samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32).sqrt();
+    (rms * 3.0).min(1.0)
+}
+
+/// 自动听是否应当发起一次录音：需自动模式、当前未录且不在识别中、听到说话。
+fn auto_should_start(auto_mode: bool, rec_active: bool, rec_busy: bool, loud: bool) -> bool {
+    auto_mode && !rec_active && !rec_busy && loud
+}
+
+/// 语音流是否仍活着：不按键模式下 SayAll 停止写 CABLE 后，CPAL 帧为纯零。
+fn auto_stream_is_alive(samples: &[f32]) -> bool {
+    samples.iter().any(|s| s.abs() > AUTO_STREAM_ZERO_LEVEL)
+}
+
+/// 自动听是否应当定稿：自动模式、正在录音、尚未发过停止、CABLE 纯零已达 1 秒宽限。
+fn auto_should_stop(
+    auto_mode: bool,
+    rec_active: bool,
+    stop_sent: bool,
+    stream_zero_ms: u64,
+) -> bool {
+    auto_mode && rec_active && !stop_sent && stream_zero_ms >= AUTO_STREAM_END_GRACE_MS
+}
 
 #[derive(Clone)]
 enum Cmd {
@@ -73,6 +138,9 @@ enum Cmd {
     },
     PackEntries {
         id: String,
+    },
+    TextTry {
+        text: String,
     },
     ListDevices,
     Mem,
@@ -283,6 +351,8 @@ struct App {
     rec_watch_off_logged: bool,
     /// 松开确认截止时刻（热键已抬起，等待是否为抖动/续按）
     release_stop_at: Option<std::time::Instant>,
+    /// 本次松开确认窗口内是否观测到说话声（假 UP 判据）
+    release_voice_seen: bool,
     mem_next: Option<std::time::Instant>,
     /// GPU 状态版本号（变化时把 GPU 状态推给 UI 并写 [gpu] 日志）
     gpu_seen: u64,
@@ -682,14 +752,13 @@ impl App {
                         // 用户口径：预览框不出现“正在识别/正在校对/正在处理”等字样。
                         self.show_preview_finalizing("");
                     }
-                    "err" => {
+                    "err"
                         if !self
                             .shared
                             .rec_active
-                            .load(std::sync::atomic::Ordering::SeqCst)
-                        {
-                            self.show_preview_error(msg);
-                        }
+                            .load(std::sync::atomic::Ordering::SeqCst) =>
+                    {
+                        self.show_preview_error(msg);
                     }
                     _ => {}
                 }
@@ -1148,6 +1217,7 @@ impl App {
             file,
             count: parsed.entries.len(),
             mode: "replace".into(),
+            hits: existing.as_ref().map(|p| p.hits).unwrap_or(0),
         };
         let save_res = {
             let mut cfg = self.shared.cfg.lock().unwrap();
@@ -1258,8 +1328,10 @@ impl App {
         let path = lexicon::pack_path(&self.shared.program_root, &self.shared.root, &meta);
         match lexicon::load_pack(&path, &meta.source) {
             Ok(p) => {
+                let mut m = p.meta.clone();
+                m.hits = meta.hits;
                 let payload = serde_json::json!({
-                    "meta": p.meta,
+                    "meta": m,
                     "entries": p.entries,
                 });
                 self.eval(&format!(
@@ -1274,6 +1346,27 @@ impl App {
                 ));
             }
         }
+    }
+    /// 本地词库“试词”：用当前启用包 + 手动热词的同一套纠错跑一遍，立即回显。
+    fn text_try(&mut self, text: &str) {
+        let hotwords = self.shared.effective_hotwords();
+        let fuzzy = self.shared.cfg.lock().unwrap().settings.fuzzy;
+        let (out, changes) = correct::apply(text, &hotwords, fuzzy);
+        let rows: Vec<serde_json::Value> = changes
+            .iter()
+            .map(|c| {
+                serde_json::json!({
+                    "from": c.from, "to": c.to, "layer": c.layer, "src": c.src
+                })
+            })
+            .collect();
+        let payload = serde_json::json!({
+            "input": text, "output": out, "fix": changes.len(), "changes": rows
+        });
+        self.eval(&format!(
+            "window.__tryResult&&window.__tryResult({});",
+            payload
+        ));
     }
     /// 静默放弃当前录音（modifier-only 组合键取消）：停采集/流式、收 UI，不识别也不提示。
     /// 故意不清 HK_DOWN 等热键状态：右 Alt 可能还按着，清掉会让自动重复的 DOWN 变成一次新录音。
@@ -1308,7 +1401,7 @@ impl App {
         self.hide_bar();
         self.set_orb("idle");
         if let Some(it) = &self.tray_rec_item {
-            let _ = it.set_text("开始录音");
+            it.set_text("开始录音");
         }
         self.sync_eco();
     }
@@ -1381,15 +1474,18 @@ impl ApplicationHandler<Cmd> for App {
                 let rec_active = self.shared.rec_active.load(Ordering::SeqCst);
                 let from_hotkey = REC_FROM_HOTKEY.load(Ordering::SeqCst);
                 if should_schedule_release_stop(rec_active, from_hotkey) {
-                    let due = std::time::Instant::now()
-                        + std::time::Duration::from_millis(RELEASE_CONFIRM_MS);
+                    let grace_ms = release_confirm_ms(SAYALL_MODE.load(Ordering::SeqCst));
+                    let due =
+                        std::time::Instant::now() + std::time::Duration::from_millis(grace_ms);
                     self.release_stop_at = Some(due);
+                    self.release_voice_seen = false;
                     let _ = append_log(
                         &self.shared.root,
                         &format!(
-                            "[{}] [hotkey] 松开确认 {}ms（期间再按下则继续录音）",
+                            "[{}] [hotkey] 松开确认 {}ms（SayAll续听={}，期间再按下则继续录音）",
                             now_cn().0,
-                            RELEASE_CONFIRM_MS
+                            grace_ms,
+                            SAYALL_MODE.load(Ordering::SeqCst)
                         ),
                     );
                 } else if !rec_active {
@@ -1461,13 +1557,19 @@ impl ApplicationHandler<Cmd> for App {
             }
             Cmd::Eval(js) => self.eval(&js),
             Cmd::ReregisterHotkey => {
-                let g = self.shared.cfg.lock().unwrap();
-                apply_hotkey(&g.settings.hotkey, g.settings.mode == "hold");
-                drop(g);
-                let hk = config::hotkey_string(&self.shared.cfg.lock().unwrap().settings.hotkey);
+                let (hotkey, mode, sayall) = {
+                    let g = self.shared.cfg.lock().unwrap();
+                    (
+                        g.settings.hotkey.clone(),
+                        g.settings.mode.clone(),
+                        g.settings.sayall_mode,
+                    )
+                };
+                apply_hotkey_mode(&hotkey, &mode, sayall);
+                let hk = config::hotkey_string(&hotkey);
                 let _ = append_log(
                     &self.shared.root,
-                    &format!("[{}] 热键注册 {hk}", now_cn().0),
+                    &format!("[{}] 热键注册 {hk} mode={mode} sayall={sayall}", now_cn().0),
                 );
             }
             Cmd::GetConfig => self.push_cfg(),
@@ -1484,6 +1586,7 @@ impl ApplicationHandler<Cmd> for App {
                 self.pack_result(value);
             }
             Cmd::PackEntries { id } => self.pack_entries(&id),
+            Cmd::TextTry { text } => self.text_try(&text),
             Cmd::GetModel => {
                 self.push_model();
                 self.push_preview_model();
@@ -1807,6 +1910,7 @@ impl ApplicationHandler<Cmd> for App {
                     && self.shared.rec_active.load(Ordering::SeqCst)
                 {
                     self.release_stop_at = None;
+                    self.release_voice_seen = false;
                     let _ = append_log(
                         &self.shared.root,
                         &format!(
@@ -1914,7 +2018,7 @@ impl ApplicationHandler<Cmd> for App {
                 self.eval("__realState('rec')");
                 self.set_orb("rec");
                 if let Some(it) = &self.tray_rec_item {
-                    let _ = it.set_text("停止录音");
+                    it.set_text("停止录音");
                 }
                 // 流式模型常驻：识别与预览窗解耦，终稿直接用于上屏。
                 let stream_model = live_asr::find_preview_model(&model_dir).is_some();
@@ -1955,7 +2059,7 @@ impl ApplicationHandler<Cmd> for App {
                             self.show_bar("err", &msg);
                             self.set_orb("err");
                             if let Some(it) = &self.tray_rec_item {
-                                let _ = it.set_text("开始录音");
+                                it.set_text("开始录音");
                             }
                             return;
                         }
@@ -2047,6 +2151,7 @@ impl ApplicationHandler<Cmd> for App {
             Cmd::StopRec => {
                 use std::sync::atomic::Ordering;
                 self.release_stop_at = None;
+                self.release_voice_seen = false;
                 // 抬起事件可能没来（补偿路径 / 球触发 / 托盘触发），这里统一清钩子状态，
                 // 否则下一次按下会被 HK_DOWN 判成“重复按下”而不触发。
                 HK_DOWN.store(false, Ordering::SeqCst);
@@ -2073,7 +2178,7 @@ impl ApplicationHandler<Cmd> for App {
                     self.set_orb("busy");
                 }
                 if let Some(it) = &self.tray_rec_item {
-                    let _ = it.set_text("开始录音");
+                    it.set_text("开始录音");
                 }
                 let (samples, rate, dropped) = {
                     let g = self.shared.rec.lock().unwrap();
@@ -2584,6 +2689,10 @@ impl ApplicationHandler<Cmd> for App {
                             return;
                         }
                         let overlay_fixed = nc.normalize();
+                        // 前端只产生候选；后端在保存时直接收进词库，不再等用户点“采纳”。
+                        let learn_on = nc.settings.learn;
+                        let had_candidates = learn_on && !nc.candidates.is_empty();
+                        let adopted = nc.auto_adopt_candidates();
                         let overlay_state = (
                             nc.settings.desktop_bar,
                             nc.settings.desktop_preview,
@@ -2599,7 +2708,7 @@ impl ApplicationHandler<Cmd> for App {
                                 &g.settings.hotkey,
                                 &nc.settings.mode,
                                 &nc.settings.hotkey,
-                            );
+                            ) || g.settings.sayall_mode != nc.settings.sayall_mode;
                             *g = nc;
                             (hk_changed, g.save(&self.shared.root), g.settings.orb, old)
                         };
@@ -2712,6 +2821,29 @@ impl ApplicationHandler<Cmd> for App {
                         }
                         self.push_model();
                         self.push_preview_model();
+                        if had_candidates {
+                            // 无论是否新增（重复候选也会清掉），都要把清空候选后的配置回推前端。
+                            self.push_cfg();
+                            if !adopted.is_empty() {
+                                let pairs: Vec<String> = adopted
+                                    .iter()
+                                    .map(|(wrong, right)| format!("{wrong}→{right}"))
+                                    .collect();
+                                let _ = append_log(
+                                    &self.shared.root,
+                                    &format!(
+                                        "[{}] [learn] 自动采纳：{}",
+                                        now_cn().0,
+                                        pairs.join("，")
+                                    ),
+                                );
+                                let msg = format!("已自动记住：{}", pairs.join("，"));
+                                self.eval(&format!(
+                                    "window.__realToast&&window.__realToast({},'ok')",
+                                    serde_json::to_string(&msg).unwrap()
+                                ));
+                            }
+                        }
                     }
                     Err(e) => {
                         log_cfg_error_text(&self.shared.root, "解析前端配置", &e);
@@ -2765,7 +2897,7 @@ impl ApplicationHandler<Cmd> for App {
                 let root = self.shared.root.clone();
                 std::thread::spawn(move || {
                     let text = if cfg.settings.en_cap {
-                        correct::capitalize_english_words(&text)
+                        correct::capitalize_english_words_for(&text, &cfg.hotwords)
                     } else {
                         text
                     };
@@ -2959,7 +3091,7 @@ impl ApplicationHandler<Cmd> for App {
                 total,
                 msg,
             } => {
-                let _ = self.eval(&format!(
+                self.eval(&format!(
                     "window.__previewDownloadProgress&&window.__previewDownloadProgress({pct},{done},{total},{})",
                     serde_json::to_string(&msg).unwrap_or_else(|_| "\"\"".into())
                 ));
@@ -3279,22 +3411,62 @@ impl ApplicationHandler<Cmd> for App {
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         // 松开确认到期：热键已抬起且窗口内没有新按下 → 正式停录进入文字处理。
         if let Some(t) = self.release_stop_at {
+            // 窗口期里边听边记：只要这 1 秒窗口里听到过说话声，到期就不算真松手。
+            let level = self
+                .shared
+                .rec
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map(|r| r.level())
+                .unwrap_or(0.0);
+            if release_window_still_speaking(level) {
+                self.release_voice_seen = true;
+            }
             if std::time::Instant::now() >= t {
-                self.release_stop_at = None;
                 if self
                     .shared
                     .rec_active
                     .load(std::sync::atomic::Ordering::SeqCst)
                 {
-                    let _ = append_log(
-                        &self.shared.root,
-                        &format!(
-                            "[{}] [hotkey] 松开确认到期（{}ms）→ StopRec",
-                            now_cn().0,
-                            RELEASE_CONFIRM_MS
-                        ),
-                    );
-                    self.user_event(el, Cmd::StopRec);
+                    // 到点前还听得到说话声：多半是钩子收到一次假 UP（手其实还按着）。
+                    // 假 UP 已经把 HK_DOWN 清成 false；这里恢复它，等真正的 UP 再来。
+                    if self.release_voice_seen {
+                        HK_DOWN.store(true, std::sync::atomic::Ordering::SeqCst);
+                        self.release_voice_seen = false;
+                        let grace_ms = release_confirm_ms(
+                            SAYALL_MODE.load(std::sync::atomic::Ordering::SeqCst),
+                        );
+                        self.release_stop_at = Some(
+                            std::time::Instant::now() + std::time::Duration::from_millis(grace_ms),
+                        );
+                        let _ = append_log(
+                            &self.shared.root,
+                            &format!(
+                                "[{}] [hotkey] 松开确认到期但窗口内听到说话声 → 判假 UP，继续录音（再等 {}ms）",
+                                now_cn().0,
+                                grace_ms
+                            ),
+                        );
+                    } else {
+                        self.release_stop_at = None;
+                        self.release_voice_seen = false;
+                        let grace_ms = release_confirm_ms(
+                            SAYALL_MODE.load(std::sync::atomic::Ordering::SeqCst),
+                        );
+                        let _ = append_log(
+                            &self.shared.root,
+                            &format!(
+                                "[{}] [hotkey] 松开确认到期（{}ms）→ StopRec",
+                                now_cn().0,
+                                grace_ms
+                            ),
+                        );
+                        self.user_event(el, Cmd::StopRec);
+                    }
+                } else {
+                    self.release_stop_at = None;
+                    self.release_voice_seen = false;
                 }
             }
         }
@@ -3616,7 +3788,7 @@ impl App {
             use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
             if let Ok(h) = window.window_handle() {
                 if let RawWindowHandle::Win32(w) = h.as_raw() {
-                    let hwnd = w.hwnd.get() as isize;
+                    let hwnd = w.hwnd.get();
                     MAIN_HWND.store(hwnd, AO::SeqCst);
                     let h = windows::Win32::Foundation::HWND(hwnd as *mut core::ffi::c_void);
                     strip_dwm_frame(h);
@@ -3684,6 +3856,7 @@ impl App {
                             .unwrap_or("")
                             .to_string(),
                     },
+                    "textTry" => Cmd::TextTry { text: g("text") },
                     "log" => Cmd::Log(g("msg")),
                     "reset" => Cmd::Reset,
                     "listDevices" => Cmd::ListDevices,
@@ -4279,6 +4452,10 @@ static HK_T0: OnceLock<std::time::Instant> = OnceLock::new();
 
 /// SayAll 模式镜像（配置）：监听线程只读原子，不锁 cfg。
 pub(crate) static SAYALL_MODE: AtomicBool = AtomicBool::new(false);
+/// 自动听模式镜像（mode=auto）：监听线程按电平自动起停，不依赖热键注入。
+pub(crate) static AUTO_MODE: AtomicBool = AtomicBool::new(false);
+/// 自动听的全局起录冷却（电平兜底与 SayAll 事件监测共用，防止两路同时发 StartRec）。
+static AUTO_LAST_START_MS: AtomicU64 = AtomicU64::new(0);
 pub(crate) static SAYALL_GEN: AtomicU64 = AtomicU64::new(0);
 
 fn hk_now_ms() -> u64 {
@@ -4361,6 +4538,33 @@ fn apply_hotkey(hk: &config::HotkeyCfg, hold: bool) {
     HK_MODS.store(mods, AO::SeqCst);
     HK_HOLD.store(hold, AO::SeqCst);
     HK_MODIFIER_ONLY.store(hk.modifier_only, AO::SeqCst);
+}
+
+/// 自动听请求起录：全局冷却内只接受一次，两路触发（SayAll 日志事件 / CABLE 电平）
+/// 都走这里，避免同一会话连发两次 StartRec。
+pub(crate) fn auto_request_start(tx: &Sender<Cmd>) -> bool {
+    let now = hk_now_ms();
+    let last = AUTO_LAST_START_MS.load(AO::SeqCst);
+    if last != 0 && now.saturating_sub(last) < AUTO_START_COOLDOWN_MS {
+        return false;
+    }
+    AUTO_LAST_START_MS.store(now, AO::SeqCst);
+    let _ = tx.send(Cmd::StartRec);
+    true
+}
+
+/// 按设置安装热键行为；SayAll 模式只监测对方，不绑定我们这边的键盘热键。
+fn apply_hotkey_mode(hk: &config::HotkeyCfg, mode: &str, sayall_mode: bool) {
+    let auto = sayall_mode;
+    AUTO_MODE.store(auto, AO::SeqCst);
+    if auto {
+        HK_VK.store(0, AO::SeqCst);
+        HK_MODS.store(0, AO::SeqCst);
+        HK_HOLD.store(false, AO::SeqCst);
+        HK_MODIFIER_ONLY.store(false, AO::SeqCst);
+        return;
+    }
+    apply_hotkey(hk, mode == "hold");
 }
 
 fn mods_ok(need: u32) -> bool {
@@ -4516,9 +4720,11 @@ unsafe extern "system" fn kbd_proc(
             HK_OTHER_CANCEL_MS.store(0, AO::SeqCst);
             let was_down = HK_DOWN.swap(false, AO::SeqCst);
             hook_log(format!(
-                "[hotkey] UP vk=0x{vk:02X} was_down={was_down} other={} hold={}",
+                "[hotkey] UP vk=0x{vk:02X} was_down={was_down} other={} hold={} flags=0x{:X} scan=0x{:02X}",
                 HK_OTHER_KEY.load(AO::SeqCst),
-                HK_HOLD.load(AO::Relaxed)
+                HK_HOLD.load(AO::Relaxed),
+                kb.flags.0,
+                kb.scanCode
             ));
             if was_down && HK_HOLD.load(AO::Relaxed) {
                 if let Some(tx) = HK_TX.get() {
@@ -4810,7 +5016,7 @@ fn main() -> anyhow::Result<()> {
     let bar_test =
         args.iter().any(|a| a == "--bar-test") || bar_flow_test || bar_wav_test.is_some();
     // 自检默认保留语音条；显式 --overlay-test 优先。
-    let overlay_test = overlay_test_arg.or_else(|| {
+    let overlay_test = overlay_test_arg.or({
         if bar_test {
             Some(config::DesktopMode::Bar)
         } else {
@@ -4987,9 +5193,9 @@ ms={ms}
         ));
         for c in &changes {
             out.push_str(&format!(
-                "[{}]{}=>{}
+                "[{}:{}]{}=>{}
 ",
-                c.layer, c.from, c.to
+                c.layer, c.src, c.from, c.to
             ));
         }
         let _ = std::fs::write(&logp, out);
@@ -5161,7 +5367,8 @@ HOTWORD corrected={text} changes={} ms={ms}",
                 .map(|c| serde_json::json!({
                     "from": c.from,
                     "to": c.to,
-                    "layer": c.layer
+                    "layer": c.layer,
+                    "src": c.src
                 }))
                 .collect::<Vec<_>>());
         }
@@ -5242,7 +5449,7 @@ HOTWORD corrected={text} changes={} ms={ms}",
             "text": last_text,
             "final": final_text,
             "fix": norm_changes.len(),
-            "changes": norm_changes.iter().map(|c| format!("[{}]{} => {}", c.layer, c.from, c.to)).collect::<Vec<_>>(),
+            "changes": norm_changes.iter().map(|c| format!("[{}:{}]{} => {}", c.layer, c.src, c.from, c.to)).collect::<Vec<_>>(),
         });
         println!("{}", out);
         return Ok(());
@@ -5268,7 +5475,7 @@ HOTWORD corrected={text} changes={} ms={ms}",
         let gpu = compute::GpuPipeline::spawn();
         let t0 = std::time::Instant::now();
         gpu.preload(&engine, &model_dir);
-        let mut st = gpu.status();
+        let mut st;
         let mut ready_ms = None;
         loop {
             st = gpu.status();
@@ -5612,7 +5819,8 @@ HOTWORD corrected={text} changes={} ms={ms}",
         }
     }
     let cfg_hk = cfg.settings.hotkey.clone();
-    let cfg_hold = cfg.settings.mode != "toggle";
+    let cfg_mode = cfg.settings.mode.clone();
+    let cfg_sayall = cfg.settings.sayall_mode;
     let (tx, rx) = mpsc::channel::<Cmd>();
     let (tx_typing, rx_typing) = mpsc::channel::<String>();
     let tx_cmd = tx.clone();
@@ -5684,7 +5892,8 @@ HOTWORD corrected={text} changes={} ms={ms}",
     } else {
         start_hook_logger(shared.root.clone());
         install_hotkey_hook(tx.clone());
-        apply_hotkey(&cfg_hk, cfg_hold);
+        apply_hotkey_mode(&cfg_hk, &cfg_mode, cfg_sayall);
+        sayall_monitor::spawn(shared.clone(), tx.clone());
         let hk_dbg = config::hotkey_string(&cfg_hk);
         let _ = append_log(
             &shared.root,
@@ -5747,6 +5956,7 @@ HOTWORD corrected={text} changes={} ms={ms}",
         rec_phys_seen: false,
         rec_watch_off_logged: false,
         release_stop_at: None,
+        release_voice_seen: false,
         mem_next: None,
         gpu_seen: 0,
         level_next: None,
@@ -5789,7 +5999,7 @@ fn set_window_icon(hwnd: windows::Win32::Foundation::HWND) {
             return;
         };
         let hinst = HINSTANCE(module.0);
-        let name = PCWSTR(1 as *const u16);
+        let name = PCWSTR(std::ptr::dangling::<u16>());
         if let Ok(h) = LoadImageW(Some(hinst), name, IMAGE_ICON, 32, 32, LR_DEFAULTCOLOR) {
             let _ = SendMessageW(
                 hwnd,
@@ -6125,7 +6335,7 @@ fn pick_folder() -> Option<String> {
         let mut bi = BROWSEINFOW::default();
         bi.lpszTitle = windows::core::PCWSTR(title.as_mut_ptr());
         bi.ulFlags = BIF_NEWDIALOGSTYLE;
-        let pidl = SHBrowseForFolderW(&mut bi);
+        let pidl = SHBrowseForFolderW(&bi);
         if pidl.is_null() {
             return None;
         }
@@ -6202,29 +6412,6 @@ fn read_wav_mono(path: &std::path::Path) -> anyhow::Result<(Vec<f32>, u32)> {
         pos = end + (size & 1);
     }
     bail!("WAV 缺少 data 块")
-}
-
-#[derive(Default)]
-struct ProgressGate {
-    last: Option<std::time::Instant>,
-}
-
-impl ProgressGate {
-    fn ready(&mut self, done: usize, total: usize) -> bool {
-        let force = done == 0 || done >= total;
-        let now = std::time::Instant::now();
-        if force
-            || self
-                .last
-                .map(|t| now.duration_since(t) >= std::time::Duration::from_millis(33))
-                .unwrap_or(true)
-        {
-            self.last = Some(now);
-            true
-        } else {
-            false
-        }
-    }
 }
 
 fn asr_queue_worker(
@@ -6327,6 +6514,11 @@ fn should_surface_utterance_error(seq: u64, current_seq: u64, rec_active: bool) 
 /// 热键抬起的松开确认只对“热键启动且仍在录音”的按住录音生效。
 fn should_schedule_release_stop(rec_active: bool, from_hotkey: bool) -> bool {
     rec_active && from_hotkey
+}
+
+/// 松开确认到期时还听得到说话声（大概率是假 UP，手其实还按着）→ 不停止。
+fn release_window_still_speaking(level: f32) -> bool {
+    level >= RELEASE_STILL_SPEAK_LEVEL
 }
 
 fn should_trim_offline(
@@ -6774,7 +6966,7 @@ fn process_utterance(
                 ),
             );
             let rec = if caps.max_ms > 0 && audio_ms > caps.max_ms as u64 {
-                asr.recognize_segmented(&s16, &root.join("data"), caps)?
+                asr.recognize_segmented(s16, &root.join("data"), caps)?
             } else {
                 asr.recognize_full(&wav)?
             };
@@ -6989,6 +7181,16 @@ fn process_utterance(
         if g.history.len() > 100 {
             g.history.pop();
         }
+        // 词库命中计数：只统计已加载词包里的 Hotword; 手动热词 src="手动" 不参与。
+        for c in &changes {
+            if let Some(p) = g
+                .packs
+                .iter_mut()
+                .find(|p| format!("词包:{}@{}", p.name, p.version) == c.src)
+            {
+                p.hits = p.hits.saturating_add(1);
+            }
+        }
         if let Err(e) = g.save(&root) {
             log_cfg_error(&root, "保存识别历史", &e);
         }
@@ -7129,6 +7331,48 @@ mod tests {
         assert!(!should_schedule_release_stop(false, false));
         // 2026-12-21 00:57 用户再调：松开确认窗=1 秒左右的防抖/续说窗口
         assert!(RELEASE_CONFIRM_MS >= 500 && RELEASE_CONFIRM_MS <= 1500);
+        // SayAll（无线麦）场景：遥控器提前 STOP 的停顿实测 3–7.5 秒；续听宽限覆盖到 8 秒
+        assert_eq!(release_confirm_ms(false), RELEASE_CONFIRM_MS);
+        assert_eq!(release_confirm_ms(true), SAYALL_RELEASE_CONFIRM_MS);
+        assert!(SAYALL_RELEASE_CONFIRM_MS >= 7_600 && SAYALL_RELEASE_CONFIRM_MS <= 10_000);
+        // 到期时还听得到说话声 → 判假 UP，继续录音（2026-12-21 02:43 用户日志反馈）
+        assert!(release_window_still_speaking(0.02));
+        assert!(!release_window_still_speaking(0.0));
+    }
+
+    #[test]
+    fn auto_listen_level_and_silence_gating() {
+        let silence = vec![0.0f32; 1600];
+        assert_eq!(auto_frame_level(&[]), 0.0);
+        assert!(auto_frame_level(&silence) < AUTO_SPEECH_LEVEL);
+        let speech: Vec<f32> = (0..1600)
+            .map(|i| 0.08 * (std::f32::consts::TAU * i as f32 / 160.0).sin())
+            .collect();
+        assert!(auto_frame_level(&speech) >= AUTO_SPEECH_LEVEL);
+        // 电平兜底起录：自动模式、未录、识别空闲、听到说话，四条缺一不可
+        assert!(auto_should_start(true, false, false, true));
+        assert!(!auto_should_start(false, false, false, true));
+        assert!(!auto_should_start(true, true, false, true));
+        assert!(!auto_should_start(true, false, true, true));
+        assert!(!auto_should_start(true, false, false, false));
+        // 停顿（底噪非零）不算流结束；CABLE 纯零满 1 秒才定稿
+        assert!(auto_stream_is_alive(&speech));
+        assert!(auto_stream_is_alive(&[0.0, 0.0001, 0.0]));
+        assert!(!auto_stream_is_alive(&silence));
+        assert!(auto_should_stop(
+            true,
+            true,
+            false,
+            AUTO_STREAM_END_GRACE_MS
+        ));
+        assert!(!auto_should_stop(
+            true,
+            true,
+            false,
+            AUTO_STREAM_END_GRACE_MS - 1
+        ));
+        assert!(!auto_should_stop(true, true, true, 9000));
+        assert!(!auto_should_stop(false, true, false, 9000));
     }
 
     #[test]

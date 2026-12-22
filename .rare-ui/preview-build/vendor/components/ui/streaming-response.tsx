@@ -312,7 +312,8 @@ function renderPlain(
     if (opts.tail) {
         let r = 0
         for (let i = chars.length - 1; i >= 0; i -= 1) {
-            if (/\S/.test(chars[i])) {
+            // 只有字母/数字/汉字算“字”占尾部名额；标点、空白不算（否则“1两，2两。”的句号会把“两”算进尾巴）
+            if (/[\p{L}\p{N}]/u.test(chars[i])) {
                 rank[i] = r
                 r += 1
             }

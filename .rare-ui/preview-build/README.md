@@ -20,7 +20,7 @@
    - `instant`：草稿瞬时定格，新挂载字不播入场动画（挂载时记一次 `animateOnMount`，之后状态切换不重播旧字）。
 
 2. **末尾最新字分层（`tail`、`hot`、`weak`）**
-   - 按“非空白可见字符从后往前数”加类：最新 `tail.blur` 个字 `.pv-tail-blur`（高斯模糊，渐进目标 1.4px）、最新 `tail.jitter` 个字 `.pv-tail-jit` + 内层 `.pv-jit`（轻抖）、最新 `tail.bold` 个字 `.pv-tail-bold`（描边视觉加粗，不改字宽/不重排）；离开窗口即移除类恢复常规。
+   - 按“字母/数字/汉字（`\p{L}\p{N}`，标点空白不算）从后往前数”加类：最新 `tail.blur` 个字 `.pv-tail-blur`（高斯模糊，渐进目标 1.4px；**可见字数 >5 才启用**，`BLUR_MIN_VISIBLE_CHARS=5`；最后一次改字 500ms 后清 blur `BLUR_SETTLE_MS=500`）、最新 `tail.jitter` 个字 `.pv-tail-jit` + 内层 `.pv-jit`（轻抖）、最新 `tail.bold` 个字 `.pv-tail-bold`（描边视觉加粗，不改字宽/不重排）；离开窗口即移除类恢复常规。
    - 预览框传 `tail` = `{ blur: 2, jitter: 3, bold: 5 }`。空白（空格/换行）不参与分层。
    - `Word` 在末尾模糊窗口内时，入场 `filter` 动画终点为 `blur(1.4px)`（与 `.pv-tail-blur` 一致）；窗口外的字仍为原版 `blur(0px)`。
    - `hot`/`weak`：按码位范围给 `.pv-hot`（纠错常亮）/`.pv-weak`（弱纠错虚线下划线），样式在 `src/style.css` 沿用原预览自绘的高亮样式。

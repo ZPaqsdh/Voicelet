@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
+import { useEffect, useState } from 'react'
 
 import {
     StreamingResponse,
@@ -38,7 +39,32 @@ const INITIAL: PreviewStreamState = {
     tail: { blur: 2, jitter: 3, bold: 5 },
 }
 
+/** 字母/数字/汉字（标点、空白不算“字”）超过这个数才开始对末尾 2 字做模糊。 */
+const BLUR_MIN_VISIBLE_CHARS = 5
+/** 最后一次出字后多久把 blur 清掉（模糊只在出字时，不是一直模糊）。 */
+const BLUR_SETTLE_MS = 500
+
+function visibleCharCount(text: string): number {
+    let n = 0
+    for (const ch of Array.from(text)) if (/[\p{L}\p{N}]/u.test(ch)) n += 1
+    return n
+}
+
 function PreviewStream(props: PreviewStreamState) {
+    // 最后一次改字后 500ms 把 blur 收掉。text 还在变（出字）→ 每次都重置计时。
+    const [settledText, setSettledText] = useState<string | null>(null)
+    useEffect(() => {
+        const timer = setTimeout(() => setSettledText(props.text), BLUR_SETTLE_MS)
+        return () => clearTimeout(timer)
+    }, [props.text])
+    const blurActive = props.text !== settledText
+    const tail = {
+        ...props.tail,
+        blur:
+            blurActive && visibleCharCount(props.text) > BLUR_MIN_VISIBLE_CHARS
+                ? props.tail.blur
+                : 0,
+    }
     return (
         <StreamingResponse
             text={props.text}
@@ -48,7 +74,7 @@ function PreviewStream(props: PreviewStreamState) {
             instant={props.instant}
             reduced={props.reduced}
             showCaret={props.showCaret}
-            tail={props.tail}
+            tail={tail}
             hot={props.hot}
             weak={props.weak}
             actions={false}
