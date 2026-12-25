@@ -77,11 +77,12 @@ fn release_confirm_ms(sayall_mode: bool) -> u64 {
 }
 /// 自动听模式（SayAll「不按键」）：直接听 CABLE Output 的电平触发；
 /// 按住说话期间 CABLE 有麦克风底噪；SayAll 真正停止后 CABLE 变为纯零。
-/// 停顿期间不停止，纯零保持 1 秒即定稿，松手后无需再等 8 秒。
+/// 停顿期间不停止，纯零保持约 1.8 秒才定稿：1 秒会在自然停顿处把一句切成两段、
+/// 刚定稿完又立刻弹第二次；1.8 秒可覆盖实测约 1 秒的 SayAll 流间零隙，又明显短于 8 秒。
 const AUTO_SPEECH_LEVEL: f32 = 0.02;
 const AUTO_START_COOLDOWN_MS: u64 = 1500;
 const AUTO_STREAM_ZERO_LEVEL: f32 = 0.00001;
-const AUTO_STREAM_END_GRACE_MS: u64 = 1000;
+const AUTO_STREAM_END_GRACE_MS: u64 = 1800;
 const AUTO_FRAME_STALL_MS: u64 = 8000;
 
 /// 自动听模式：语音帧电平是否达到“开始说话”的阈值。
@@ -103,7 +104,7 @@ fn auto_stream_is_alive(samples: &[f32]) -> bool {
     samples.iter().any(|s| s.abs() > AUTO_STREAM_ZERO_LEVEL)
 }
 
-/// 自动听是否应当定稿：自动模式、正在录音、尚未发过停止、CABLE 纯零已达 1 秒宽限。
+/// 自动听是否应当定稿：自动模式、正在录音、尚未发过停止、CABLE 纯零已达宽限。
 fn auto_should_stop(
     auto_mode: bool,
     rec_active: bool,
@@ -253,7 +254,6 @@ enum Cmd {
     PreviewSendDone {
         anim: String,
     },
-    PreviewHeight(u32),
     PreviewReady,
     PreviewHide(u64),
     GetPreviewModel,
@@ -2600,11 +2600,6 @@ impl ApplicationHandler<Cmd> for App {
                 );
                 self.preview_anim_done = true;
                 self.try_finish_preview_ui();
-            }
-            Cmd::PreviewHeight(h) => {
-                if let Some(s) = &mut self.stream {
-                    s.set_height(h as f64);
-                }
             }
             Cmd::PreviewReady => {
                 let _ = append_log(
@@ -6486,6 +6481,12 @@ fn tiny_silent_utterance(preview_chars: usize, voiced_ms: u32, active_ms: u32) -
     preview_chars == 0 && voiced_ms < 400 && active_ms <= 600
 }
 
+/// 低电平轻碰/气声：门禁未放行、峰值低于起说阈值、有效段不足 400ms、总活动不足 600ms。
+/// 即使预览模型碰巧出了几个字，也不该用“没听清 · 再说一遍”红字打扰用户。
+fn low_level_blip(gate_accepted: bool, peak: f32, voiced_ms: u32, active_ms: u32) -> bool {
+    !gate_accepted && peak < AUTO_SPEECH_LEVEL && voiced_ms < 400 && active_ms <= 600
+}
+
 /// 静默忽略标记：只落日志并复位 UI，不弹红字（极短误触/无声/空结果）。
 #[derive(Debug)]
 struct SilentUtterance(&'static str);
@@ -6531,6 +6532,8 @@ fn should_trim_offline(
 }
 
 /// 离线定稿结果是否明显比预览短（疑似吞字）：明显短就拒绝，回退到流式/预览。
+/// 实测放开这条（按前缀/格式化后字数比较）会把 GPU Qwen 的误识短句（如“思求”）
+/// 当成正确离线结果放行；在 GPU 引擎质量未修前必须保留原保守拒稿。
 fn offline_result_too_short(final_chars: usize, preview_chars: usize) -> bool {
     preview_chars >= 4 && final_chars + 2 < preview_chars
 }
@@ -6546,13 +6549,21 @@ fn fast_stream_eligible(
     preview_mode && preview_usable && audio_ms >= FAST_STREAM_MIN_MS && engine == "qwen"
 }
 
-/// 离线 Qwen 拒稿（空/过短）时把当前句音频留样到 data/rejected-<seq>.wav（本机观察用，不进 Git）。
-fn keep_rejected_sample(root: &std::path::Path, seq: u64) {
+/// 离线 Qwen 拒稿（空/过短）时把当前句音频留样到 data/rejected-<seq>.wav，
+/// 同时写 rejected-<seq>.json（预览/离线原文与判定参数，本机观察用，不进 Git）。
+fn keep_rejected_sample(root: &std::path::Path, seq: u64, meta: &serde_json::Value) {
     let dir = root.join("data");
     let src = dir.join("last.wav");
     let dst = dir.join(format!("rejected-{seq}.wav"));
-    if src.exists() && !dst.exists() {
+    let fresh = !dst.exists();
+    if fresh && src.exists() {
         let _ = std::fs::copy(&src, &dst);
+    }
+    let meta_path = dir.join(format!("rejected-{seq}.json"));
+    if fresh {
+        if let Ok(text) = serde_json::to_string_pretty(meta) {
+            let _ = std::fs::write(meta_path, text);
+        }
     }
 }
 
@@ -6578,6 +6589,12 @@ fn process_utterance(
     let (cfg_snapshot, model_dir) = {
         let g = sh.cfg.lock().unwrap();
         (g.clone(), g.model_dir(&root))
+    };
+    let opts = textnorm::Opts {
+        auto_punc: cfg_snapshot.settings.auto_punc,
+        arabic_num: cfg_snapshot.settings.arabic_num,
+        en_cap: cfg_snapshot.settings.en_cap,
+        fuzzy: cfg_snapshot.settings.fuzzy,
     };
     let s16_full = asr::resample_to_16k(samples, rate);
     // 人声门禁：不再用“整段峰值 > 0.003”放行底噪/键盘敲击。
@@ -6811,7 +6828,27 @@ fn process_utterance(
                 let final_chars = txt.text.chars().filter(|c| !c.is_whitespace()).count();
                 if offline_result_too_short(final_chars, preview_chars) {
                     // 离线结果比预览少太多，多半是音频被裁短/识别退化；别用它覆盖预览，走回退。
-                    keep_rejected_sample(&root, preview_seq);
+                    let meta = serde_json::json!({
+                        "kind": "rejected-short",
+                        "date": now_cn().1,
+                        "time": now_cn().0,
+                        "engine": eng,
+                        "source": src,
+                        "audio_ms": audio_ms,
+                        "elapsed_ms": elapsed_ms,
+                        "preview_chars": preview_chars,
+                        "final_chars": final_chars,
+                        "preview_text": preview_text,
+                        "final_text": txt.text,
+                        "gate": {
+                            "peak": gate.peak,
+                            "floor": gate.floor,
+                            "active_ms": gate.active_ms,
+                            "voiced_ms": gate.voiced_ms,
+                            "accepted": gate.accepted
+                        }
+                    });
+                    keep_rejected_sample(&root, preview_seq, &meta);
                     let _ = append_log(
                         &root,
                         &format!(
@@ -6846,8 +6883,35 @@ fn process_utterance(
                     );
                 }
             }
-            Ok(compute::FinalReply::Ok { .. }) => {
-                keep_rejected_sample(&root, preview_seq);
+            Ok(compute::FinalReply::Ok {
+                seq: s,
+                text: txt,
+                elapsed_ms,
+            }) => {
+                let final_chars = txt.text.chars().filter(|c| !c.is_whitespace()).count();
+                let meta = serde_json::json!({
+                    "kind": "rejected-seq-or-empty",
+                    "date": now_cn().1,
+                    "time": now_cn().0,
+                    "engine": eng,
+                    "source": src,
+                    "audio_ms": audio_ms,
+                    "elapsed_ms": elapsed_ms,
+                    "preview_seq": preview_seq,
+                    "final_seq": s,
+                    "preview_chars": preview_chars,
+                    "final_chars": final_chars,
+                    "preview_text": preview_text,
+                    "final_text": txt.text,
+                    "gate": {
+                        "peak": gate.peak,
+                        "floor": gate.floor,
+                        "active_ms": gate.active_ms,
+                        "voiced_ms": gate.voiced_ms,
+                        "accepted": gate.accepted
+                    }
+                });
+                keep_rejected_sample(&root, preview_seq, &meta);
                 let _ = append_log(
                     &root,
                     &format!(
@@ -6944,7 +7008,9 @@ fn process_utterance(
                     audio_ms
                 ),
             );
-        } else if tiny_silent_utterance(preview_chars, gate.voiced_ms, gate.active_ms) {
+        } else if tiny_silent_utterance(preview_chars, gate.voiced_ms, gate.active_ms)
+            || low_level_blip(gate.accepted, gate.peak, gate.voiced_ms, gate.active_ms)
+        {
             let _ = append_log(
                 &root,
                 &format!(
@@ -7034,14 +7100,18 @@ fn process_utterance(
             }
         }
         if asr::degenerate(&raw) {
-            if tiny_silent_utterance(preview_chars, gate.voiced_ms, gate.active_ms) {
+            if tiny_silent_utterance(preview_chars, gate.voiced_ms, gate.active_ms)
+                || low_level_blip(gate.accepted, gate.peak, gate.voiced_ms, gate.active_ms)
+            {
                 return Err(silent_utterance("tiny-bad"));
             }
             anyhow::bail!("没听清 · 再说一遍");
         }
     }
     if raw.trim().is_empty() {
-        if tiny_silent_utterance(preview_chars, gate.voiced_ms, gate.active_ms) {
+        if tiny_silent_utterance(preview_chars, gate.voiced_ms, gate.active_ms)
+            || low_level_blip(gate.accepted, gate.peak, gate.voiced_ms, gate.active_ms)
+        {
             let _ = append_log(
                 &root,
                 &format!(
@@ -7069,17 +7139,13 @@ fn process_utterance(
                 gate.voiced_ms
             ),
         );
-        if tiny_silent_utterance(preview_chars, gate.voiced_ms, gate.active_ms) {
+        if tiny_silent_utterance(preview_chars, gate.voiced_ms, gate.active_ms)
+            || low_level_blip(gate.accepted, gate.peak, gate.voiced_ms, gate.active_ms)
+        {
             return Err(silent_utterance("tiny-filler"));
         }
         anyhow::bail!("没听清 · 再说一遍");
     }
-    let opts = textnorm::Opts {
-        auto_punc: cfg_snapshot.settings.auto_punc,
-        arabic_num: cfg_snapshot.settings.arabic_num,
-        en_cap: cfg_snapshot.settings.en_cap,
-        fuzzy: cfg_snapshot.settings.fuzzy,
-    };
     let (text, changes) = textnorm::normalize(&raw, &tokens, &ts, &opts, hotwords);
     check_cancel()?;
     let preview_mode = cfg_snapshot.settings.desktop_preview && cfg_snapshot.settings.out == "clip";
@@ -7274,6 +7340,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rejected_sample_writes_sidecar_once() {
+        let dir =
+            std::env::temp_dir().join(format!("voicelet-rejected-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("data")).unwrap();
+        std::fs::write(dir.join("data").join("last.wav"), b"wav").unwrap();
+        let meta = serde_json::json!({
+            "kind": "rejected-short",
+            "preview_text": "预览原文",
+            "final_text": "离线原文"
+        });
+        keep_rejected_sample(&dir, 7, &meta);
+        assert_eq!(
+            std::fs::read(dir.join("data").join("rejected-7.wav")).unwrap(),
+            b"wav"
+        );
+        let side = std::fs::read_to_string(dir.join("data").join("rejected-7.json")).unwrap();
+        assert!(side.contains("预览原文") && side.contains("离线原文"));
+        // 同一 seq 再次拒稿不能覆盖旧样本/旧旁证。
+        keep_rejected_sample(&dir, 7, &serde_json::json!({"kind": "changed"}));
+        let side2 = std::fs::read_to_string(dir.join("data").join("rejected-7.json")).unwrap();
+        assert_eq!(side, side2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn mode_change_requires_hotkey_reapply() {
         let hk = config::HotkeyCfg::default();
         assert!(hotkey_binding_changed("hold", &hk, "toggle", &hk));
@@ -7373,6 +7465,8 @@ mod tests {
         ));
         assert!(!auto_should_stop(true, true, true, 9000));
         assert!(!auto_should_stop(false, true, false, 9000));
+        // 1.0–1.7 秒零隙是实测 SayAll 自然停顿；不能在这里切断成两段。
+        assert!(!auto_should_stop(true, true, false, 1200));
     }
 
     #[test]
@@ -7419,5 +7513,17 @@ mod tests {
         assert!(!tiny_silent_utterance(0, 300, 700));
         assert!(!tiny_silent_utterance(1, 100, 300));
         assert!(!tiny_silent_utterance(5, 0, 300));
+    }
+
+    #[test]
+    fn low_level_blip_is_silent_but_real_speech_is_not() {
+        // 2026-12-23 现场：preview=4 字、peak=0.0058、voiced=120ms、active=120ms、gate 未放行
+        assert!(low_level_blip(false, 0.0058, 120, 120));
+        assert!(low_level_blip(false, 0.019, 390, 600));
+        // 门禁放行 / 峰值够大 / 有效段够长 / 活动够长 → 不是轻碰，仍走正常错误或结果。
+        assert!(!low_level_blip(true, 0.0058, 120, 120));
+        assert!(!low_level_blip(false, 0.02, 120, 120));
+        assert!(!low_level_blip(false, 0.0058, 400, 120));
+        assert!(!low_level_blip(false, 0.0058, 120, 601));
     }
 }

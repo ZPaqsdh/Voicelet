@@ -8,7 +8,7 @@
 
 ![language](https://img.shields.io/badge/language-Rust-dea584?style=flat-square)
 ![platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D4?style=flat-square)
-![version](https://img.shields.io/badge/version-0.2.3--beta.4-fe7d37?style=flat-square)
+![version](https://img.shields.io/badge/version-0.2.3--beta.5-fe7d37?style=flat-square)
 ![offline](https://img.shields.io/badge/本机%20CPU-离线识别-2ea44f?style=flat-square)
 ![size](https://img.shields.io/badge/本体-约%2032%20MB-8250df?style=flat-square)
 ![license](https://img.shields.io/badge/license-Apache--2.0-007ec6?style=flat-square)
@@ -41,7 +41,7 @@ Voicelet 是 Windows 上的本地语音输入工具。按住右 Alt 说话，松
 - **CPU、GPU 都能跑**：Qwen3-ASR 0.6B 既可用 CPU，也可用 DX12 显卡加速（设置 → 计算设备：自动 / CPU / GPU）。GPU 热态约 0.12–0.18 秒/句（CPU 约 0.34–0.41 秒）；失败、超时或异常时当前句自动回 CPU。加载约占 1.3 GB 显存。
 - **热词和纠错**：支持精确替换、拼音模糊匹配。在识别历史里改字会生成候选，点头才写进词库；也能导入本地词包。
 - **热键**：默认右 Alt，按住说话、松开上屏；也可以改成按一次开、再按一次关。
-- **SayAll 模式**：配合 SayAll 虚拟麦克风使用时，开启后自动选好 CABLE Output 和右 Alt，带 0.5 秒预录和起录前预录，首字不丢；按住期间不设静音自动停。松开热键后 1 秒内再按可接上同一段继续说，超过 1 秒才定稿上屏。
+- **SayAll 模式**：配合 SayAll 虚拟麦克风使用时，开启后自动跟随 SayAll 语音流：有声自动起录、带 0.5 秒预录，停顿时不切段，说完后 CABLE 归零约 1.8 秒自动定稿上屏，不占用 Voicelet 自己的热键；关闭后恢复原热键。
 - **其他**：语音条、悬浮球、开机自启都能在设置里开关，关掉窗口会收进托盘。
 
 ## 界面预览
@@ -56,7 +56,7 @@ Voicelet 是 Windows 上的本地语音输入工具。按住右 Alt 说话，松
 
 ## 下载
 
-当前版本 **0.2.3-beta.4**，测试版，没有代码签名。在线安装器、完整安装器、便携 ZIP 三选一，都不含模型，第一次打开会引导下载。下载后对一下 `SHA256SUMS.txt`。
+当前版本 **0.2.3-beta.5**，测试版，没有代码签名。在线安装器、完整安装器、便携 ZIP 三选一，都不含模型，第一次打开会引导下载。下载后对一下 `SHA256SUMS.txt`。
 
 扩展下载：[本地词库](https://github.com/ZPaqsdh/Voicelet-packs)（`.vpack` 词包） · [DLC 增强包](https://github.com/ZPaqsdh/Voicelet-dlc)（后续增强包入口）。
 

@@ -1,4 +1,4 @@
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
@@ -8,6 +8,19 @@ const EXE = path.join(STAGE, 'voicelet.exe');
 const OUT = process.env.PREVIEW_MULTILINE_OUT || path.join(ROOT, '_tmp/preview-multiline');
 const PORT = 9354;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function captureOrSkip(cdp, outFile) {
+  try {
+    const shot = await Promise.race([
+      cdp.send('Page.captureScreenshot', { format: 'png' }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('screenshot timeout')), 1500)),
+    ]);
+    fs.writeFileSync(outFile, Buffer.from(shot.data, 'base64'));
+  } catch (e) {
+    // 截图只是辅助证据；WebView2 窗口不可见时 captureScreenshot 可能不返回，不能卡死布局门禁。
+    console.error('PREVIEW_MULTILINE screenshot skipped:', e && e.message || String(e));
+  }
+}
 
 function connect(url) {
   return new Promise((resolve, reject) => {
@@ -100,21 +113,20 @@ function connect(url) {
     await sleep(250);
     const one = '你好，世界';
     await ev(`window.__pvPartial(${JSON.stringify(one)})`);
-    await sleep(650);
+    // 隐藏的 WebView2 会把 50ms 定时器节流到约 1s；等过节流窗，避免布局门禁偶发假阴性。
+    await sleep(1300);
     const oneLine = await measure();
 
     const two = '12345671234567123456712345671234567123456712345678912345789112345678911234567891123456789';
     await ev(`window.__pvPartial(${JSON.stringify(two)})`);
-    await sleep(650);
+    await sleep(1300);
     const twoLines = await measure();
-    const shot2 = await cdp.send('Page.captureScreenshot', { format: 'png' });
-    fs.writeFileSync(path.join(OUT, 'two-lines.png'), Buffer.from(shot2.data, 'base64'));
+    await captureOrSkip(cdp, path.join(OUT, 'two-lines.png'));
 
     await ev(`window.__pvPartial(${JSON.stringify(two.repeat(4))})`);
     await sleep(650);
     const manyLines = await measure();
-    const shotMany = await cdp.send('Page.captureScreenshot', { format: 'png' });
-    fs.writeFileSync(path.join(OUT, 'many-lines.png'), Buffer.from(shotMany.data, 'base64'));
+    await captureOrSkip(cdp, path.join(OUT, 'many-lines.png'));
 
     const ok = oneLine.visibleLines === 1 && oneLine.contentLines === 1 && !oneLine.overlap && oneLine.noScrollbar &&
       twoLines.visibleLines === 2 && twoLines.contentLines === 2 && !twoLines.overlap && twoLines.noScrollbar &&
@@ -127,7 +139,7 @@ function connect(url) {
     if (!ok) process.exitCode = 1;
   } finally {
     try { if (ws) ws.close(); } catch (_) {}
-    try { child.kill(); } catch (_) {}
+    try { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }); } catch (_) {}
     await sleep(800);
   }
 })().catch((e) => { console.error('PREVIEW_MULTILINE_ERR', e && e.stack || String(e)); process.exit(1); });

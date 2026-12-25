@@ -77,6 +77,7 @@ function connect(url) {
       const lh=parseFloat(getComputedStyle(txt).lineHeight)||1;
       return JSON.stringify({
         state:card.dataset.state,
+        innerH:innerHeight,
         visibleLines:Math.round(tr.height/lh),
         contentLines:Math.round(txt.getBoundingClientRect().height/lh),
         cardH:+cr.height.toFixed(2),
@@ -110,7 +111,8 @@ function connect(url) {
     }
     const sent = JSON.parse(await ev(`JSON.stringify(window.__sent)`));
     const pvHs = sent.filter((x) => x.cmd === 'pvH').map((x) => x.h);
-    const heightOk = pvHs.includes(90) && pvHs.includes(98) && pvHs.includes(120) && pvHs.every((h) => [90, 98, 120].includes(h));
+    // BUG-117：窗口固定 120 高，不再通过 pvH 动态改高；卡片在固定窗口内顶部对齐向下长。
+    const heightOk = pvHs.length === 0 && cases.every((c) => c.innerH === 120);
     const cardHeights = cases.map((c) => c.cardH);
     const ok = heightOk &&
       cases[0].visibleLines === 1 && cases[1].visibleLines === 2 && cases[2].visibleLines === 3 &&

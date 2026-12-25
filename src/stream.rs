@@ -16,9 +16,8 @@ use winit::window::{Window, WindowLevel};
 use wry::WebViewBuilder;
 
 pub const PREVIEW_W: f64 = 520.0;
-/// 正文从 1 行起步，最多长到 3 行；到顶后内部滚动。
-pub const PREVIEW_MIN_H: f64 = 90.0;
-pub const PREVIEW_MAX_H: f64 = 120.0;
+/// 预览窗固定为 3 行最大高度；正文从顶部向下长，避免换行时动态改高带动旧字跳动。
+pub const PREVIEW_H: f64 = 120.0;
 
 #[derive(Clone, Debug, Default)]
 pub struct ArmCfg {
@@ -41,7 +40,6 @@ pub struct StreamOverlay {
     pos: String,
     anim: String,
     reduce_motion: bool,
-    content_h: f64,
     /// 本次预览开始时的 caret 锚点（Win32 或 UIA 兜底）。
     caret_anchor: Option<crate::caret::CaretRect>,
     /// WebView 可能晚于热键就绪；保存最近一次 arm 与文字，ready 后补发。
@@ -69,7 +67,7 @@ impl StreamOverlay {
         let window = el.create_window(
             Window::default_attributes()
                 .with_title(crate::brand::TITLE_PREVIEW)
-                .with_inner_size(LogicalSize::new(PREVIEW_W, PREVIEW_MIN_H))
+                .with_inner_size(LogicalSize::new(PREVIEW_W, PREVIEW_H))
                 .with_decorations(false)
                 .with_resizable(false)
                 .with_transparent(true)
@@ -85,18 +83,13 @@ impl StreamOverlay {
             .with_transparent(true)
             .with_bounds(wry::Rect {
                 position: winit::dpi::LogicalPosition::new(0.0, 0.0).into(),
-                size: LogicalSize::new(PREVIEW_W, PREVIEW_MIN_H).into(),
+                size: LogicalSize::new(PREVIEW_W, PREVIEW_H).into(),
             })
             .with_ipc_handler(move |req: wry::http::Request<String>| {
                 let Ok(v) = serde_json::from_str::<serde_json::Value>(req.body()) else {
                     return;
                 };
                 match v.get("cmd").and_then(|c| c.as_str()).unwrap_or("") {
-                    "pvH" => {
-                        if let Some(h) = v.get("h").and_then(|x| x.as_u64()) {
-                            let _ = ipc_tx.send(crate::Cmd::PreviewHeight(h as u32));
-                        }
-                    }
                     "pvSendDone" => {
                         let anim = v
                             .get("anim")
@@ -143,7 +136,6 @@ impl StreamOverlay {
             pos: "bottom".into(),
             anim: "float".into(),
             reduce_motion: false,
-            content_h: PREVIEW_MIN_H,
             caret_anchor: None,
             arm_cfg: None,
             last_partial: String::new(),
@@ -194,7 +186,6 @@ impl StreamOverlay {
         } else {
             None
         };
-        self.set_height(PREVIEW_MIN_H);
         self.eval_arm(cfg);
         self.set_visible(true);
     }
@@ -414,24 +405,6 @@ impl StreamOverlay {
         self.visible
     }
 
-    pub fn set_height(&mut self, h: f64) {
-        let h = h.clamp(PREVIEW_MIN_H, PREVIEW_MAX_H);
-        if (h - self.content_h).abs() < 1.0 {
-            return;
-        }
-        self.content_h = h;
-        let _ = self
-            .window
-            .request_inner_size(LogicalSize::new(PREVIEW_W, h));
-        let _ = self.webview.set_bounds(wry::Rect {
-            position: winit::dpi::LogicalPosition::new(0.0, 0.0).into(),
-            size: LogicalSize::new(PREVIEW_W, h).into(),
-        });
-        if self.visible {
-            self.reposition();
-        }
-    }
-
     fn set_visible(&mut self, on: bool) {
         if on == self.visible {
             if on {
@@ -480,7 +453,7 @@ impl StreamOverlay {
     fn reposition(&self) {
         let scale = self.window.scale_factor();
         let w = (PREVIEW_W * scale).round() as i32;
-        let h = (self.content_h * scale).round() as i32;
+        let h = (PREVIEW_H * scale).round() as i32;
         let fg = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
         let work = work_area_for_window(fg)
             .or_else(primary_work_area)

@@ -18,8 +18,9 @@
   *{box-sizing:border-box}
   html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;
     pointer-events:none;user-select:none;font-family:"Microsoft YaHei UI","Segoe UI",system-ui,sans-serif}
-  .card{position:absolute;inset:8px;display:grid;grid-template-columns:18px 1fr;
-    grid-template-rows:auto auto;column-gap:10px;row-gap:0;align-content:center;
+  .card{position:absolute;top:8px;left:8px;right:8px;bottom:auto;height:auto;min-height:74px;
+    display:grid;grid-template-columns:18px 1fr;
+    grid-template-rows:auto auto;column-gap:10px;row-gap:0;align-content:start;
     padding:10px 13px 9px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:14px;
     box-shadow:var(--shadow);overflow:hidden;transform-origin:50% 100%;
     transition:opacity .18s ease,transform .22s cubic-bezier(.34,1.2,.64,1),filter .22s ease}
@@ -116,7 +117,7 @@
   .warm-spin{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);opacity:0;pointer-events:none;transition:opacity .12s linear,transform .24s var(--ease-out-expo);z-index:3}
   .warm-ring{display:block;width:18px;height:18px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--fg);animation:pvspin .9s linear infinite}
   .warm-caret{position:absolute;left:26px;top:26px;width:2px;height:16px;border-radius:1px;background:var(--fg);transform:translate(-50%,-50%) scaleY(.25);opacity:0;pointer-events:none;z-index:4;transition:left .34s var(--spring-caret),top .34s var(--spring-caret),opacity .12s linear,transform .26s var(--spring-caret)}
-  .card[data-state="warming"]{inset:auto;left:50%;bottom:8px;width:54px;height:54px;padding:0;border-radius:27px;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;transition:opacity .18s ease,filter .22s ease}
+  .card[data-state="warming"]{inset:auto;left:50%;bottom:8px;width:54px;height:54px;min-height:0;padding:0;border-radius:27px;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;transition:opacity .18s ease,filter .22s ease}
   .card[data-state="warming"].warm-caret-ready{transition:width .62s var(--spring-panel),height .62s var(--spring-panel),border-radius .62s var(--spring-panel),padding .62s var(--spring-panel),left .62s var(--spring-panel),transform .62s var(--spring-panel),opacity .18s ease,filter .22s ease}
   .card[data-state="warming"].warm-expanded{left:8px;width:calc(100% - 16px);height:calc(100% - 16px);padding:10px 13px 9px;border-radius:14px;transform:none;display:grid;grid-template-columns:18px 1fr;grid-template-rows:auto auto;column-gap:10px;align-content:center;align-items:normal;justify-content:initial}
   .card[data-state="warming"] .warm-spin{opacity:1}
@@ -201,7 +202,7 @@ Error generating stack: `+e.message+`
     streamCtl.set(Object.assign({},patch,{reduced:!!(S.reduceMotion||reduce.matches)}));
   }
   if(reduce.addEventListener) reduce.addEventListener('change',function(){ if(streamCtl) streamCtl.set({reduced:!!(S.reduceMotion||reduce.matches)}); });
-  var heightTimer=null, lastH=0;
+  var heightTimer=null;
   function cpLen(s){return Array.from(String(s==null?'':s)).length;}
   function tokenize(text){
     var re=/([一-鿿]{1,3}|[，。！？；：、,.!?;:]|[A-Za-z]+|\s+)/g, out=[], last=0, cp=0, m;
@@ -225,16 +226,13 @@ Error generating stack: `+e.message+`
       var lineH=parseFloat(getComputedStyle(txt).lineHeight)||22.275;
       var contentH=txt.getBoundingClientRect().height||0;
       var lines=Math.min(3,Math.max(1,Math.ceil(contentH/lineH-0.01)));
-      var txtH=lineH*lines;
-      txtWindow.style.height=txtH+'px';
-      var metaH=meta.offsetHeight||0;
-      var content=10+9+txtH+(metaH?4+metaH:0);
-      var h=Math.ceil(Math.max(74,content)+16);
-      if(Math.abs(h-lastH)<2) return;
-      lastH=h; ipc({cmd:'pvH',h:h});
+      txtWindow.style.height=(lineH*lines)+'px';
+      // 高度更新后再对齐到底部；不能在旧高度下提前滚动，否则换行瞬间会把首行顶出去。
+      if(txtWindow.scrollHeight > txtWindow.clientHeight) txtWindow.scrollTop=txtWindow.scrollHeight;
     },50);
   }
-  var ro=new ResizeObserver(reportHeight); ro.observe(card);
+  // 文字换行时 txt 自身高度先变；监听它，避免 React 晚一帧提交时 50ms 定时器量到旧行数。
+  var ro=new ResizeObserver(reportHeight); ro.observe(card); ro.observe(txt);
   function clearText(){
     pvLegacy.textContent=''; S.spans=[]; S.text=''; S.final=''; S.finalMode=false;
     pvHost.style.display='';
@@ -256,8 +254,6 @@ Error generating stack: `+e.message+`
     }
     S.text=text; S.final='';
     setStream({text:text,hot:hot,weak:[],status:'streaming',instant:!!instant,showCaret:true});
-    // 只有正文超过 3 行窗口时才滚到底部；单行/两行不做无意义滚动赋值
-    if(txtWindow.scrollHeight > txtWindow.clientHeight) txtWindow.scrollTop=txtWindow.scrollHeight;
     reportHeight();
   }
   function inRange(arr, a, b){

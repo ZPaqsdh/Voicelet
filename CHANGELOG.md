@@ -5,6 +5,19 @@
 格式遵循 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/)，
 版本号遵循 [Semantic Versioning 2.0.0](https://semver.org/)。
 
+## [0.2.3-beta.5] - 2026-12-25
+
+### Fixed
+
+- **BUG-117 预览换行时旧字整体上移**：预览窗改为固定 520×120，不再随行数通过 `pvH/PreviewHeight` 改高；`.card` 顶部固定向下生长（`align-content:start`、min-height 74px），换行后滚动改到高度更新之后执行，并用 `ResizeObserver` 同时监听 `txt`，避免 React 晚一帧提交时量到旧行数。实测 30→33 / 63→66 / 66→33 字首行 y 恒 21.00px（maxDrift=0），`preview-wrap-stability-check.js`、`preview-wrap-wry-check.js` 通过；录屏实测见 `docs/evidence/录屏实测/2026-12-23-bug117-preview-wrap-stable/`（25.27s 语音、1→2→3 行及滚动、147 字上屏）。代价：单行卡片比旧版整体高约 30px。
+- **BUG-127 SayAll 自动听切句 / 刚定稿又弹第二段 / 低电平“没听清”**：`AUTO_STREAM_END_GRACE_MS` 1000→1800ms，约 1 秒 CABLE 流间隙不再切断成两段或刚定稿后立刻二次起录；新增 `low_level_blip`（gate 未放行、peak<0.02、voiced<400ms、active≤600ms）静默忽略，极低电平轻碰不再弹“没听清 · 再说一遍”。`cargo test --release` 173 passed；修复后 2026-12-23 23:36–12-25 16:16 真机日志 218 次自动收尾 0 次“没听清/模型无输出”、0 次电平兜底重启（未录屏，待录屏复验）。
+
+### Changed
+
+- **BUG-110 诊断能力（未修）**：拒稿时新增本机 `data/rejected-<seq>.json` 旁证（预览/离线原文与字数、source/engine、audio/elapsed、gate；不与已存在样本相互覆盖）；新增 `verify/bug110-replay.js` 对全部留样做 GPU/CPU 离线复跑。专项证实 GPU 离线存在同音/近形误识与短句质量差异（如 `附用/复用`、`d c h/D S H`，CABLE 实测曾输出“选择键换成思求。”）；尝试“格式化后比字数/前缀拒稿”会放行错误短句，已撤回并恢复原 `offline_result_too_short` 保守拒稿。证据 `docs/evidence/2026-12-23-bug110-diagnosis/`。BUG-110 保持 CONFIRMED，待 GPU 引擎专项或产品策略决定。
+- **内置词库 v2 同步进发布包**：此前本地 `app/packs` 已是 v2（base-chat/base-office 各 20 条、fuzzy 1），但 `packs` 子模块停在 v1，beta.4 包内实际仍发 v1；本次将 v2 提交到 `Voicelet-packs`（`b41448b`）并更新主仓子模块指针，发布包与本地一致（944B / 939B）。
+- **验证脚本**：`preview-prod-check.js` 不再依赖会被用户使用改写的 `app/data/last.wav`（避免真实音频定稿覆盖测试注入样本）；`preview-prod-check.js`/`preview-multiline-check.js` 的隐藏 WebView2 截图加 1.5s 超时跳过并可靠清理子进程树；`preview-3line-check.js` 断言窗口固定 120 且无 `pvH`；新增 `preview-wrap-stability-check.js`、`preview-wrap-wry-check.js` 接入 `run-all.ps1 -Gui`。
+
 ## [0.2.3-beta.4] - 2026-12-23
 
 ### Changed

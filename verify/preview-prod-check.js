@@ -1,14 +1,25 @@
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
 const ROOT = 'D:/AAA/APP/Voicelet';
 const STAGE = path.join(ROOT, '_tmp/verify-stage');
 const EXE = path.join(STAGE, 'voicelet.exe');
-const WAV = path.join(ROOT, 'app/data/last.wav');
 const OUT = process.env.PREVIEW_OUT || path.join(ROOT, 'docs/evidence/2026-11-27-m11-bugfix/BUG-074');
 const PORT = 9347;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function captureOrSkip(cdp, outFile) {
+  try {
+    const shot = await Promise.race([
+      cdp.send('Page.captureScreenshot', { format: 'png' }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('screenshot timeout')), 1500)),
+    ]);
+    fs.writeFileSync(outFile, Buffer.from(shot.data, 'base64'));
+  } catch (e) {
+    console.error('PREVIEW_PROD screenshot skipped:', e && e.message || String(e));
+  }
+}
 
 function connect(url) {
   return new Promise((resolve, reject) => {
@@ -43,7 +54,8 @@ function connect(url) {
   cfg.settings.desktop_bar = false;
   cfg.settings.out = 'clip';
   fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2));
-  const child = spawn(EXE, [`--bar-wav-test=${WAV}`, '--overlay-test=preview'], {
+  // 不喂真实 WAV：app/data/last.wav 随用户使用变化，识别定稿会覆盖本测试注入的流式样本。
+  const child = spawn(EXE, ['--overlay-test=preview'], {
     cwd: STAGE,
     windowsHide: true,
     env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` },
@@ -76,6 +88,9 @@ function connect(url) {
     }
     await ev(`(() => { window.__pvArm({}); window.__pvLevel(0.6); return true; })()`);
     await sleep(420);
+    // 无真实 WAV 时预览窗隐藏，WebView2 不推进 CSS transition，7→11px 会停在起点。
+    // 这里只量几何标记，先关掉该过渡（真实显示/动效由录屏实测另验）。
+    await ev(`(() => { const s = document.querySelector('.rec-shape'); if (s) s.style.transition = 'none'; return true; })()`);
     const marker = JSON.parse(await ev(`(() => {
       const card = document.querySelector('.card');
       const shape = document.querySelector('.rec-shape');
@@ -91,8 +106,7 @@ function connect(url) {
         animation: cs ? cs.animationName : ''
       });
     })()`));
-    const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
-    fs.writeFileSync(path.join(OUT, 'listening-marker.png'), Buffer.from(shot.data, 'base64'));
+    await captureOrSkip(cdp, path.join(OUT, 'listening-marker.png'));
 
     const sample = '你好，世界，今天天气不错，我们出去玩吧';
     await ev(`window.__pvPartial(${JSON.stringify(sample)})`);
@@ -108,8 +122,7 @@ function connect(url) {
         state: document.querySelector('.card') ? document.querySelector('.card').dataset.state : ''
       });
     })()`));
-    const shot2 = await cdp.send('Page.captureScreenshot', { format: 'png' });
-    fs.writeFileSync(path.join(OUT, 'live-punct.png'), Buffer.from(shot2.data, 'base64'));
+    await captureOrSkip(cdp, path.join(OUT, 'live-punct.png'));
 
     const markerOk = marker.state === 'listening' && marker.shape &&
       Math.abs(parseFloat(marker.width) - 11) < 0.5 &&
@@ -132,7 +145,7 @@ function connect(url) {
     if (!result.ok) process.exitCode = 1;
   } finally {
     try { if (ws) ws.close(); } catch (_) {}
-    try { child.kill(); } catch (_) {}
+    try { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }); } catch (_) {}
     await sleep(800);
   }
 })().catch((e) => { console.error('PREVIEW_MARKER_CHECK_ERR', e && e.stack || String(e)); process.exit(1); });
