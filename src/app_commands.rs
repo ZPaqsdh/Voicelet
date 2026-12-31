@@ -1,15 +1,22 @@
 //! 命令枚举、命令/状态辅助方法与非 UI 命令分发。
 //! 自 main.rs 拆出（S1.2 第 5 步，行为不变）。
 
+use std::collections::{HashSet, VecDeque};
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering as AO};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering as AO};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
+
+use tray_icon::menu::MenuItem;
+use winit::window::{Window, WindowId};
 
 use crate::{
-    append_log, asr, audio, autostart, brand, compute, config, correct, deliver_ime_primary,
-    download, hotkey_binding_changed, lexicon, live_asr, log_cfg_error, log_cfg_error_text, mem_mb,
-    now_cn, pick_folder, prewarm_recorder, release_confirm_ms, sayall, set_eco_qos,
-    should_schedule_release_stop, should_surface_utterance_error, update, App, HK_DOWN,
+    append_log, asr, audio, autostart, bar, brand, compute, config, correct, deliver_ime_primary,
+    download, hotkey_binding_changed, lexicon, live_asr, log_cfg_error, log_cfg_error_text,
+    long_asr, mem_mb, now_cn, offline_worker, orb, pick_folder, preflight, prewarm_recorder,
+    release_confirm_ms, sayall, set_eco_qos, should_schedule_release_stop,
+    should_surface_utterance_error, stream, update, PendingPaste, QueuedUtterance, HK_DOWN,
     HK_OTHER_KEY, HK_REC_ID, HK_RELEASE_TICKS, OFFLINE_FINAL_THREADS, REC_FROM_HOTKEY, REC_TICKS,
     SAYALL_GEN, SAYALL_MODE,
 };
@@ -1989,5 +1996,151 @@ pub(crate) fn install_model_with_resume(
         Err(format!("{raw}（可稍后重试，或选择从头下载）"))
     } else {
         Err(raw)
+    }
+}
+
+pub(crate) struct Shared {
+    pub(crate) root: PathBuf,
+    pub(crate) program_root: PathBuf,
+    pub(crate) preflight: preflight::Report,
+    pub(crate) cfg: Mutex<config::Config>,
+    pub(crate) packs: Mutex<Vec<lexicon::LoadedPack>>,
+    pub(crate) rec: Mutex<Option<audio::Recorder>>,
+    pub(crate) rec_active: std::sync::atomic::AtomicBool,
+    pub(crate) rec_busy: std::sync::atomic::AtomicBool,
+    pub(crate) offline: offline_worker::Client,
+    /// 自研 GPU 管线（独立线程 voicelet-gpu；仅 Qwen3-ASR 使用，失败自动回 CPU）
+    pub(crate) gpu: compute::GpuPipeline,
+    /// 从工作线程往 UI 线程推 JS 的通道（打字进度等）
+    pub(crate) tx_typing: Sender<String>,
+    /// 工作线程推 Cmd 的通道（桌面流式浮层等）
+    pub(crate) tx_cmd: Sender<Cmd>,
+    /// SayAll 监听：当前代次的音频帧发送端（录音器重建/预热后挂上）
+    pub(crate) sayall_tx: Mutex<Option<(u64, std::sync::mpsc::SyncSender<audio::MonitorFrame>)>>,
+    /// SayAll 监听线程停止开关（按代次）
+    pub(crate) sayall_stop: Mutex<Option<(u64, Arc<AtomicBool>)>>,
+    /// SayAll 预录环：最近 1 秒 CABLE Output 单声道音频
+    pub(crate) sayall_ring: Mutex<sayall::SayallRing>,
+}
+
+pub(crate) struct App {
+    pub(crate) shared: Arc<Shared>,
+    pub(crate) tx: Sender<Cmd>,
+    pub(crate) asr_tx: Sender<QueuedUtterance>,
+    pub(crate) asr_pending: Arc<AtomicUsize>,
+    pub(crate) pending_pastes: VecDeque<PendingPaste>,
+    pub(crate) pending_paste_seqs: HashSet<u64>,
+    pub(crate) window: Option<Window>,
+    pub(crate) webview: Option<wry::WebView>,
+    pub(crate) bar: Option<bar::Bar>,
+    pub(crate) orb: Option<orb::Orb>,
+    pub(crate) stream: Option<stream::StreamOverlay>,
+    pub(crate) bar_id: Option<WindowId>,
+    pub(crate) bar_test: bool,
+    pub(crate) bar_flow_test: bool,
+    pub(crate) bar_flow_step: u8,
+    pub(crate) bar_flow_at: Option<std::time::Instant>,
+    pub(crate) bar_wav_test: Option<PathBuf>,
+    pub(crate) overlay_test: Option<config::DesktopMode>,
+    pub(crate) type_test: bool,
+    pub(crate) start_hidden: bool,
+    pub(crate) start_page: Option<String>,
+    pub(crate) bar_test_until: Option<std::time::Instant>,
+    /// 持有托盘句柄；drop 会移除托盘图标
+    #[allow(dead_code)]
+    pub(crate) tray: Option<tray_icon::TrayIcon>,
+    pub(crate) tray_rec_item: Option<MenuItem>,
+    /// 托盘左键单击待执行时刻（260ms 去抖，等待是否变双击）
+    pub(crate) tray_toggle_at: Option<std::time::Instant>,
+    /// 双击触发后的忽略窗口（避免第二次抬起再排队成一次切换）
+    pub(crate) tray_dbl_until: Option<std::time::Instant>,
+    /// 本次录音是否观测到物理键处于按下（松开补偿按次评估，不再一次误判永久禁用）
+    pub(crate) rec_phys_seen: bool,
+    /// 本次录音是否已记录过“松开补偿不可用”
+    pub(crate) rec_watch_off_logged: bool,
+    /// 松开确认截止时刻（热键已抬起，等待是否为抖动/续按）
+    pub(crate) release_stop_at: Option<std::time::Instant>,
+    /// 本次松开确认窗口内是否观测到说话声（假 UP 判据）
+    pub(crate) release_voice_seen: bool,
+    pub(crate) mem_next: Option<std::time::Instant>,
+    /// GPU 状态版本号（变化时把 GPU 状态推给 UI 并写 [gpu] 日志）
+    pub(crate) gpu_seen: u64,
+    /// 电平推送限频（30Hz）；事件循环可能被 WebView 消息唤醒得很频繁，
+    /// 不能按 tick 次数无脑 evaluate_script，否则会形成"eval→消息→再 eval"风暴。
+    pub(crate) level_next: Option<std::time::Instant>,
+    pub(crate) orb_drag_base: Option<(i32, i32)>,
+    /// 实时预览 worker；模型就绪时常驻，识别与展示解耦。
+    pub(crate) live: Option<live_asr::LivePreview>,
+    /// 流式终稿槽：录音段 seq + text/tokens/ts；离线 worker 优先取它，取不到才走离线识别。
+    pub(crate) final_slot: Arc<std::sync::Mutex<Option<live_asr::StreamFinal>>>,
+    pub(crate) preview_seq: u64,
+    pub(crate) last_preview: String,
+    pub(crate) preview_armed_at: Option<std::time::Instant>,
+    pub(crate) preview_engine_ok: Option<bool>,
+    pub(crate) preview_final_text: String,
+    pub(crate) preview_send_started: bool,
+    pub(crate) preview_pasted: bool,
+    pub(crate) preview_target: isize,
+    pub(crate) preview_anim: String,
+    pub(crate) preview_paste_result: Option<(bool, String)>,
+    pub(crate) preview_anim_done: bool,
+    pub(crate) preview_delivered: Option<(bool, String)>,
+    /// 本次松手时刻，用于记录“松手→上屏”真实耗时（流式快路径证据）。
+    pub(crate) stop_at: Option<std::time::Instant>,
+    pub(crate) preview_demo: bool,
+    /// 本次录音开始时的热词+启用包快照；预览和定稿共用，避免中途开关包漂移。
+    pub(crate) session_hotwords: Vec<config::Hotword>,
+    pub(crate) rec_seq: u64,
+    pub(crate) long: Option<long_asr::LongSession>,
+}
+
+impl Shared {
+    pub(crate) fn effective_hotwords(&self) -> Vec<config::Hotword> {
+        let manual = self.cfg.lock().unwrap().hotwords.clone();
+        let packs = self.packs.lock().unwrap();
+        lexicon::merge_hotwords(&manual, &packs)
+    }
+
+    /// 重读配置里登记的包；缺文件/坏包只记录，不影响启动。
+    pub(crate) fn reload_packs(&self) {
+        let metas = self.cfg.lock().unwrap().packs.clone();
+        let loaded = lexicon::load_configured(&self.program_root, &self.root, &metas);
+        for p in &loaded {
+            if let Some(e) = &p.error {
+                let _ = append_log(
+                    &self.root,
+                    &format!("[{}] [packs] {} 不可用：{}", now_cn().0, p.meta.name, e),
+                );
+            } else {
+                let _ = append_log(
+                    &self.root,
+                    &format!(
+                        "[{}] [packs] loaded id={} count={} enabled={}",
+                        now_cn().0,
+                        p.meta.id,
+                        p.meta.count,
+                        p.meta.enabled
+                    ),
+                );
+            }
+        }
+        {
+            let mut cfg = self.cfg.lock().unwrap();
+            for cp in &mut cfg.packs {
+                if let Some(lp) = loaded.iter().find(|p| p.meta.id == cp.id) {
+                    cp.count = lp.meta.count;
+                    if !lp.meta.name.is_empty() {
+                        cp.name = lp.meta.name.clone();
+                    }
+                    if !lp.meta.version.is_empty() {
+                        cp.version = lp.meta.version.clone();
+                    }
+                    cp.enabled = lp.meta.enabled;
+                } else {
+                    cp.count = 0;
+                }
+            }
+        }
+        *self.packs.lock().unwrap() = loaded;
     }
 }
