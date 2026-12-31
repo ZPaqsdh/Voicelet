@@ -75,6 +75,11 @@ try {
     Check "preview-wrap-stability" ($LASTEXITCODE -eq 0) ("exit=" + $LASTEXITCODE)
     Remove-Item Env:PREVIEW_WRAP_OUT -ErrorAction SilentlyContinue
 
+    $env:PREVIEW_SCROLL_OUT = (Join-Path $out "preview-scroll-stability")
+    node "verify/preview-scroll-stability-check.js"
+    Check "preview-scroll-stability" ($LASTEXITCODE -eq 0) ("exit=" + $LASTEXITCODE)
+    Remove-Item Env:PREVIEW_SCROLL_OUT -ErrorAction SilentlyContinue
+
     $env:PREVIEW_WRAP_WRY_OUT = (Join-Path $out "preview-wrap-wry")
     node "verify/preview-wrap-wry-check.js"
     Check "preview-wrap-wry" ($LASTEXITCODE -eq 0) ("exit=" + $LASTEXITCODE)

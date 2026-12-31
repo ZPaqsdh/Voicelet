@@ -55,10 +55,12 @@
   .card[data-state="sending"].send-pending .rec-ring{display:block}
   .main{display:contents}
   .txt-window{grid-column:2;grid-row:1;min-width:0;height:var(--preview-line);
-    position:relative;overflow:hidden;scrollbar-width:none}
+    position:relative;overflow:hidden;scrollbar-width:none;overflow-anchor:none}
   .txt-window::-webkit-scrollbar{display:none}
   .txt{font-size:13.5px;line-height:1.65;
     white-space:pre-wrap;overflow-wrap:anywhere}
+  /* 滚动缓冲：末尾 3 字抖动 transform 会把可滚动区域临时撑大 ~1px；留 6px 余量后按行号滚不会被夹住 */
+  .txt-slack{display:block;height:6px;pointer-events:none}
   .txt.swap-old{position:absolute;left:0;right:0;top:0;pointer-events:none;
     animation:pvswapout .18s ease forwards}
   .txt.final-new{animation:pvswapin .22s ease}
@@ -160,7 +162,7 @@
     <svg class="x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
   </div>
   <div class="main">
-    <div class="txt-window" id="txtWindow"><div class="txt" id="txt" aria-live="polite"><div class="pv-host"></div><span class="pv-legacy"></span></div></div>
+    <div class="txt-window" id="txtWindow"><div class="txt" id="txt" aria-live="polite"><div class="pv-host"></div><span class="pv-legacy"></span></div><div class="txt-slack" aria-hidden="true"></div></div>
     <div class="meta" id="meta">正在聆听</div>
   </div>
   <span class="warm-spin" id="warmSpin" aria-hidden="true"><span class="warm-ring"></span></span>
@@ -217,18 +219,24 @@ Error generating stack: `+e.message+`
   }
   function setMeta(s){ meta.textContent=s||''; }
   function updateNoText(){ card.classList.toggle('no-text', !txt.textContent.trim()); }
+  // 滚动只按整行数算：行高 22.275px 是小数，末尾 3 字的抖动 transform 会把 scrollHeight 临时
+  // 撑大 ~1px；以前用 scrollTop=scrollHeight 滚到底，旧字会被整体顶上去 1px 再弹回，看起来就是
+  // “整排字一起抖”。现在不读 scrollHeight，只按行数定位，并用 .txt-slack 留出余量不被夹住。
+  function syncTextScroll(){
+    var lineH=parseFloat(getComputedStyle(txt).lineHeight)||22.275;
+    var contentH=txt.getBoundingClientRect().height||0;
+    var total=Math.max(1,Math.ceil(contentH/lineH-0.01));
+    var vis=Math.min(3,total);
+    txtWindow.style.height=(lineH*vis)+'px';
+    txtWindow.scrollTop=total>3?(total-3)*lineH:0;
+  }
   function reportHeight(){
     updateNoText();
     if(heightTimer) return;
     heightTimer=setTimeout(function(){
       updateNoText();
       heightTimer=null;
-      var lineH=parseFloat(getComputedStyle(txt).lineHeight)||22.275;
-      var contentH=txt.getBoundingClientRect().height||0;
-      var lines=Math.min(3,Math.max(1,Math.ceil(contentH/lineH-0.01)));
-      txtWindow.style.height=(lineH*lines)+'px';
-      // 高度更新后再对齐到底部；不能在旧高度下提前滚动，否则换行瞬间会把首行顶出去。
-      if(txtWindow.scrollHeight > txtWindow.clientHeight) txtWindow.scrollTop=txtWindow.scrollHeight;
+      syncTextScroll();
     },50);
   }
   // 文字换行时 txt 自身高度先变；监听它，避免 React 晚一帧提交时 50ms 定时器量到旧行数。
@@ -289,7 +297,7 @@ Error generating stack: `+e.message+`
     S.spans=Array.prototype.slice.call(pvLegacy.children);
     S.text=text;
     if(old) txt.classList.add('final-new');
-    txtWindow.scrollTop=txtWindow.scrollHeight;
+    syncTextScroll();
     reportHeight();
     if(old){
       setTimeout(function(){ old.remove(); txt.classList.remove('final-new'); },280);
