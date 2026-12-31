@@ -117,7 +117,7 @@ fn auto_should_stop(
     auto_mode && rec_active && !stop_sent && stream_zero_ms >= AUTO_STREAM_END_GRACE_MS
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq)]
 enum Cmd {
     Eval(String),
     StartRec,
@@ -276,6 +276,51 @@ enum Cmd {
     },
     DrainPending,
     GpuRetry,
+}
+
+/// 命令分发的去向：`Exit` 交回事件循环执行 `el.exit()`。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AppFlow {
+    Continue,
+    Exit,
+}
+
+/// 托盘菜单 ID → 应用命令；`hist` 需要调用方先显示主窗，未知 ID 忽略。
+fn tray_menu_cmd(id: &str, recording: bool) -> Option<Cmd> {
+    match id {
+        "open" => Some(Cmd::ShowWindow),
+        "rec" => Some(if recording {
+            Cmd::StopRec
+        } else {
+            Cmd::StartRec
+        }),
+        "hist" => Some(Cmd::Eval("window.__mv && __mv.goPage('p-hist')".into())),
+        "exit" => Some(Cmd::Exit),
+        _ => None,
+    }
+}
+
+/// 托盘左键切换主窗：可见且未最小化 → 收进托盘；隐藏或最小化 → 显示并前置。
+fn window_toggle_should_hide(visible: bool, minimized: bool) -> bool {
+    visible && !minimized
+}
+
+/// 松开确认到期后的处置：没有录音→只清理；窗口期听到说话声→假 UP 续听；否则停录。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ReleaseConfirmOutcome {
+    Clear,
+    RearmFakeUp,
+    Stop,
+}
+
+fn release_confirm_outcome(rec_active: bool, voice_seen: bool) -> ReleaseConfirmOutcome {
+    if !rec_active {
+        ReleaseConfirmOutcome::Clear
+    } else if voice_seen {
+        ReleaseConfirmOutcome::RearmFakeUp
+    } else {
+        ReleaseConfirmOutcome::Stop
+    }
 }
 
 struct Shared {
@@ -1125,7 +1170,7 @@ impl App {
             .as_ref()
             .and_then(|w| w.is_minimized())
             .unwrap_or(false);
-        if visible && !minimized {
+        if window_toggle_should_hide(visible, minimized) {
             self.hide_window();
         } else {
             self.show_window();
@@ -1410,66 +1455,22 @@ impl App {
     }
 }
 
-impl ApplicationHandler<Cmd> for App {
-    fn resumed(&mut self, el: &ActiveEventLoop) {
-        if self.window.is_some() || self.bar.is_some() {
-            return;
-        }
-        // 模型预启动：先起引擎加载线程，与建窗并行，避免开机后十几秒才就绪。
-        self.prewarm_preview();
-        if self.shared.cfg.lock().unwrap().settings.preload_models {
-            let _ = append_log(
-                &self.shared.root,
-                &format!(
-                    "[{}] [preload] 启动预加载：预览引擎与离线模型并行加载",
-                    now_cn().0
-                ),
-            );
-        }
-        // 记录建窗前的真实前台：winit 建第一个窗口时可能把它设成前台，
-        // 即使 with_active(false) + WS_EX_NOACTIVATE。悬浮条/流式窗绝不能抢焦点。
-        let prev_fg =
-            unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow().0 as isize };
-        // --bar-test 只建语音条，不弹主窗，避免测试时抢占桌面
-        if !self.bar_test {
-            self.build_main(el);
-        }
-        self.build_bar(el);
-        self.build_orb(el);
-        self.build_stream(el);
-        self.restore_startup_focus(prev_fg);
-        if let Some(pg) = self.start_page.clone() {
-            let tx = self.tx.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(1200));
-                let _ = tx.send(Cmd::Eval(format!("try{{var n=document.querySelector('.navitem[data-page=\"{pg}\"]');if(n)n.click();}}catch(e){{}}")));
-            });
-        }
-        self.push_cfg();
-        self.push_model();
-        self.push_preview_model();
-        self.push_mem();
-        if !self.bar_test && self.overlay_test.is_none() && !self.preview_demo {
-            self.start_update_check();
-        }
-        if self.preview_demo {
-            self.start_preview_demo();
-        }
-    }
-
-    fn user_event(&mut self, el: &ActiveEventLoop, cmd: Cmd) {
+impl App {
+    /// 处理一条命令；`Exit` 由调用方在拿到 `el` 后结束事件循环。
+    /// 与 winit 事件循环解耦，便于无窗口表征测试直接驱动。
+    fn dispatch(&mut self, cmd: Cmd) -> AppFlow {
         match cmd {
             Cmd::ToggleRec => {
                 use std::sync::atomic::Ordering;
                 if self.shared.rec_busy.load(Ordering::SeqCst) && !self.preview_mode() {
                     self.eval("__realToast('正在识别，请稍等')");
-                    return;
+                    return AppFlow::Continue;
                 }
                 if self.shared.rec_active.load(Ordering::SeqCst) {
                     self.release_stop_at = None;
-                    self.user_event(el, Cmd::StopRec);
+                    let _ = self.dispatch(Cmd::StopRec);
                 } else {
-                    self.user_event(el, Cmd::StartRec);
+                    let _ = self.dispatch(Cmd::StartRec);
                 }
             }
             Cmd::ReleaseRec => {
@@ -1522,7 +1523,7 @@ impl ApplicationHandler<Cmd> for App {
                             active
                         ),
                     );
-                    return;
+                    return AppFlow::Continue;
                 }
                 if silent {
                     // 极短误触/无声/空结果：只记日志并回 idle，不弹红字、不出预览错误。
@@ -1535,7 +1536,7 @@ impl ApplicationHandler<Cmd> for App {
                     self.set_orb("idle");
                     self.last_preview.clear();
                     self.sync_eco();
-                    return;
+                    return AppFlow::Continue;
                 }
                 let js = serde_json::to_string(&msg).unwrap();
                 if from_queue {
@@ -1549,13 +1550,10 @@ impl ApplicationHandler<Cmd> for App {
                     }
                 } else {
                     self.eval(&format!("__realState('idle',{js});__realToast({js},'err')"));
-                    self.user_event(
-                        el,
-                        Cmd::Bar {
-                            st: "err".into(),
-                            msg,
-                        },
-                    );
+                    let _ = self.dispatch(Cmd::Bar {
+                        st: "err".into(),
+                        msg,
+                    });
                 }
             }
             Cmd::Eval(js) => self.eval(&js),
@@ -1647,15 +1645,15 @@ impl ApplicationHandler<Cmd> for App {
                 use std::sync::atomic::Ordering;
                 if self.shared.rec_busy.load(Ordering::SeqCst) && !self.preview_mode() {
                     self.eval("__realToast('正在识别，请稍等')");
-                    return;
+                    return AppFlow::Continue;
                 }
                 if stop {
-                    self.user_event(el, Cmd::StopRec);
+                    let _ = self.dispatch(Cmd::StopRec);
                 } else {
-                    self.user_event(el, Cmd::StartRec);
+                    let _ = self.dispatch(Cmd::StartRec);
                 }
             }
-            Cmd::OrbMenu => orb_menu(el, &self.tx),
+            Cmd::OrbMenu => orb_menu(&self.tx),
             Cmd::OrbIdle(seq) => {
                 if ORB_SEQ.load(AO::SeqCst) == seq
                     && !self.shared.rec_active.load(AO::SeqCst)
@@ -1689,7 +1687,7 @@ impl ApplicationHandler<Cmd> for App {
                             current
                         ),
                     );
-                    return;
+                    return AppFlow::Continue;
                 }
                 self.release_stop_at = None;
                 HK_DOWN.store(false, Ordering::SeqCst);
@@ -1784,9 +1782,7 @@ impl ApplicationHandler<Cmd> for App {
             Cmd::HideWindow => {
                 self.hide_window();
             }
-            Cmd::Exit => {
-                el.exit();
-            }
+            Cmd::Exit => return AppFlow::Exit,
             Cmd::MicTest => {
                 self.eval("window.__micState && __micState('checking')");
                 let dev = self.shared.cfg.lock().unwrap().settings.dev.clone();
@@ -1921,7 +1917,7 @@ impl ApplicationHandler<Cmd> for App {
                             now_cn().0
                         ),
                     );
-                    return;
+                    return AppFlow::Continue;
                 }
                 let _ = append_log(
                     &self.shared.root,
@@ -1937,8 +1933,8 @@ impl ApplicationHandler<Cmd> for App {
                         &self.shared.root,
                         &format!("[{}] [hotkey] 录音中再次按下 → 停止", now_cn().0),
                     );
-                    self.user_event(el, Cmd::StopRec);
-                    return;
+                    let _ = self.dispatch(Cmd::StopRec);
+                    return AppFlow::Continue;
                 }
                 let preview_on_now = self.preview_mode();
                 if self.shared.rec_busy.load(Ordering::SeqCst) && !preview_on_now {
@@ -1947,7 +1943,7 @@ impl ApplicationHandler<Cmd> for App {
                         &format!("[{}] trigger StartRec rejected (busy)", now_cn().0),
                     );
                     self.eval("__realToast('正在识别，请稍等')");
-                    return;
+                    return AppFlow::Continue;
                 }
                 let (dev, preview_on, model_dir, engine, sayall_on) = {
                     let c = self.shared.cfg.lock().unwrap();
@@ -1972,7 +1968,7 @@ impl ApplicationHandler<Cmd> for App {
                         serde_json::to_string(&msg).unwrap()
                     ));
                     self.eval("__realState('idle')");
-                    return;
+                    return AppFlow::Continue;
                 }
                 if !voicelet_shared::preview_gate(
                     preview_on,
@@ -1992,7 +1988,7 @@ impl ApplicationHandler<Cmd> for App {
                     ));
                     self.eval("__realState('idle')");
                     self.push_preview_model();
-                    return;
+                    return AppFlow::Continue;
                 }
                 self.session_hotwords = self.shared.effective_hotwords();
                 self.shared.offline.preload(
@@ -2003,7 +1999,7 @@ impl ApplicationHandler<Cmd> for App {
                 );
                 compute::ensure_preload(&self.shared, &engine, &model_dir);
                 if self.shared.rec_active.swap(true, Ordering::SeqCst) {
-                    return;
+                    return AppFlow::Continue;
                 } // 去重：热键/球/胶囊
                 self.rec_seq = self.rec_seq.wrapping_add(1);
                 if !self.preview_pasted && !self.preview_final_text.trim().is_empty() {
@@ -2064,7 +2060,7 @@ impl ApplicationHandler<Cmd> for App {
                             if let Some(it) = &self.tray_rec_item {
                                 it.set_text("开始录音");
                             }
-                            return;
+                            return AppFlow::Continue;
                         }
                     }
                 }
@@ -2166,7 +2162,7 @@ impl ApplicationHandler<Cmd> for App {
                     &format!("[{}] trigger StopRec", now_cn().0),
                 );
                 if !self.shared.rec_active.swap(false, Ordering::SeqCst) {
-                    return;
+                    return AppFlow::Continue;
                 } // 去重
                   // 从停下这一刻就进入 busy，堵住“停下→开线程”之间再起一段的竞态。
                 self.shared.rec_busy.store(true, Ordering::SeqCst);
@@ -2234,7 +2230,7 @@ impl ApplicationHandler<Cmd> for App {
                     self.set_orb("idle");
                     self.last_preview.clear();
                     self.sync_eco();
-                    return;
+                    return AppFlow::Continue;
                 }
                 let sh = self.shared.clone();
                 let tx = self.tx.clone();
@@ -2263,10 +2259,10 @@ impl ApplicationHandler<Cmd> for App {
                         self.eval(
                             "__realState('idle','识别队列异常');__realToast('识别队列异常','err')",
                         );
-                        return;
+                        return AppFlow::Continue;
                     }
                     self.try_drain_pending_pastes();
-                    return;
+                    return AppFlow::Continue;
                 }
                 let finished = Arc::new(AtomicBool::new(false));
                 let cancel = Arc::new(AtomicBool::new(false));
@@ -2421,7 +2417,7 @@ impl ApplicationHandler<Cmd> for App {
                 ts,
             } => {
                 if seq != self.preview_seq {
-                    return;
+                    return AppFlow::Continue;
                 }
                 let (hw, auto_punc, fuzzy) = {
                     let c = self.shared.cfg.lock().unwrap();
@@ -2526,14 +2522,14 @@ impl ApplicationHandler<Cmd> for App {
                 if seq != self.preview_seq {
                     self.queue_pending_paste(seq, text);
                     self.try_drain_pending_pastes();
-                    return;
+                    return AppFlow::Continue;
                 }
                 self.preview_final_text = text.clone();
                 if let Some(s) = &mut self.stream {
                     s.show_final(&text, &hot, &weak);
                 } else {
                     self.show_preview_error("预览窗不可用");
-                    return;
+                    return AppFlow::Continue;
                 }
                 // 流式终稿已在手，直接进发送/粘贴，不再等 450ms 动画。
                 let tx = self.tx.clone();
@@ -2545,14 +2541,14 @@ impl ApplicationHandler<Cmd> for App {
                     self.queue_pending_paste(seq, text);
                     self.preview_final_text.clear();
                     self.try_drain_pending_pastes();
-                    return;
+                    return AppFlow::Continue;
                 }
                 if self.preview_send_started {
-                    return;
+                    return AppFlow::Continue;
                 }
                 if self.preview_final_text.is_empty() {
                     self.show_preview_error("预览定稿为空");
-                    return;
+                    return AppFlow::Continue;
                 }
                 self.preview_send_started = true;
                 self.preview_anim_done = false;
@@ -2566,7 +2562,7 @@ impl ApplicationHandler<Cmd> for App {
             }
             Cmd::PreviewDelivered { seq, ok, msg, ms } => {
                 if seq != self.preview_seq {
-                    return;
+                    return AppFlow::Continue;
                 }
                 if let Some(t0) = self.stop_at.take() {
                     let _ = append_log(
@@ -2684,7 +2680,7 @@ impl ApplicationHandler<Cmd> for App {
                                 "window.__realToast && __realToast({},'err')",
                                 serde_json::to_string(reason).unwrap()
                             ));
-                            return;
+                            return AppFlow::Continue;
                         }
                         let overlay_fixed = nc.normalize();
                         // 前端只产生候选；后端在保存时直接收进词库，不再等用户点“采纳”。
@@ -2716,7 +2712,7 @@ impl ApplicationHandler<Cmd> for App {
                             self.eval(
                                 "window.__realToast && __realToast('设置保存失败，已恢复上次配置，请重试','err')",
                             );
-                            return;
+                            return AppFlow::Continue;
                         }
                         if hk_changed {
                             let _ = self.tx.send(Cmd::ReregisterHotkey);
@@ -3013,7 +3009,7 @@ impl ApplicationHandler<Cmd> for App {
             Cmd::PreviewDownload(source_start, restart) => {
                 if DOWNLOAD_ACTIVE.swap(true, AO::SeqCst) {
                     self.eval("__realToast('模型正在下载，请勿重复点击')");
-                    return;
+                    return AppFlow::Continue;
                 }
                 DOWNLOAD_CANCEL.store(false, AO::SeqCst);
                 let root = self.shared.root.clone();
@@ -3024,7 +3020,7 @@ impl ApplicationHandler<Cmd> for App {
                         ok: true,
                         msg: format!("预览模型已下载：{}", found.display()),
                     });
-                    return;
+                    return AppFlow::Continue;
                 }
                 if restart {
                     let _ = std::fs::remove_dir_all(dir.join(".download-preview"));
@@ -3122,12 +3118,12 @@ impl ApplicationHandler<Cmd> for App {
                     Some(s) => s,
                     None => {
                         self.eval("__realToast('未知模型引擎','err')");
-                        return;
+                        return AppFlow::Continue;
                     }
                 };
                 if DOWNLOAD_ACTIVE.swap(true, AO::SeqCst) {
                     self.eval("__realToast('模型正在下载，请勿重复点击')");
-                    return;
+                    return AppFlow::Continue;
                 }
                 DOWNLOAD_CANCEL.store(false, AO::SeqCst);
                 let root = self.shared.root.clone();
@@ -3370,6 +3366,61 @@ impl ApplicationHandler<Cmd> for App {
                 self.push_cfg();
             }
         }
+        AppFlow::Continue
+    }
+}
+
+impl ApplicationHandler<Cmd> for App {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        if self.window.is_some() || self.bar.is_some() {
+            return;
+        }
+        // 模型预启动：先起引擎加载线程，与建窗并行，避免开机后十几秒才就绪。
+        self.prewarm_preview();
+        if self.shared.cfg.lock().unwrap().settings.preload_models {
+            let _ = append_log(
+                &self.shared.root,
+                &format!(
+                    "[{}] [preload] 启动预加载：预览引擎与离线模型并行加载",
+                    now_cn().0
+                ),
+            );
+        }
+        // 记录建窗前的真实前台：winit 建第一个窗口时可能把它设成前台，
+        // 即使 with_active(false) + WS_EX_NOACTIVATE。悬浮条/流式窗绝不能抢焦点。
+        let prev_fg =
+            unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow().0 as isize };
+        // --bar-test 只建语音条，不弹主窗，避免测试时抢占桌面
+        if !self.bar_test {
+            self.build_main(el);
+        }
+        self.build_bar(el);
+        self.build_orb(el);
+        self.build_stream(el);
+        self.restore_startup_focus(prev_fg);
+        if let Some(pg) = self.start_page.clone() {
+            let tx = self.tx.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(1200));
+                let _ = tx.send(Cmd::Eval(format!("try{{var n=document.querySelector('.navitem[data-page=\"{pg}\"]');if(n)n.click();}}catch(e){{}}")));
+            });
+        }
+        self.push_cfg();
+        self.push_model();
+        self.push_preview_model();
+        self.push_mem();
+        if !self.bar_test && self.overlay_test.is_none() && !self.preview_demo {
+            self.start_update_check();
+        }
+        if self.preview_demo {
+            self.start_preview_demo();
+        }
+    }
+
+    fn user_event(&mut self, el: &ActiveEventLoop, cmd: Cmd) {
+        if self.dispatch(cmd) == AppFlow::Exit {
+            el.exit();
+        }
     }
 
     fn window_event(&mut self, _el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
@@ -3422,14 +3473,14 @@ impl ApplicationHandler<Cmd> for App {
                 self.release_voice_seen = true;
             }
             if std::time::Instant::now() >= t {
-                if self
+                let active = self
                     .shared
                     .rec_active
-                    .load(std::sync::atomic::Ordering::SeqCst)
-                {
+                    .load(std::sync::atomic::Ordering::SeqCst);
+                match release_confirm_outcome(active, self.release_voice_seen) {
                     // 到点前还听得到说话声：多半是钩子收到一次假 UP（手其实还按着）。
                     // 假 UP 已经把 HK_DOWN 清成 false；这里恢复它，等真正的 UP 再来。
-                    if self.release_voice_seen {
+                    ReleaseConfirmOutcome::RearmFakeUp => {
                         HK_DOWN.store(true, std::sync::atomic::Ordering::SeqCst);
                         self.release_voice_seen = false;
                         let grace_ms = release_confirm_ms(
@@ -3446,7 +3497,8 @@ impl ApplicationHandler<Cmd> for App {
                                 grace_ms
                             ),
                         );
-                    } else {
+                    }
+                    ReleaseConfirmOutcome::Stop => {
                         self.release_stop_at = None;
                         self.release_voice_seen = false;
                         let grace_ms = release_confirm_ms(
@@ -3462,9 +3514,10 @@ impl ApplicationHandler<Cmd> for App {
                         );
                         self.user_event(el, Cmd::StopRec);
                     }
-                } else {
-                    self.release_stop_at = None;
-                    self.release_voice_seen = false;
+                    ReleaseConfirmOutcome::Clear => {
+                        self.release_stop_at = None;
+                        self.release_voice_seen = false;
+                    }
                 }
             }
         }
@@ -3546,30 +3599,23 @@ impl ApplicationHandler<Cmd> for App {
         // 托盘菜单
         while let Ok(ev) = tray_icon::menu::MenuEvent::receiver().try_recv() {
             let id = ev.id().0.clone();
-            let c = match id.as_str() {
-                "open" => Cmd::ShowWindow,
-                "rec" => {
-                    let st = self
-                        .shared
-                        .rec
-                        .lock()
-                        .unwrap()
-                        .as_ref()
-                        .map(|r| r.is_recording())
-                        .unwrap_or(false);
-                    if st {
-                        Cmd::StopRec
-                    } else {
-                        Cmd::StartRec
-                    }
-                }
-                "hist" => {
-                    self.show_window();
-                    Cmd::Eval("window.__mv && __mv.goPage('p-hist')".into())
-                }
-                "exit" => Cmd::Exit,
-                _ => continue,
+            let recording = if id == "rec" {
+                self.shared
+                    .rec
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .map(|r| r.is_recording())
+                    .unwrap_or(false)
+            } else {
+                false
             };
+            let Some(c) = tray_menu_cmd(&id, recording) else {
+                continue;
+            };
+            if id == "hist" {
+                self.show_window();
+            }
             self.user_event(el, c);
         }
         // 托盘左键：单击切换主窗显示/隐藏；快速双击合并为一次切换；右键由 tray-icon 弹菜单。
@@ -6081,7 +6127,7 @@ fn build_tray() -> (Option<tray_icon::TrayIcon>, Option<MenuItem>) {
 }
 
 /// 悬浮球右键菜单（原生弹出菜单）
-fn orb_menu(_el: &ActiveEventLoop, tx: &Sender<Cmd>) {
+fn orb_menu(tx: &Sender<Cmd>) {
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::POINT;
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -7507,5 +7553,627 @@ mod tests {
         assert!(!low_level_blip(false, 0.02, 120, 120));
         assert!(!low_level_blip(false, 0.0058, 400, 120));
         assert!(!low_level_blip(false, 0.0058, 120, 601));
+    }
+}
+
+/// S1.1 App 级黑盒表征测试：在无窗口、无音频、无 WebView 的进程内构造真实 App，
+/// 直接驱动命令分发与事件循环判定，钉住拆分 main.rs 前的行为。
+/// 只作重构安全网（开发辅助），不替代 §十四 的录屏实测验收。
+#[cfg(test)]
+mod app_characterization {
+    use super::*;
+
+    static APP_CHAR_LOCK: Mutex<()> = Mutex::new(());
+
+    struct Harness {
+        app: App,
+        rx: Receiver<Cmd>,
+        root: PathBuf,
+        _lock: std::sync::MutexGuard<'static, ()>,
+    }
+
+    impl Drop for Harness {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    impl Harness {
+        fn new(tag: &str) -> Self {
+            Self::with_settings(tag, |_| {})
+        }
+
+        fn with_settings(tag: &str, tweak: impl FnOnce(&mut config::Settings)) -> Self {
+            let lock = APP_CHAR_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            // 进程级全局量：每个夹具开始时复位，测试之间互不污染。
+            AUTO_MODE.store(false, AO::SeqCst);
+            SAYALL_MODE.store(false, AO::SeqCst);
+            HK_VK.store(0, AO::SeqCst);
+            HK_MODS.store(0, AO::SeqCst);
+            HK_HOLD.store(true, AO::SeqCst);
+            HK_DOWN.store(false, AO::SeqCst);
+            HK_MODIFIER_ONLY.store(true, AO::SeqCst);
+            HK_OTHER_KEY.store(false, AO::SeqCst);
+            HK_STARTED.store(false, AO::SeqCst);
+            REC_FROM_HOTKEY.store(false, AO::SeqCst);
+            HK_RELEASE_TICKS.store(0, AO::SeqCst);
+            REC_TICKS.store(0, AO::SeqCst);
+            HK_OTHER_CANCEL_MS.store(0, AO::SeqCst);
+            HK_REC_ID.store(0, AO::SeqCst);
+            HK_OTHER_REC_ID.store(0, AO::SeqCst);
+            HK_OTHER_OUTSIDE_LOGGED.store(false, AO::SeqCst);
+            AUTO_LAST_START_MS.store(0, AO::SeqCst);
+            ORB_SEQ.store(0, AO::SeqCst);
+            DOWNLOAD_ACTIVE.store(false, AO::SeqCst);
+            DOWNLOAD_CANCEL.store(false, AO::SeqCst);
+
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let root = std::env::temp_dir().join(format!(
+                "voicelet-app-char-{}-{}-{}",
+                std::process::id(),
+                tag,
+                nanos
+            ));
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir_all(root.join("data")).unwrap();
+
+            let mut cfg = config::Config::default();
+            cfg.onboarded = true;
+            cfg.settings.desktop_bar = false;
+            cfg.settings.desktop_preview = false;
+            cfg.settings.preload_models = false;
+            cfg.settings.compute = "cpu".into();
+            cfg.settings.mode = "hold".into();
+            cfg.settings.sayall_mode = false;
+            cfg.settings.dev = String::new();
+            tweak(&mut cfg.settings);
+            cfg.ensure_builtin_packs();
+
+            let (tx, rx) = mpsc::channel::<Cmd>();
+            let (tx_typing, _rx_typing) = mpsc::channel::<String>();
+            let offline =
+                offline_worker::Client::spawn("sensevoice", &root, &root, &root.join("models"), 1);
+            let shared = Arc::new(Shared {
+                root: root.clone(),
+                program_root: root.clone(),
+                preflight: preflight::Report {
+                    ok: true,
+                    root: root.display().to_string(),
+                    data_root: root.display().to_string(),
+                    model_root: root.join("models").display().to_string(),
+                    installed: false,
+                    exe_root: root.display().to_string(),
+                    os: "test".into(),
+                    webview2: None,
+                    free_gb: 0.0,
+                    devices: Vec::new(),
+                    sayall: false,
+                    checks: Vec::new(),
+                },
+                cfg: Mutex::new(cfg),
+                packs: Mutex::new(Vec::new()),
+                rec: Mutex::new(None),
+                rec_active: AtomicBool::new(false),
+                rec_busy: AtomicBool::new(false),
+                offline,
+                gpu: compute::GpuPipeline::spawn(),
+                tx_typing,
+                tx_cmd: tx.clone(),
+                sayall_tx: Mutex::new(None),
+                sayall_stop: Mutex::new(None),
+                sayall_ring: Mutex::new(sayall::SayallRing::new()),
+            });
+            let (asr_tx, asr_rx) = mpsc::channel::<QueuedUtterance>();
+            // 夹具不消费识别队列；保留接收端避免 send 意外失败改变分支。
+            std::mem::forget(asr_rx);
+            let app = App {
+                shared,
+                tx,
+                asr_tx,
+                asr_pending: Arc::new(AtomicUsize::new(0)),
+                pending_pastes: VecDeque::new(),
+                pending_paste_seqs: HashSet::new(),
+                window: None,
+                webview: None,
+                bar: None,
+                orb: None,
+                stream: None,
+                bar_id: None,
+                bar_test: false,
+                bar_flow_test: false,
+                bar_flow_step: 0,
+                bar_flow_at: None,
+                bar_wav_test: None,
+                overlay_test: None,
+                type_test: false,
+                start_hidden: false,
+                start_page: None,
+                bar_test_until: None,
+                tray: None,
+                tray_rec_item: None,
+                tray_toggle_at: None,
+                tray_dbl_until: None,
+                rec_phys_seen: false,
+                rec_watch_off_logged: false,
+                release_stop_at: None,
+                release_voice_seen: false,
+                mem_next: None,
+                gpu_seen: 0,
+                level_next: None,
+                orb_drag_base: None,
+                live: None,
+                final_slot: Arc::new(std::sync::Mutex::new(None)),
+                preview_seq: 0,
+                last_preview: String::new(),
+                preview_armed_at: None,
+                preview_engine_ok: None,
+                preview_final_text: String::new(),
+                preview_send_started: false,
+                preview_pasted: false,
+                preview_target: 0,
+                preview_anim: "float".into(),
+                preview_paste_result: None,
+                preview_anim_done: false,
+                preview_delivered: None,
+                stop_at: None,
+                preview_demo: false,
+                session_hotwords: Vec::new(),
+                rec_seq: 0,
+                long: None,
+            };
+            Self {
+                app,
+                rx,
+                root,
+                _lock: lock,
+            }
+        }
+
+        fn dispatch(&mut self, cmd: Cmd) -> AppFlow {
+            self.app.dispatch(cmd)
+        }
+
+        fn log_text(&self) -> String {
+            std::fs::read_to_string(self.root.join("data").join("logs").join(brand::LOG_FILE))
+                .unwrap_or_default()
+        }
+
+        fn drain_rx(&mut self) -> Vec<Cmd> {
+            let mut out = Vec::new();
+            while let Ok(c) = self.rx.try_recv() {
+                out.push(c);
+            }
+            out
+        }
+    }
+
+    fn saved_config(root: &std::path::Path) -> config::Config {
+        serde_json::from_str(&std::fs::read_to_string(root.join("config.json")).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn app_dispatch_exit_requests_loop_exit() {
+        let mut h = Harness::new("exit");
+        assert_eq!(h.dispatch(Cmd::Exit), AppFlow::Exit);
+        assert_eq!(h.dispatch(Cmd::Log("hello".into())), AppFlow::Continue);
+        assert_eq!(h.dispatch(Cmd::GetConfig), AppFlow::Continue);
+        assert_eq!(h.dispatch(Cmd::Mem), AppFlow::Continue);
+    }
+
+    #[test]
+    fn app_headless_initial_state_command_roundtrip() {
+        let mut h = Harness::new("init");
+        assert!(h.app.window.is_none() && h.app.webview.is_none() && h.app.tray.is_none());
+        assert!(!h.app.shared.rec_active.load(AO::SeqCst));
+        assert!(!h.app.shared.rec_busy.load(AO::SeqCst));
+        assert_eq!(h.app.preview_seq, 0);
+        assert_eq!(h.dispatch(Cmd::GetConfig), AppFlow::Continue);
+        assert_eq!(h.dispatch(Cmd::GetModel), AppFlow::Continue);
+        assert_eq!(h.dispatch(Cmd::GetPreviewModel), AppFlow::Continue);
+        assert_eq!(h.dispatch(Cmd::ReregisterHotkey), AppFlow::Continue);
+        assert!(h.log_text().contains("热键注册"));
+    }
+
+    #[test]
+    fn app_dispatch_log_and_save_config_roundtrip() {
+        let mut h = Harness::new("savecfg");
+        h.dispatch(Cmd::Log("char-log-line".into()));
+        assert!(h.log_text().contains("char-log-line"));
+        assert!(h
+            .app
+            .shared
+            .cfg
+            .lock()
+            .unwrap()
+            .logs
+            .iter()
+            .any(|l| l.contains("char-log-line")));
+
+        let mut c = h.app.shared.cfg.lock().unwrap().clone();
+        c.settings.theme = "dark".into();
+        c.settings.fuzzy = false;
+        let body = serde_json::json!({"cmd": "saveConfig", "config": c}).to_string();
+        assert_eq!(h.dispatch(Cmd::SaveConfig(body)), AppFlow::Continue);
+        let saved = saved_config(&h.root);
+        assert_eq!(saved.settings.theme, "dark");
+        assert!(!saved.settings.fuzzy);
+        assert!(
+            !h.drain_rx()
+                .iter()
+                .any(|c| matches!(c, Cmd::ReregisterHotkey)),
+            "热键/模式未变不应重装"
+        );
+
+        // 模式变化会发出热键重装命令（命令往返）。
+        let mut c2 = h.app.shared.cfg.lock().unwrap().clone();
+        c2.settings.mode = "toggle".into();
+        let body2 = serde_json::json!({"cmd": "saveConfig", "config": c2}).to_string();
+        h.dispatch(Cmd::SaveConfig(body2));
+        assert!(h
+            .drain_rx()
+            .iter()
+            .any(|c| matches!(c, Cmd::ReregisterHotkey)));
+        assert_eq!(saved_config(&h.root).settings.mode, "toggle");
+
+        // 无效 body：不改配置，记解析错误日志。
+        h.dispatch(Cmd::SaveConfig("{}".into()));
+        assert_eq!(saved_config(&h.root).settings.mode, "toggle");
+        assert!(h.log_text().contains("解析前端配置"));
+    }
+
+    #[test]
+    fn app_toggle_rec_stops_active_short_recording_as_silent() {
+        let mut h = Harness::new("toggle-stop");
+        h.app.shared.rec_active.store(true, AO::SeqCst);
+        let seq_before = h.app.preview_seq;
+        assert_eq!(h.dispatch(Cmd::ToggleRec), AppFlow::Continue);
+        assert!(!h.app.shared.rec_active.load(AO::SeqCst));
+        assert!(!h.app.shared.rec_busy.load(AO::SeqCst));
+        assert_eq!(h.app.preview_seq, seq_before.wrapping_add(1));
+        let log = h.log_text();
+        assert!(log.contains("trigger StopRec"));
+        assert!(log.contains("too-short-recording samples=0"));
+        assert!(log.contains("[eco]"));
+    }
+
+    #[test]
+    fn app_toggle_rec_busy_is_rejected_without_start() {
+        let mut h = Harness::new("toggle-busy");
+        h.app.shared.rec_busy.store(true, AO::SeqCst);
+        assert_eq!(h.dispatch(Cmd::ToggleRec), AppFlow::Continue);
+        assert!(h.app.shared.rec_busy.load(AO::SeqCst));
+        assert!(!h.app.shared.rec_active.load(AO::SeqCst));
+        assert!(!h.log_text().contains("trigger StartRec"));
+    }
+
+    #[test]
+    fn app_start_rec_missing_model_is_rejected() {
+        let mut h = Harness::new("nomodel");
+        assert_eq!(h.dispatch(Cmd::StartRec), AppFlow::Continue);
+        assert!(!h.app.shared.rec_active.load(AO::SeqCst));
+        assert!(h.log_text().contains("StartRec rejected"));
+        assert!(!h.log_text().contains("[rec] seq="));
+    }
+
+    #[test]
+    fn app_start_rec_inside_release_window_continues_same_session() {
+        let mut h = Harness::new("rearm");
+        h.app.shared.rec_active.store(true, AO::SeqCst);
+        h.app.release_stop_at =
+            Some(std::time::Instant::now() + std::time::Duration::from_millis(800));
+        h.app.release_voice_seen = true;
+        HK_STARTED.store(true, AO::SeqCst);
+        HK_HOLD.store(true, AO::SeqCst);
+
+        assert_eq!(h.dispatch(Cmd::StartRec), AppFlow::Continue);
+        assert!(REC_FROM_HOTKEY.load(AO::SeqCst));
+        assert!(h.app.release_stop_at.is_none());
+        assert!(!h.app.release_voice_seen);
+        assert!(h.app.shared.rec_active.load(AO::SeqCst));
+        assert!(h
+            .log_text()
+            .contains("松开确认期内再次按下 → 取消停止，继续录音"));
+        assert!(!h.log_text().contains("trigger StartRec"));
+    }
+
+    #[test]
+    fn app_release_rec_schedules_confirm_window_for_hotkey_and_sayall() {
+        let mut h = Harness::new("release");
+        h.app.shared.rec_active.store(true, AO::SeqCst);
+        REC_FROM_HOTKEY.store(true, AO::SeqCst);
+        HK_DOWN.store(true, AO::SeqCst);
+        SAYALL_MODE.store(false, AO::SeqCst);
+        let t0 = std::time::Instant::now();
+        h.dispatch(Cmd::ReleaseRec);
+        let due = h
+            .app
+            .release_stop_at
+            .expect("hotkey release should schedule confirm");
+        let ms = due.duration_since(t0).as_millis();
+        assert!((900..=1100).contains(&ms), "ms={ms}");
+        assert!(h.log_text().contains("松开确认 1000ms（SayAll续听=false"));
+
+        // SayAll：宽限 8000ms
+        h.app.release_stop_at = None;
+        SAYALL_MODE.store(true, AO::SeqCst);
+        let t1 = std::time::Instant::now();
+        h.dispatch(Cmd::ReleaseRec);
+        let due = h
+            .app
+            .release_stop_at
+            .expect("sayall release should schedule confirm");
+        let ms = due.duration_since(t1).as_millis();
+        assert!((7900..=8100).contains(&ms), "ms={ms}");
+        assert!(h.log_text().contains("SayAll续听=true"));
+
+        // 不在录音：不排期并清掉热键去重状态
+        h.app.release_stop_at = None;
+        h.app.shared.rec_active.store(false, AO::SeqCst);
+        HK_DOWN.store(true, AO::SeqCst);
+        REC_FROM_HOTKEY.store(true, AO::SeqCst);
+        h.dispatch(Cmd::ReleaseRec);
+        assert!(h.app.release_stop_at.is_none());
+        assert!(!HK_DOWN.load(AO::SeqCst));
+        assert!(!REC_FROM_HOTKEY.load(AO::SeqCst));
+    }
+
+    #[test]
+    fn app_hotkey_mode_and_auto_start_cooldown() {
+        let mut h = Harness::new("hk");
+        let hk = config::HotkeyCfg::default();
+        apply_hotkey_mode(&hk, "hold", false);
+        assert!(!AUTO_MODE.load(AO::SeqCst));
+        assert!(HK_HOLD.load(AO::SeqCst));
+        assert!(HK_MODIFIER_ONLY.load(AO::SeqCst));
+        assert_eq!(HK_VK.load(AO::SeqCst) as u16, config::hotkey_vk(&hk).0);
+
+        apply_hotkey_mode(&hk, "toggle", false);
+        assert!(!HK_HOLD.load(AO::SeqCst));
+
+        apply_hotkey_mode(&hk, "hold", true);
+        assert!(AUTO_MODE.load(AO::SeqCst));
+        assert_eq!(HK_VK.load(AO::SeqCst), 0);
+        assert!(!HK_HOLD.load(AO::SeqCst));
+
+        AUTO_MODE.store(false, AO::SeqCst);
+        SAYALL_MODE.store(false, AO::SeqCst);
+        // 先初始化 hk 时钟并让它走过 0ms，否则首次请求的 last=0 会被当成“从未请求过”。
+        let _ = hk_now_ms();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        AUTO_LAST_START_MS.store(0, AO::SeqCst);
+        assert!(auto_request_start(&h.app.tx));
+        assert_eq!(h.drain_rx(), vec![Cmd::StartRec]);
+        assert!(!auto_request_start(&h.app.tx), "冷却内第二次应被拒绝");
+        assert!(h.drain_rx().is_empty());
+    }
+
+    #[test]
+    fn app_tray_menu_and_window_toggle_mapping() {
+        assert_eq!(tray_menu_cmd("open", false), Some(Cmd::ShowWindow));
+        assert_eq!(tray_menu_cmd("rec", false), Some(Cmd::StartRec));
+        assert_eq!(tray_menu_cmd("rec", true), Some(Cmd::StopRec));
+        assert_eq!(
+            tray_menu_cmd("hist", false),
+            Some(Cmd::Eval("window.__mv && __mv.goPage('p-hist')".into()))
+        );
+        assert_eq!(tray_menu_cmd("exit", false), Some(Cmd::Exit));
+        assert_eq!(tray_menu_cmd("unknown", false), None);
+
+        assert!(window_toggle_should_hide(true, false));
+        assert!(!window_toggle_should_hide(false, false));
+        assert!(!window_toggle_should_hide(true, true));
+        assert!(!window_toggle_should_hide(false, true));
+
+        // 无窗口时主窗显示/隐藏命令仍完成节能同步并返回继续（不结束事件循环）。
+        let mut h = Harness::new("win");
+        assert_eq!(h.dispatch(Cmd::ShowWindow), AppFlow::Continue);
+        assert_eq!(h.dispatch(Cmd::HideWindow), AppFlow::Continue);
+        assert_eq!(h.dispatch(Cmd::WinClose), AppFlow::Continue);
+        assert!(h.log_text().contains("[eco]"));
+    }
+
+    #[test]
+    fn app_release_confirm_outcome_table() {
+        assert_eq!(
+            release_confirm_outcome(false, false),
+            ReleaseConfirmOutcome::Clear
+        );
+        assert_eq!(
+            release_confirm_outcome(false, true),
+            ReleaseConfirmOutcome::Clear
+        );
+        assert_eq!(
+            release_confirm_outcome(true, false),
+            ReleaseConfirmOutcome::Stop
+        );
+        assert_eq!(
+            release_confirm_outcome(true, true),
+            ReleaseConfirmOutcome::RearmFakeUp
+        );
+    }
+
+    #[test]
+    fn app_preview_partial_and_finished_characterization() {
+        let mut h = Harness::with_settings("preview", |s| {
+            s.desktop_preview = true;
+            s.desktop_bar = false;
+            s.out = "clip".into();
+        });
+        h.app.preview_seq = 5;
+
+        // 旧 seq 的 partial 被丢弃
+        h.dispatch(Cmd::PreviewPartial {
+            seq: 4,
+            text: "旧句".into(),
+            tokens: vec![],
+            ts: vec![],
+        });
+        assert!(h.app.last_preview.is_empty());
+
+        // 当前 seq 的 partial 被接受并记 first partial
+        h.dispatch(Cmd::PreviewPartial {
+            seq: 5,
+            text: "你好世界".into(),
+            tokens: vec!["你好".into(), "世界".into()],
+            ts: vec![0.0, 0.5],
+        });
+        assert!(!h.app.last_preview.is_empty());
+        assert!(h.log_text().contains("[preview] first partial seq=5"));
+
+        h.dispatch(Cmd::PreviewFinished {
+            seq: 5,
+            text: "你好世界。".into(),
+        });
+        assert_eq!(h.app.last_preview, "你好世界。");
+        let log = h.log_text();
+        assert!(log.contains("[preview] finished seq=5"));
+        assert!(log.contains("partial=hit"));
+        assert!(log.contains("[preview] draft seq=5"));
+
+        h.dispatch(Cmd::PreviewError {
+            seq: 5,
+            msg: "识别失败".into(),
+        });
+        assert!(h.log_text().contains("[preview] error seq=5 识别失败"));
+    }
+
+    #[test]
+    fn app_preview_delivery_success_and_failure_branches() {
+        let mut h = Harness::with_settings("preview-send", |s| {
+            s.desktop_preview = true;
+            s.desktop_bar = false;
+            s.out = "clip".into();
+        });
+
+        // 成功分支：delivered 先到，send 动画完成后才落 ui done
+        h.app.preview_seq = 9;
+        h.app.preview_send_started = true;
+        h.app.preview_anim_done = false;
+        h.app.preview_final_text = "定稿".into();
+        h.dispatch(Cmd::PreviewDelivered {
+            seq: 9,
+            ok: true,
+            msg: "已上屏".into(),
+            ms: 123,
+        });
+        assert_eq!(
+            h.app.preview_paste_result,
+            Some((true, "已上屏".to_string()))
+        );
+        assert!(h.app.preview_delivered.is_some());
+        let log = h.log_text();
+        assert!(log.contains("[preview] delivered seq=9 ok=true ms=123 已上屏"));
+        assert!(!log.contains("[preview] ui done seq=9"));
+
+        h.dispatch(Cmd::PreviewSendDone {
+            anim: "float".into(),
+        });
+        let log = h.log_text();
+        assert!(log.contains("[preview] anim done float"));
+        assert!(log.contains("[preview] ui done seq=9 ok=true 已上屏"));
+        assert!(h.app.preview_delivered.is_none());
+        assert!(!h.app.preview_anim_done);
+
+        // 失败分支：动画已完成，delivered 失败直接落 ui done
+        h.app.preview_seq = 10;
+        h.app.preview_send_started = true;
+        h.app.preview_anim_done = true;
+        h.app.preview_delivered = None;
+        h.dispatch(Cmd::PreviewDelivered {
+            seq: 10,
+            ok: false,
+            msg: "上屏失败".into(),
+            ms: 5,
+        });
+        let log = h.log_text();
+        assert!(log.contains("[preview] delivered seq=10 ok=false ms=5 上屏失败"));
+        assert!(log.contains("[preview] ui done seq=10 ok=false 上屏失败"));
+        assert_eq!(
+            h.app.preview_paste_result,
+            Some((false, "上屏失败".to_string()))
+        );
+
+        // 过期 seq 的 delivered 被忽略
+        h.app.preview_delivered = None;
+        h.dispatch(Cmd::PreviewDelivered {
+            seq: 999,
+            ok: true,
+            msg: "旧句".into(),
+            ms: 1,
+        });
+        assert!(h.app.preview_delivered.is_none());
+        assert!(!h.log_text().contains("delivered seq=999"));
+    }
+
+    #[test]
+    fn app_cancel_rec_stale_and_active_characterization() {
+        let mut h = Harness::new("cancel");
+        HK_REC_ID.store(7, AO::SeqCst);
+        h.app.shared.rec_active.store(true, AO::SeqCst);
+        h.dispatch(Cmd::CancelRec { rec_id: 6 });
+        let log = h.log_text();
+        assert!(log.contains("CancelRec 忽略（过期 rec_id=6 current=7）"));
+        assert!(
+            h.app.shared.rec_active.load(AO::SeqCst),
+            "过期取消不能杀当前录音"
+        );
+
+        h.dispatch(Cmd::CancelRec { rec_id: 7 });
+        let log = h.log_text();
+        assert!(!h.app.shared.rec_active.load(AO::SeqCst));
+        assert!(log.contains("active=true→已收尾"));
+        assert!(h.app.release_stop_at.is_none());
+
+        h.dispatch(Cmd::CancelRec { rec_id: 7 });
+        assert!(h
+            .log_text()
+            .contains("active=false→忽略（录音已结束或未开始）"));
+    }
+
+    #[test]
+    fn app_utterance_error_stale_and_silent_characterization() {
+        let mut h = Harness::new("utterr");
+        h.app.preview_seq = 5;
+
+        h.dispatch(Cmd::UtteranceError {
+            seq: 4,
+            msg: "旧错误".into(),
+            from_queue: false,
+            silent: false,
+        });
+        let log = h.log_text();
+        assert!(log.contains("suppressed (stale seq=4 current=5 active=false)"));
+        assert_eq!(h.app.preview_seq, 5);
+
+        h.dispatch(Cmd::UtteranceError {
+            seq: 5,
+            msg: "空结果".into(),
+            from_queue: false,
+            silent: true,
+        });
+        assert_eq!(h.app.preview_seq, 6);
+        assert!(h.log_text().contains("ignored (silent): 空结果"));
+
+        h.dispatch(Cmd::UtteranceError {
+            seq: 6,
+            msg: "没听清".into(),
+            from_queue: false,
+            silent: false,
+        });
+        assert!(h.log_text().contains("error: 没听清"));
+    }
+
+    #[test]
+    fn app_rec_busy_done_returns_idle_and_syncs_eco() {
+        let mut h = Harness::new("busydone");
+        h.app.shared.rec_busy.store(true, AO::SeqCst);
+        h.dispatch(Cmd::RecBusyDone);
+        assert!(!h.app.shared.rec_busy.load(AO::SeqCst));
+        let log = h.log_text();
+        assert!(log.contains("busy=false"));
+        assert!(log.contains("[eco]"));
     }
 }
