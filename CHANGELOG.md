@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **架构（S1 依赖解耦，行为不变）**：`src/main.rs` 拆分为入口+6 个模块（`hotkey`、`recording`、`app_preview`、`app_window`、`app_commands`、`cli_selftest`），`Cmd` 分发与 `ActiveEventLoop` 解耦为可测的 `App::dispatch`，`Shared`/`App` 结构体迁入 `app_commands.rs`（字段 `pub(crate)`）；新增 16 条无窗口 App 级黑盒表征测试（`cargo test --release` 166 → 182 passed）；`main.rs` 非测试非空行 7177 → 1067、模块 fan_out 25 → 18，模块依赖复扫 32 模块、循环 0、越层 0；`cargo fmt --check`、clippy `-D warnings`、G0 `verify/run-all.ps1`（含 `no-audio-disk`）全过。未升版本、未改 `app/`、未发布；真实操作录屏/GUI 回归待 G1 时确认补做。证据 `docs/evidence/2026-12-31-s1-decoupling/操作记录.md`（本地留档）。
+
 ### Fixed
 
 - **SayAll 自动监测触发慢/漏触发**：复查发现 SayAll 在 2026-12-30 16:46 升到 1.9.95 后改用二进制 `.rmlog` 会话日志，旧文本诊断日志 `%LOCALAPPDATA%\SayAll\Logs\sayall-diagnostic.log` 停在 16:46:59，Voicelet `sayall-monitor` 最后一次事件触发停在 16:46:28，之后只能等 CABLE 音量达到 `AUTO_SPEECH_LEVEL=0.02` 才起录，声音轻/开口晚就表现为慢或不触发。`src/sayall.rs` 改为 **CABLE 音频流出现即起录**：连续 2 帧非零（`AUTO_ONSET_FRAMES=2`，约 20–40ms，防单帧毛刺）即触发，不再等响度过阈值；`loud` 阈值仍保留为即时兜底；日志改为 `自动听音频流触发 start level=... frames=... loud=...`。`sayall_monitor.rs` 旧日志通道保留兼容旧版 SayAll。验证：隔离副本 `sayall_mode=true` + `sensevoice`，经 CABLE 播放 -22dB 衰减合成语音（mean -47.1dB、peak -27.0dB，低于 0.02 阈值），日志 `自动听音频流触发 start level=0.000 frames=2 loud=false` → 12ms 起录 → 流归零 1800ms 后 `StopRec`（`docs/evidence/2026-12-30-sayall-trigger-fix/summary.md`）；`cargo test --release` 166 passed、clippy 0、fmt 通过。
