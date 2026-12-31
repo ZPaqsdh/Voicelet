@@ -57,21 +57,6 @@ $j = Run-Gate $zh "zh"
 if ($null -eq $j) { AddResult "zh-speech" $false "gate output missing/unparsable" }
 else { AddResult "zh-speech" ($j.accepted -and [int]$j.voiced_ms -ge 160) ("accepted=" + $j.accepted + " voiced=" + $j.voiced_ms + "ms") }
 
-# 3. production last.wav: read-only, informational if user changed it
-$last = "D:\AAA\APP\Voicelet\app\data\last.wav"
-if (Test-Path $last) {
-  $j = Run-Gate $last "prod-last"
-  if ($null -eq $j) { AddResult "prod-last" $false "gate output missing/unparsable" }
-  else {
-    # 用户可能刚好又在录音，只要求不是崩溃；通过时记录特征
-    $accepted = [bool]$j.accepted
-    $voiced = [int]$j.voiced_ms
-    $ok = $true
-    if ($accepted -and $voiced -lt 160) { $ok = $false }
-    AddResult "prod-last" $ok ("accepted=" + $accepted + " voiced=" + $voiced + "ms (informational)")
-  }
-}
-
 if ($failed -gt 0) {
   Write-Output ("SUMMARY failed=" + $failed)
   exit 1

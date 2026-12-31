@@ -133,11 +133,9 @@ pub fn migrate_from_program_root(paths: &Paths) -> Result<bool, String> {
     let dst_data = paths.data_root.join("data");
     if src_data.is_dir() {
         let _ = std::fs::create_dir_all(&dst_data);
-        for name in ["history.jsonl", "last.wav"] {
-            let src = src_data.join(name);
-            if src.is_file() {
-                let _ = std::fs::copy(&src, dst_data.join(name));
-            }
+        let src = src_data.join("history.jsonl");
+        if src.is_file() {
+            let _ = std::fs::copy(&src, dst_data.join("history.jsonl"));
         }
         let src_logs = src_data.join("logs");
         if src_logs.is_dir() {
@@ -223,6 +221,7 @@ mod tests {
         std::fs::create_dir_all(program.join("data")).unwrap();
         std::fs::write(program.join("config.json"), "{}").unwrap();
         std::fs::write(program.join("data/history.jsonl"), "x\n").unwrap();
+        std::fs::write(program.join("data/last.wav"), b"wav").unwrap();
         std::fs::write(program.join(INSTALL_JSON), "{}").unwrap();
         let paths = Paths {
             program_root: program.clone(),
@@ -234,6 +233,7 @@ mod tests {
         assert!(migrate_from_program_root(&paths).unwrap());
         assert!(data.join("config.json").is_file());
         assert!(data.join("data/history.jsonl").is_file());
+        assert!(!data.join("data/last.wav").exists());
         assert!(!migrate_from_program_root(&paths).unwrap());
         let _ = std::fs::remove_dir_all(&program);
         let _ = std::fs::remove_dir_all(&data);

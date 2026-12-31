@@ -1,5 +1,6 @@
-// BUG-110 复跑诊断：把 data/rejected-*.wav 分别送当前 GPU / CPU 离线 Qwen，比较字数/文本/是否稳定。
-// 用法：node verify/bug110-replay.js [exe路径] [gpu重复次数]
+// BUG-110 复跑诊断：把显式提供的外部测试/合成 WAV（不是用户录音留样）分别送当前 GPU / CPU 离线 Qwen，
+// 比较字数/文本/是否稳定。应用从 2026-12-31 起不再留样用户录音，所以样本目录必须由调用方显式给出。
+// 用法：node verify/bug110-replay.js [exe路径] [gpu重复次数] <WAV文件或目录>（或设 BUG110_WAV_DIR）
 const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -7,7 +8,7 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const EXE = path.resolve(ROOT, process.argv[2] || 'app/voicelet.exe');
 const LOOPS = Math.max(1, Number(process.argv[3] || process.env.BUG110_LOOPS || 3));
-const DATA = path.join(ROOT, 'app', 'data');
+const SAMPLE = process.argv[4] || process.env.BUG110_WAV_DIR || '';
 const OUT = path.join(ROOT, '_tmp', 'bug110-replay');
 const norm = (s) => String(s || '').replace(/\s+/g, '').replace(/[，。！？；：、,.!?;:]/g, '');
 
@@ -24,10 +25,23 @@ function run(args) {
 }
 
 function main() {
+  if (!SAMPLE) {
+    console.error('用法：node verify/bug110-replay.js [exe路径] [gpu重复次数] <WAV文件或目录>（或设 BUG110_WAV_DIR）');
+    console.error('不提供样本目录时不会读取任何用户录音。');
+    process.exit(2);
+  }
+  const samplePath = path.resolve(SAMPLE);
   fs.mkdirSync(OUT, { recursive: true });
-  const wavs = fs.readdirSync(DATA).filter((f) => /^rejected-\d+\.wav$/i.test(f))
-    .map((f) => path.join(DATA, f))
-    .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
+  const stat = fs.statSync(samplePath);
+  const wavs = stat.isDirectory()
+    ? fs.readdirSync(samplePath).filter((f) => /\.wav$/i.test(f))
+      .map((f) => path.join(samplePath, f))
+      .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)
+    : [samplePath];
+  if (!wavs.length) {
+    console.error(`样本目录没有 WAV：${samplePath}`);
+    process.exit(2);
+  }
   const rows = [];
   for (const wav of wavs) {
     const base = path.basename(wav, '.wav');
@@ -70,6 +84,7 @@ function main() {
   }
   const summary = {
     exe: EXE,
+    samplePath,
     generatedAt: new Date().toISOString(),
     loops: LOOPS,
     samples: rows.length,

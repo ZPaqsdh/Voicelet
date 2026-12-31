@@ -174,6 +174,7 @@ fn monitor_loop(
     let mut auto_last_alive: Option<Instant> = None;
     let mut auto_stop_sent = false;
     let mut auto_was_active = false;
+    let mut auto_alive_frames: u32 = 0;
 
     loop {
         if stop.load(Ordering::SeqCst)
@@ -203,9 +204,16 @@ fn monitor_loop(
                 if auto {
                     let level = crate::auto_frame_level(&frame.samples);
                     let loud = level >= crate::AUTO_SPEECH_LEVEL;
-                    if crate::auto_stream_is_alive(&frame.samples) {
+                    let alive = crate::auto_stream_is_alive(&frame.samples);
+                    if alive {
                         auto_last_alive = Some(now);
+                        auto_alive_frames = auto_alive_frames.saturating_add(1);
+                    } else {
+                        auto_alive_frames = 0;
                     }
+                    // 新版 SayAll 不再写文本诊断日志：按键开始推流时 CABLE 从纯零变底噪，
+                    // 用流起点唤醒就够快；响亮帧（loud）仍作即时兜底，连续非零帧防毛刺。
+                    let wake = loud || auto_alive_frames >= crate::AUTO_ONSET_FRAMES;
                     let active = sh.rec_active.load(Ordering::SeqCst);
                     let busy = sh.rec_busy.load(Ordering::SeqCst);
                     // 不管由 SayAll 日志事件还是电平兜底起录，都以 rec_active 上升沿重置
@@ -217,10 +225,15 @@ fn monitor_loop(
                     } else if !active {
                         auto_was_active = false;
                     }
-                    if crate::auto_should_start(auto, active, busy, loud)
+                    if crate::auto_should_start(auto, active, busy, wake)
                         && crate::auto_request_start(&tx)
                     {
-                        slog(&sh, &format!("自动听电平兜底触发 start level={level:.3}"));
+                        slog(
+                            &sh,
+                            &format!(
+                                "自动听音频流触发 start level={level:.3} frames={auto_alive_frames} loud={loud}"
+                            ),
+                        );
                     }
                     let zero_ms =
                         auto_last_alive.map_or(0, |at| now.duration_since(at).as_millis() as u64);
@@ -236,6 +249,7 @@ fn monitor_loop(
                     auto_last_alive = None;
                     auto_stop_sent = false;
                     auto_was_active = false;
+                    auto_alive_frames = 0;
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {
@@ -251,6 +265,9 @@ fn monitor_loop(
                         &format!("自动听无音频帧 {}ms → StopRec", crate::AUTO_FRAME_STALL_MS),
                     );
                     let _ = tx.send(Cmd::StopRec);
+                }
+                if !crate::AUTO_MODE.load(Ordering::SeqCst) {
+                    auto_alive_frames = 0;
                 }
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => break,

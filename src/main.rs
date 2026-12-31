@@ -75,11 +75,14 @@ fn release_confirm_ms(sayall_mode: bool) -> u64 {
         RELEASE_CONFIRM_MS
     }
 }
-/// 自动听模式（SayAll「不按键」）：直接听 CABLE Output 的电平触发；
+/// 自动听模式（SayAll 模式）：CABLE Output 从纯零变成有音频流（SayAll 按键开始推流）
+/// 就起录，不等音量达到语音阈值。SayAll 1.9.95+ 已不再写旧文本诊断日志，只能靠音频本身。
 /// 按住说话期间 CABLE 有麦克风底噪；SayAll 真正停止后 CABLE 变为纯零。
 /// 停顿期间不停止，纯零保持约 1.8 秒才定稿：1 秒会在自然停顿处把一句切成两段、
 /// 刚定稿完又立刻弹第二次；1.8 秒可覆盖实测约 1 秒的 SayAll 流间零隙，又明显短于 8 秒。
 const AUTO_SPEECH_LEVEL: f32 = 0.02;
+/// 连续非零音频帧达到这个数才起录，防单帧数字毛刺；2 帧约 20–40ms，基本无感。
+const AUTO_ONSET_FRAMES: u32 = 2;
 const AUTO_START_COOLDOWN_MS: u64 = 1500;
 const AUTO_STREAM_ZERO_LEVEL: f32 = 0.00001;
 const AUTO_STREAM_END_GRACE_MS: u64 = 1800;
@@ -4920,6 +4923,51 @@ fn install_model_with_resume(
     }
 }
 
+/// 旧版本产生的用户录音/拒稿留样文件名（新版本不再产生任何录音文件）。
+fn is_legacy_audio_artifact(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    n == "last.wav"
+        || n == "pipeline.wav"
+        || (n.starts_with("rejected-") && (n.ends_with(".wav") || n.ends_with(".json")))
+        || ((n.starts_with("seg-") || n.starts_with("long-")) && n.ends_with(".wav"))
+}
+
+/// 删除旧版遗留在 data 目录里的用户音频/拒稿副本；只动固定命名的自家产物。
+fn purge_legacy_audio_in_dir(dir: &std::path::Path) {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in rd.flatten() {
+        let path = e.path();
+        if path.is_file() && is_legacy_audio_artifact(&e.file_name().to_string_lossy()) {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+/// 启动时清理旧版遗留录音（数据根 + 程序根数据目录 + 旧临时文件）。
+fn purge_legacy_audio_artifacts(root: &std::path::Path, program_root: &std::path::Path) {
+    purge_legacy_audio_in_dir(&root.join("data"));
+    if program_root != root {
+        purge_legacy_audio_in_dir(&program_root.join("data"));
+    }
+    let Ok(rd) = std::fs::read_dir(std::env::temp_dir()) else {
+        return;
+    };
+    for e in rd.flatten() {
+        let path = e.path();
+        if !path.is_file() {
+            continue;
+        }
+        let n = e.file_name().to_string_lossy().to_ascii_lowercase();
+        if (n.starts_with("minivoco-textnorm-") || n.starts_with("voicelet-long-"))
+            && n.ends_with(".wav")
+        {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
 fn main() -> anyhow::Result<()> {
     let exe_root = std::env::current_exe()?
         .parent()
@@ -4966,6 +5014,7 @@ fn main() -> anyhow::Result<()> {
             &format!("[{}] [paths] 已从程序根迁移旧配置/历史到数据根", now_cn().0),
         );
     }
+    purge_legacy_audio_artifacts(&root, &program_root);
     // WebView2 的缓存必须落在可写的数据根，不能默认生成在 exe 旁边。
     // 用 WebView2 官方环境变量统一指定；主窗/语音条/悬浮球/预览共用这一份。
     let udf = root.join("data").join("cache").join("webview2");
@@ -5165,7 +5214,9 @@ fn main() -> anyhow::Result<()> {
             .join("sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09")
             .join("test_wavs")
             .join("zh.wav");
-        let (raw, ms) = asr.recognize(&wav)?;
+        let (samples, rate) = read_wav_mono(&wav)?;
+        let rec = asr.recognize_samples(&asr::resample_to_16k(&samples, rate))?;
+        let (raw, ms) = (rec.text, rec.ms);
         let hw = vec![config::Hotword {
             word: "上班时间".into(),
             wrong: "放时间".into(),
@@ -5208,7 +5259,9 @@ HOTWORD corrected={text} changes={} ms={ms}",
             .join("sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2025-09-09")
             .join("test_wavs")
             .join("zh.wav");
-        let (raw, ms) = asr.recognize(&wav)?;
+        let (samples, rate) = read_wav_mono(&wav)?;
+        let rec = asr.recognize_samples(&asr::resample_to_16k(&samples, rate))?;
+        let (raw, ms) = (rec.text, rec.ms);
         let cfg = config::Config::load(&root);
         let (text, changes) = correct::apply(&raw, &cfg.hotwords, cfg.settings.fuzzy);
         println!("SELFTEST raw={raw}");
@@ -5239,11 +5292,9 @@ HOTWORD corrected={text} changes={} ms={ms}",
             at48.push(pcm[i0] * (1.0 - f) + pcm[i1] * f);
         }
         let back = asr::resample_to_16k(&at48, 48000);
-        std::fs::create_dir_all(root.join("data"))?;
-        let tmp = root.join("data").join("pipeline.wav");
-        asr::write_wav(&tmp, &back, 16000)?;
         let asr = asr::Asr::locate(&program_root, &model_dir, "sensevoice")?;
-        let (raw, ms) = asr.recognize(&tmp)?;
+        let rec = asr.recognize_samples(&back)?;
+        let (raw, ms) = (rec.text, rec.ms);
         let cfg = config::Config::load(&root);
         let (text, ch) = correct::apply(&raw, &cfg.hotwords, cfg.settings.fuzzy);
         println!(
@@ -5337,13 +5388,9 @@ HOTWORD corrected={text} changes={} ms={ms}",
             out["rejected"] = serde_json::Value::Bool(true);
         } else {
             let trimmed = g.trim(&s16);
-            let tmp =
-                std::env::temp_dir().join(format!("minivoco-textnorm-{}.wav", std::process::id()));
-            asr::write_wav(&tmp, trimmed, 16000)?;
             let model_dir = cfg.model_dir(&root);
             let asr = asr::Asr::locate(&program_root, &model_dir, &cfg.settings.engine)?;
-            let rec = asr.recognize_full(&tmp)?;
-            let _ = std::fs::remove_file(&tmp);
+            let rec = asr.recognize_samples(trimmed)?;
             let opts = textnorm::Opts {
                 auto_punc: cfg.settings.auto_punc,
                 arabic_num: cfg.settings.arabic_num,
@@ -5669,14 +5716,9 @@ HOTWORD corrected={text} changes={} ms={ms}",
         let caps = asr::caps(&engine);
         let started = std::time::Instant::now();
         let rec = if caps.max_ms > 0 && audio_ms > caps.max_ms as u64 {
-            asr.recognize_segmented(&s16, &root.join("data"), caps)?
+            asr.recognize_segmented_samples(&s16, caps)?
         } else {
-            let tmp =
-                std::env::temp_dir().join(format!("voicelet-long-{}.wav", std::process::id()));
-            asr::write_wav(&tmp, &s16, 16000)?;
-            let r = asr.recognize_full(&tmp)?;
-            let _ = std::fs::remove_file(&tmp);
-            r
+            asr.recognize_samples(&s16)?
         };
         let opts = textnorm::Opts {
             auto_punc: cfg.settings.auto_punc,
@@ -6549,24 +6591,6 @@ fn fast_stream_eligible(
     preview_mode && preview_usable && audio_ms >= FAST_STREAM_MIN_MS && engine == "qwen"
 }
 
-/// 离线 Qwen 拒稿（空/过短）时把当前句音频留样到 data/rejected-<seq>.wav，
-/// 同时写 rejected-<seq>.json（预览/离线原文与判定参数，本机观察用，不进 Git）。
-fn keep_rejected_sample(root: &std::path::Path, seq: u64, meta: &serde_json::Value) {
-    let dir = root.join("data");
-    let src = dir.join("last.wav");
-    let dst = dir.join(format!("rejected-{seq}.wav"));
-    let fresh = !dst.exists();
-    if fresh && src.exists() {
-        let _ = std::fs::copy(&src, &dst);
-    }
-    let meta_path = dir.join(format!("rejected-{seq}.json"));
-    if fresh {
-        if let Ok(text) = serde_json::to_string_pretty(meta) {
-            let _ = std::fs::write(meta_path, text);
-        }
-    }
-}
-
 fn process_utterance(
     sh: &Arc<Shared>,
     samples: &[f32],
@@ -6773,8 +6797,6 @@ fn process_utterance(
         None
     };
     std::fs::create_dir_all(root.join("data"))?;
-    let wav = root.join("data").join("last.wav");
-    asr::write_wav(&wav, s16, 16000)?;
     let stream_ok = stream_final
         .as_ref()
         .map(|sf| !sf.text.trim().is_empty() && !asr::degenerate(&sf.text))
@@ -6828,27 +6850,6 @@ fn process_utterance(
                 let final_chars = txt.text.chars().filter(|c| !c.is_whitespace()).count();
                 if offline_result_too_short(final_chars, preview_chars) {
                     // 离线结果比预览少太多，多半是音频被裁短/识别退化；别用它覆盖预览，走回退。
-                    let meta = serde_json::json!({
-                        "kind": "rejected-short",
-                        "date": now_cn().1,
-                        "time": now_cn().0,
-                        "engine": eng,
-                        "source": src,
-                        "audio_ms": audio_ms,
-                        "elapsed_ms": elapsed_ms,
-                        "preview_chars": preview_chars,
-                        "final_chars": final_chars,
-                        "preview_text": preview_text,
-                        "final_text": txt.text,
-                        "gate": {
-                            "peak": gate.peak,
-                            "floor": gate.floor,
-                            "active_ms": gate.active_ms,
-                            "voiced_ms": gate.voiced_ms,
-                            "accepted": gate.accepted
-                        }
-                    });
-                    keep_rejected_sample(&root, preview_seq, &meta);
                     let _ = append_log(
                         &root,
                         &format!(
@@ -6883,35 +6884,7 @@ fn process_utterance(
                     );
                 }
             }
-            Ok(compute::FinalReply::Ok {
-                seq: s,
-                text: txt,
-                elapsed_ms,
-            }) => {
-                let final_chars = txt.text.chars().filter(|c| !c.is_whitespace()).count();
-                let meta = serde_json::json!({
-                    "kind": "rejected-seq-or-empty",
-                    "date": now_cn().1,
-                    "time": now_cn().0,
-                    "engine": eng,
-                    "source": src,
-                    "audio_ms": audio_ms,
-                    "elapsed_ms": elapsed_ms,
-                    "preview_seq": preview_seq,
-                    "final_seq": s,
-                    "preview_chars": preview_chars,
-                    "final_chars": final_chars,
-                    "preview_text": preview_text,
-                    "final_text": txt.text,
-                    "gate": {
-                        "peak": gate.peak,
-                        "floor": gate.floor,
-                        "active_ms": gate.active_ms,
-                        "voiced_ms": gate.voiced_ms,
-                        "accepted": gate.accepted
-                    }
-                });
-                keep_rejected_sample(&root, preview_seq, &meta);
+            Ok(compute::FinalReply::Ok { .. }) => {
                 let _ = append_log(
                     &root,
                     &format!(
@@ -7032,9 +7005,9 @@ fn process_utterance(
                 ),
             );
             let rec = if caps.max_ms > 0 && audio_ms > caps.max_ms as u64 {
-                asr.recognize_segmented(s16, &root.join("data"), caps)?
+                asr.recognize_segmented_samples(s16, caps)?
             } else {
-                asr.recognize_full(&wav)?
+                asr.recognize_samples(s16)?
             };
             let _ = append_log(&root, &format!("[{}] [asr] done ms={}", now_cn().0, rec.ms));
             check_cancel()?;
@@ -7075,7 +7048,7 @@ fn process_utterance(
             return Err(silent_utterance("tiny-bad"));
         }
         match asr::Asr::locate(&sh.program_root, &model_dir, "sensevoice")
-            .and_then(|fb| fb.recognize_full(&wav))
+            .and_then(|fb| fb.recognize_samples(s16))
         {
             Ok(fb) => {
                 let _ = append_log(
@@ -7340,28 +7313,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rejected_sample_writes_sidecar_once() {
-        let dir =
-            std::env::temp_dir().join(format!("voicelet-rejected-test-{}", std::process::id()));
+    fn purge_legacy_audio_removes_only_old_recordings() {
+        let dir = std::env::temp_dir().join(format!("voicelet-purge-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("data")).unwrap();
-        std::fs::write(dir.join("data").join("last.wav"), b"wav").unwrap();
-        let meta = serde_json::json!({
-            "kind": "rejected-short",
-            "preview_text": "预览原文",
-            "final_text": "离线原文"
-        });
-        keep_rejected_sample(&dir, 7, &meta);
-        assert_eq!(
-            std::fs::read(dir.join("data").join("rejected-7.wav")).unwrap(),
-            b"wav"
-        );
-        let side = std::fs::read_to_string(dir.join("data").join("rejected-7.json")).unwrap();
-        assert!(side.contains("预览原文") && side.contains("离线原文"));
-        // 同一 seq 再次拒稿不能覆盖旧样本/旧旁证。
-        keep_rejected_sample(&dir, 7, &serde_json::json!({"kind": "changed"}));
-        let side2 = std::fs::read_to_string(dir.join("data").join("rejected-7.json")).unwrap();
-        assert_eq!(side, side2);
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in [
+            "last.wav",
+            "pipeline.wav",
+            "rejected-7.wav",
+            "rejected-7.json",
+            "seg-1-0.wav",
+            "long-1-0.wav",
+        ] {
+            std::fs::write(dir.join(f), b"x").unwrap();
+        }
+        for f in ["history.jsonl", "config.json.bak", "notes.txt"] {
+            std::fs::write(dir.join(f), b"keep").unwrap();
+        }
+        purge_legacy_audio_in_dir(&dir);
+        for f in [
+            "last.wav",
+            "pipeline.wav",
+            "rejected-7.wav",
+            "rejected-7.json",
+            "seg-1-0.wav",
+            "long-1-0.wav",
+        ] {
+            assert!(!dir.join(f).exists(), "{f} should be removed");
+        }
+        for f in ["history.jsonl", "config.json.bak", "notes.txt"] {
+            assert!(dir.join(f).exists(), "{f} should stay");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

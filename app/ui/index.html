@@ -1584,7 +1584,7 @@ function bindSettings(){
         S.settings.sayall_mode=true; refreshChips();
         try{ if(window.VSelect) VSelect.syncAll(); }catch(_){}
         try{toast('SayAll 模式已开启：输入 CABLE Output，自动监测 SayAll，不占用热键');}catch(_){}
-      } else { S.settings.sayall_mode=false; }
+      } else { S.settings.sayall_mode=false; refreshChips(); }
       save();
     };
   }

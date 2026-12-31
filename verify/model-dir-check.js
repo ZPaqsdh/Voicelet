@@ -118,7 +118,7 @@ function stageFixture() {
 
     // Immediate effect: start a WAV self-test with the new stage config.
     const logStart = fs.existsSync(logPath) ? fs.statSync(logPath).size : 0;
-    const wav = path.join(ROOT, 'app/data/last.wav');
+    const wav = path.join(ROOT, 'docs/evidence/2026-12-22-approx-numeral/tts-liang3.wav');
     const wavChild = spawn(EXE, [`--bar-wav-test=${wav}`], { cwd: STAGE, windowsHide: true });
     let wavLog = '';
     const deadline = Date.now() + 45000;

@@ -5,6 +5,18 @@
 格式遵循 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/)，
 版本号遵循 [Semantic Versioning 2.0.0](https://semver.org/)。
 
+## [Unreleased]
+
+### Fixed
+
+- **SayAll 自动监测触发慢/漏触发**：复查发现 SayAll 在 2026-12-30 16:46 升到 1.9.95 后改用二进制 `.rmlog` 会话日志，旧文本诊断日志 `%LOCALAPPDATA%\SayAll\Logs\sayall-diagnostic.log` 停在 16:46:59，Voicelet `sayall-monitor` 最后一次事件触发停在 16:46:28，之后只能等 CABLE 音量达到 `AUTO_SPEECH_LEVEL=0.02` 才起录，声音轻/开口晚就表现为慢或不触发。`src/sayall.rs` 改为 **CABLE 音频流出现即起录**：连续 2 帧非零（`AUTO_ONSET_FRAMES=2`，约 20–40ms，防单帧毛刺）即触发，不再等响度过阈值；`loud` 阈值仍保留为即时兜底；日志改为 `自动听音频流触发 start level=... frames=... loud=...`。`sayall_monitor.rs` 旧日志通道保留兼容旧版 SayAll。验证：隔离副本 `sayall_mode=true` + `sensevoice`，经 CABLE 播放 -22dB 衰减合成语音（mean -47.1dB、peak -27.0dB，低于 0.02 阈值），日志 `自动听音频流触发 start level=0.000 frames=2 loud=false` → 12ms 起录 → 流归零 1800ms 后 `StopRec`（`docs/evidence/2026-12-30-sayall-trigger-fix/summary.md`）；`cargo test --release` 166 passed、clippy 0、fmt 通过。
+- **关闭 SayAll 模式后顶栏仍显示“SayAll 自动监测”**：`app/ui/index.html` 的 `#sw-sayall` 关闭分支只改配置没刷新胶囊；补 `refreshChips()`。CDP 实测：初始 `SayAll 自动监测`；关掉后 `on=false, chip=右Alt 按住`；再开恢复 `SayAll 自动监测`。
+- 本机部署：`app/voicelet.exe` SHA256 `ec17ac64c565446ed456696e7f4aa3f6763c9ec03e10eb8cbc6b848f916158b3`（PID 30680，23:52:17 启动，配置 `sayall_mode=true, engine=qwen, desktop_preview=true, out=clip` 不变）；前版备份 `app/backup/voicelet-before-sayall-trigger-20261230.exe`（`785d22e8…`）；未升版本、未发布。换装后 2026-12-31 00:07:50 / 00:08:08 实机日志两次均经新触发起录：`自动听音频流触发 start level=0.009/0.007 frames=2 loud=false`，随后分别 38 字、8 字成功粘贴上屏（delivered ok=true）；待用户确认手感。
+
+### Security
+
+- **用户音频不再落盘（纯内存识别）**：删除全部将麦克风/识别音频写入本地文件的代码与调试留样。`process_utterance` 不再写 `data/last.wav`、`rejected-<seq>.wav` 或 `rejected-<seq>.json`；`asr.rs` 删除外部 CLI 执行与 `write_wav`，回退识别、超长分段统一改走 `offline_worker` 的 sherpa-onnx C API 内存采样；`long_asr.rs` 长音频分段同样改走内存 C API，不再写 `data/long-*.wav` 或系统临时 WAV；`--selftest*`/`--textnorm-test`/`--long-asr-test` 等调试入口只读输入 WAV，不再产生 `pipeline.wav` 或临时 WAV（`--long-session-test`/`--long-asr-test` 读入输入 WAV 仍保留，用于回归测试）。`voicelet-shared::paths::migrate_from_program_root` 不再复制 `last.wav`。旧版本已留存的 `last.wav`/`pipeline.wav`/`rejected-*.wav|json`/`seg-*.wav`/`long-*.wav` 及旧临时 WAV 在启动时自动清理（只匹配自家固定命名）。新增 `verify/no-audio-disk-check.js`（G0 门禁）：禁止生产代码出现 `write_wav`/除模型自带 `zh.wav` 外的 `.wav` 路径，并检查 `app/data`、项目 `data/` 与系统临时目录无音频残留；`verify/bug110-replay.js` 改为必须显式传入外部测试/合成 WAV 目录；`bar-sync-wav.ps1`、`preview-wav-sync.ps1`、`model-dir-check.js`、`voice-gate-check.ps1` 不再依赖运行时 `last.wav`。验证：`cargo test --release` 166 passed、clippy 0、fmt 通过；G0 `verify/run-all.ps1` RUN_ALL_PASS；隔离副本真实 CABLE SayAll + Qwen GPU + 记事本实测 15 字正确粘贴，`_tmp/verify-stage/data` 与系统临时目录 0 个 WAV；`--long-session-test` / `--long-asr-test` / `--textnorm-test` / `--selftest-pipeline` 内存路径通过。本机回收站已清理 `app/data` 17 个 WAV + 7 个拒稿 JSON，再加项目根 `data/pipeline.wav`（共 25 件；合成语音证据与模型自带测试 WAV 未动）。本机 `app/voicelet.exe` 换装 SHA256 `785d22e89d0b5d26c3f5fa2cd9ab19c4da343a472950a3055d2fd4f125c37f43`（部署后 PID 26692，23:44:33 重启后 PID 32520；内嵌 v0.2.3-beta.5，备份 `app/backup/voicelet-before-no-audio-20261230.exe` `5243a65c…`）；未升版本、未发布。正式实例也实跑一轮真实 CABLE SayAll（Qwen GPU 内存 15 字、记事本正确粘贴），随后检查 `app/data` 与临时目录 0 个 WAV；测试用配置改动已还原。
+
 ## [0.2.3-beta.5] - 2026-12-25
 
 ### Fixed

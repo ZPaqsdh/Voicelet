@@ -1,6 +1,6 @@
-﻿param(
+param(
   [string]$ExePath = "D:\AAA\APP\Voicelet\_tmp\verify-stage\voicelet.exe",
-  [string]$WavPath = "D:\AAA\APP\Voicelet\app\data\last.wav",
+  [string]$WavPath = "D:\AAA\APP\Voicelet\docs\evidence\录屏实测\2026-12-20-preview-rare-ui-layers\说话音频-合成语音.wav",
   [ValidateSet("preview","none","bar")][string]$Mode = "preview",
   [string]$OutDir = "D:\AAA\APP\Voicelet\docs\evidence\2026-11-23-desktop-overlay-modes\preview"
 )

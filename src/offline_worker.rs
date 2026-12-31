@@ -221,7 +221,7 @@ pub struct OfflineText {
     pub engine: String,
 }
 
-struct OfflineAsr {
+pub(crate) struct OfflineAsr {
     _deps: Vec<Library>,
     _lib: Library,
     _cfg_strings: Vec<CString>,
@@ -245,7 +245,12 @@ fn cstr(s: &str) -> anyhow::Result<CString> {
 }
 
 impl OfflineAsr {
-    fn load(root: &Path, model_dir: &Path, engine: &str, threads: i32) -> anyhow::Result<Self> {
+    pub(crate) fn load(
+        root: &Path,
+        model_dir: &Path,
+        engine: &str,
+        threads: i32,
+    ) -> anyhow::Result<Self> {
         let runtime = root.join("runtime");
         let dll = runtime.join("sherpa-onnx-c-api.dll");
         if !dll.exists() {
@@ -374,7 +379,12 @@ impl OfflineAsr {
         })
     }
 
-    fn recognize(&self, samples: &[f32], rate: u32, engine: &str) -> anyhow::Result<OfflineText> {
+    pub(crate) fn recognize(
+        &self,
+        samples: &[f32],
+        rate: u32,
+        engine: &str,
+    ) -> anyhow::Result<OfflineText> {
         let t0 = Instant::now();
         if samples.is_empty() {
             bail!("空音频");

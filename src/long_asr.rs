@@ -2,10 +2,9 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::time::Duration;
 
-#[cfg(test)]
-use crate::asr::Recognition;
-use crate::asr::{self, Asr, Part};
+use crate::asr::{self, Part, Recognition};
 use crate::audio::AudioChunk;
+use crate::offline_worker::OfflineAsr;
 use crate::vad;
 
 pub enum LongMsg {
@@ -32,22 +31,29 @@ pub fn start(
     let (stop_tx, stop_rx) = mpsc::channel::<()>();
     let (result_tx, result_rx) = mpsc::channel::<LongMsg>();
     let caps = asr::caps(&engine);
-    let temp_dir = root.join("data");
+    let log_root = root;
+    let thread_engine = engine.clone();
     std::thread::Builder::new()
         .name("voicelet-long-asr".into())
         .spawn(move || {
-            let asr = match Asr::locate(&program_root, &model_dir, &engine) {
-                Ok(mut a) => {
-                    a.threads = 2;
-                    a
-                }
+            // 长音频识别同样走进程内 C API，音频只留在内存里，不写临时文件。
+            let recognizer = match OfflineAsr::load(&program_root, &model_dir, &thread_engine, 2) {
+                Ok(a) => a,
                 Err(e) => {
                     let _ = result_tx.send(LongMsg::Error(format!("长音频引擎不可用：{e}")));
                     return;
                 }
             };
             if let Err(e) = run(
-                asr, audio_rx, stop_rx, &result_tx, seq, rate, &temp_dir, caps,
+                &recognizer,
+                &thread_engine,
+                audio_rx,
+                stop_rx,
+                &result_tx,
+                seq,
+                rate,
+                &log_root,
+                caps,
             ) {
                 let _ = result_tx.send(LongMsg::Error(format!("{e}")));
             }
@@ -62,20 +68,20 @@ pub fn start(
 
 #[allow(clippy::too_many_arguments)]
 fn run(
-    asr: Asr,
+    recognizer: &OfflineAsr,
+    engine: &str,
     audio_rx: Receiver<AudioChunk>,
     stop_rx: Receiver<()>,
     result_tx: &Sender<LongMsg>,
     seq: u64,
     rate: u32,
-    temp_dir: &PathBuf,
+    log_root: &PathBuf,
     caps: asr::Caps,
 ) -> anyhow::Result<()> {
     if caps.max_ms == 0 || rate == 0 {
         let _ = result_tx.send(LongMsg::Done);
         return Ok(());
     }
-    let _ = std::fs::create_dir_all(temp_dir);
     let mut buf: Vec<f32> = Vec::new();
     let mut from = 0usize;
     let mut idx = 0usize;
@@ -95,13 +101,14 @@ fn run(
                 break;
             }
             emit_part(
-                &asr,
+                recognizer,
+                engine,
                 &buf[from..cut.at],
                 rate,
                 from,
                 idx,
                 seq,
-                temp_dir,
+                log_root,
                 result_tx,
             );
             from = cut.at;
@@ -127,13 +134,14 @@ fn run(
                     break;
                 }
                 emit_part(
-                    &asr,
+                    recognizer,
+                    engine,
                     &buf[from..at],
                     rate,
                     from,
                     idx,
                     seq,
-                    temp_dir,
+                    log_root,
                     result_tx,
                 );
                 from = at;
@@ -148,33 +156,32 @@ fn run(
 
 #[allow(clippy::too_many_arguments)]
 fn emit_part(
-    asr: &Asr,
+    recognizer: &OfflineAsr,
+    engine: &str,
     samples: &[f32],
     rate: u32,
     from: usize,
     idx: usize,
     seq: u64,
-    temp_dir: &PathBuf,
+    log_root: &PathBuf,
     result_tx: &Sender<LongMsg>,
 ) {
     if samples.is_empty() {
         return;
     }
     let s16 = asr::resample_to_16k(samples, rate);
-    let path = temp_dir.join(format!("long-{seq}-{idx}.wav"));
-    if asr::write_wav(&path, &s16, 16000).is_err() {
-        return;
-    }
-    let rec = asr.recognize_full(&path);
-    let _ = std::fs::remove_file(&path);
+    let rec = recognizer
+        .recognize(&s16, 16000, engine)
+        .map(|o| Recognition {
+            text: o.text,
+            tokens: o.tokens,
+            ts: o.timestamps,
+            ms: o.ms,
+        });
     if let Ok(rec) = rec {
         if !rec.text.trim().is_empty() && !asr::degenerate(&rec.text) {
-            let log_root = temp_dir
-                .parent()
-                .map(PathBuf::from)
-                .unwrap_or_else(|| temp_dir.clone());
             let _ = crate::append_log(
-                &log_root,
+                log_root,
                 &format!(
                     "[{}] [long] seg {} seq={} offset={}ms chars={} ms={}",
                     crate::now_cn().0,

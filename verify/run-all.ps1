@@ -29,6 +29,8 @@ try {
   RunNative "cargo-clippy" "cargo" @("clippy", "--all-targets", "--message-format=short", "--", "-D", "warnings")
   & node "verify/doc-check.js"
   Check "doc-check" ($LASTEXITCODE -eq 0) ("exit=" + $LASTEXITCODE)
+  & node "verify/no-audio-disk-check.js"
+  Check "no-audio-disk" ($LASTEXITCODE -eq 0) ("exit=" + $LASTEXITCODE)
   & "$PSScriptRoot\app-integrity-check.ps1" -AppDir "app"
   Check "app-integrity" ($LASTEXITCODE -eq 0) ("exit=" + $LASTEXITCODE)
 
