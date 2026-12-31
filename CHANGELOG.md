@@ -10,6 +10,7 @@
 ### Changed
 
 - **架构（S1 依赖解耦，行为不变）**：`src/main.rs` 拆分为入口+6 个模块（`hotkey`、`recording`、`app_preview`、`app_window`、`app_commands`、`cli_selftest`），`Cmd` 分发与 `ActiveEventLoop` 解耦为可测的 `App::dispatch`，`Shared`/`App` 结构体迁入 `app_commands.rs`（字段 `pub(crate)`）；新增 16 条无窗口 App 级黑盒表征测试（`cargo test --release` 166 → 182 passed）；`main.rs` 非测试非空行 7177 → 1067、模块 fan_out 25 → 18，模块依赖复扫 32 模块、循环 0、越层 0；`cargo fmt --check`、clippy `-D warnings`、G0 `verify/run-all.ps1`（含 `no-audio-disk`）全过。未升版本、未改 `app/`、未发布；真实操作录屏已补做通过（隔离副本，2026-12-31：主窗应用级录制 + 语音预览上屏多窗口全屏录制，147 字上屏，录屏无问题；证据 `docs/evidence/录屏实测/2026-12-31-s1-refactor-verify/操作记录.md`），待 G1 复核。证据 `docs/evidence/2026-12-31-s1-decoupling/操作记录.md`（本地留档）。
+- **更新功能 Demo（S2，未发布）**：关于页更新区重做——自动检查开关（`settings.auto_update` 默认开）、手动「检查更新」、发现新版本卡片（版本/通道/大小/更新说明 + 立即更新 / 稍后提醒 / 跳过此版本）、下载进度与取消/重试、大小 + SHA-256 校验、校验通过后「立即安装」交给安装器；跳过版本持久化（自动检查生效、手动检查仍显示）；支持 `manifest.json` v2（资产 `url/bytes/sha256/kind`、`release_notes`、通道过滤、可选 GitHub Release 附件回退）。`cargo test --release` 185 passed（新增 manifest/跳过/校验/下载 3 条），clippy 0，G0 RUN_ALL_PASS；本地模拟更新源实测截图见 `docs/evidence/2026-12-31-s2-update-demo/`（本地留档）。未包含：清单 Ed25519 签名校验、安装器安全升级（备份/回滚/运行中检测）、便携版更新。
 
 ### Fixed
 

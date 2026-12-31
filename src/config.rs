@@ -80,6 +80,9 @@ pub struct Settings {
     /// 模型预启动：启动后在后台预先加载识别模型；关闭后首次说话时才加载（默认开启）
     #[serde(default = "d_true")]
     pub preload_models: bool,
+    /// 自动检查更新：启动后台检查，每天最多一次；关闭后只保留手动检查（默认开启）
+    #[serde(default = "d_true")]
+    pub auto_update: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -108,6 +111,7 @@ impl Default for Settings {
             preview_anim: "float".into(),
             reduce_motion: false,
             preload_models: true,
+            auto_update: true,
         }
     }
 }

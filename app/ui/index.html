@@ -753,6 +753,27 @@ html.dark .app{box-shadow:none}
 .dlfoot .btn.danger{background:var(--rec);color:#fff;border-color:var(--rec)}
 @media (max-width:520px){.dlmodal{padding:12px}.dlcard{width:100%}.dlhead{padding:15px 14px 10px}.dlbody{padding:0 14px 14px}.dlfoot{padding:11px 14px 14px}}
 
+/* ===== 关于页 · 更新（S2 Demo） ===== */
+.upd-state{font-size:12px;color:var(--muted)}
+.upd-state.ok{color:var(--ok)}
+.upd-state.bad{color:var(--rec)}
+.updcard{margin-top:14px;border:1px solid var(--border);border-radius:12px;background:var(--card);padding:16px;box-shadow:var(--shadow-sm)}
+.updhead{display:flex;align-items:center;gap:10px}
+.updicon{width:34px;height:34px;border-radius:10px;background:var(--accent);color:var(--fg);display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+.updhead-main{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+.updver{font-size:14px;font-weight:650;letter-spacing:-.01em}
+.updmeta{font-size:11.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.updcard .pill{margin-left:auto;flex:0 0 auto}
+.updnotes{font-size:13px;line-height:1.65;color:var(--fg);white-space:pre-line;border-top:1px solid var(--border);margin-top:12px;padding-top:10px;max-height:190px;overflow:auto}
+.updnotes:empty{display:none}
+.updprog{margin-top:12px}
+.updprogmeta{display:flex;justify-content:space-between;gap:12px;font-size:11.5px;color:var(--muted);margin-top:6px;font-variant-numeric:tabular-nums}
+.updmsg{font-size:12px;color:var(--muted);margin-top:10px;line-height:1.55}
+.upderr{font-size:12px;color:var(--rec);margin-top:10px;line-height:1.55;word-break:break-word}
+.updact{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:14px}
+.updact .mini{margin-left:auto}
+.navdot{width:6px;height:6px;border-radius:50%;background:var(--primary);display:inline-block;margin-left:2px;flex:0 0 auto}
+
 /* ===== v9 动效系统：满动画弹簧 / 减小动效两套 + 自绘 VSelect + 文字输出分类卡片 ===== */
 :root{
   --spring-move: linear(0, .16 14%, .52 30%, .86 45%, 1.05 60%, 1.03 74%, 1);
@@ -870,7 +891,7 @@ html.reduce-motion *::before,html.reduce-motion *::after{animation:none!importan
         <button class="navitem" role="tab" data-page="p-hist" aria-selected="false" tabindex="-1"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>识别历史</button>
         <button class="navitem" role="tab" data-page="p-hot" aria-selected="false" tabindex="-1"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>热词与纠错</button>
         <button class="navitem" role="tab" data-page="p-packs" aria-selected="false" tabindex="-1"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M8 7h8"/><path d="M8 11h6"/></svg>本地词库</button>
-        <button class="navitem" role="tab" data-page="p-about" aria-selected="false" tabindex="-1"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>关于</button>
+        <button class="navitem" role="tab" data-page="p-about" aria-selected="false" tabindex="-1"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>关于<span class="navdot" id="about-update-dot" hidden></span></button>
       </div>
     </nav>
     <div class="content" id="main">
@@ -1069,7 +1090,27 @@ html.reduce-motion *::before,html.reduce-motion *::after{animation:none!importan
         <h2 class="sec">关于</h2><p class="sub">Voicelet · 本地离线语音输入</p>
         <div class="group">
           <div class="row"><span class="lbl">版本</span><span id="about-version">v0.2.3 · Rust 原生 · 便携版</span></div>
-          <div class="row"><span class="lbl">更新</span><span id="update-state" style="font-size:12px;color:var(--muted)">启动后自动检查</span><button class="mini" id="update-open">打开下载页</button></div>
+          <div class="row switch-row"><span class="lbl">自动检查更新</span><label class="switch"><input type="checkbox" id="sw-auto-update" aria-label="自动检查更新"><span class="track"></span><span class="sw-label">启动后每天最多检查一次</span></label><button class="mini" id="update-check" type="button">检查更新</button></div>
+          <div class="row"><span class="lbl">更新状态</span><span id="update-state" class="upd-state">启动后自动检查</span></div>
+          <div class="updcard" id="update-card" hidden>
+            <div class="updhead">
+              <div class="updicon" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></div>
+              <div class="updhead-main"><b class="updver" id="upd-ver">新版本</b><span class="updmeta" id="upd-meta"></span></div>
+              <span class="pill ok" id="upd-pill">有新版本</span>
+            </div>
+            <div class="updnotes" id="upd-notes"></div>
+            <div class="updprog" id="upd-progress" hidden>
+              <div class="dlbar" style="margin-top:0"><i id="upd-bar"></i></div>
+              <div class="updprogmeta"><span id="upd-bytes"></span><span id="upd-pct"></span></div>
+            </div>
+            <div class="upderr" id="upd-err" hidden></div>
+            <div class="updmsg" id="upd-msg" hidden></div>
+            <div class="updact" id="upd-actions">
+              <button class="btn" id="upd-primary" type="button">立即更新</button>
+              <button class="btn ghost" id="upd-later" type="button">稍后提醒</button>
+              <button class="mini" id="upd-skip" type="button">跳过此版本</button>
+            </div>
+          </div>
           <div class="row"><span class="lbl">减小动效</span><label class="switch"><input type="checkbox" id="sw-reduce-motion"><span class="track"></span><span class="sw-label">去掉回弹与常驻动画</span></label></div>
           <div class="row"><span class="lbl">模型预启动</span><label class="switch"><input type="checkbox" id="sw-preload" aria-label="模型预启动"><span class="track"></span><span class="sw-label">后台预加载模型</span></label></div>
           <div class="row"><span class="lbl">程序目录</span><span id="about-root" class="mono">读取中…</span></div>
@@ -1538,6 +1579,7 @@ function enhanceSeg(seg){
 
 /* ---- 设置绑定 ---- */
 function syncDesktopOverlayUi(){
+  var au=$('#sw-auto-update'); if(au){ au.checked=(S.settings.auto_update===undefined?true:!!S.settings.auto_update); au.onchange=function(){ S.settings.auto_update=au.checked; save(); if(window.renderUpdate)renderUpdate(); }; }
   var bar=$('#sw-desktop-bar'), prev=$('#sw-desktop-preview');
   var on=!!S.settings.desktop_preview;
   if(on && S.settings.out!=='clip') S.settings.out='clip';
@@ -1940,10 +1982,6 @@ var logLastFocus=null;
 function openLogModal(){ logLastFocus=document.activeElement; renderLog(); $('#logmodal').classList.add('open'); $('#app').setAttribute('inert',''); $('#tstack').setAttribute('inert',''); $('#logclose').focus(); }
 function closeLogModal(){ if(!$('#logmodal').classList.contains('open'))return; $('#logmodal').classList.remove('open'); $('#app').removeAttribute('inert'); $('#tstack').removeAttribute('inert'); var f=logLastFocus; if(!f||!document.contains(f))f=$('#logbtn'); try{f.focus();}catch(_){} }
 $('#logbtn').addEventListener('click',openLogModal);
-$('#update-open').addEventListener('click',function(){
-  var url=window.__updateUrl||('https://github.com/'+(window.__updateRepo||'ZPaqsdh/Voicelet')+'/releases');
-  send({cmd:'openUrl',url:url});
-});
 $('#logclose').addEventListener('click',closeLogModal);
 $('#logexport').addEventListener('click',function(){ var blob=new Blob([S.logs.join('\n')],{type:'text/plain'}); var a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='voicelet.log'; a.click(); });
 $('#resetbtn').addEventListener('click',function(){ if(confirm('重置全部数据？将清空设置/词库/历史/候选。')){ send({cmd:'reset'}); } });
@@ -2436,19 +2474,109 @@ window.__appVersion=function(v,release,channel,installed,repo){
   var mode=installed?'安装版':'便携版';
   el.textContent='v'+shown+' · Rust 原生 · '+mode;
 };
+/* ===== 关于页 · 更新（S2 Demo） ===== */
+var UP={state:'idle',data:{},notified:'',dismissed:''};
+function upAutoOn(){ return !(window.S&&S.settings&&S.settings.auto_update===false); }
+function renderUpdate(){
+  var st=document.getElementById('update-state'); if(!st) return;
+  var d=UP.data||{}, s=UP.state;
+  var au=document.getElementById('sw-auto-update'); if(au) au.checked=upAutoOn();
+  var dot=document.getElementById('about-update-dot');
+  if(dot) dot.hidden=!(s==='available' && UP.dismissed!==d.version);
+  var text='启动后自动检查';
+  if(s==='checking') text='正在检查更新…';
+  else if(s==='current') text='已是最新版本';
+  else if(s==='failed') text=d.message||'检查更新失败，请稍后重试';
+  else if(s==='throttled') text='今天已检查过，明天自动再查';
+  else if(s==='available') text=UP.dismissed===d.version?('已推迟提醒 v'+(d.version||'')):('发现新版本 v'+(d.version||''));
+  else if(s==='skipped') text='已跳过 v'+(d.version||'')+'（手动检查仍会显示）';
+  else if(s==='downloading') text='正在下载 v'+(d.version||'')+'…';
+  else if(s==='ready') text='v'+(d.version||'')+' 已下载并通过校验';
+  else if(s==='installing') text='安装程序已启动，请按提示完成升级';
+  else if(s==='error') text='更新失败';
+  else if(s==='idle' && !upAutoOn()) text='自动检查已关闭，可手动检查';
+  st.textContent=text;
+  st.className='upd-state'+(s==='failed'||s==='error'?' bad':(s==='current'?' ok':''));
+  var card=document.getElementById('update-card'); if(!card) return;
+  var show=(s==='available'||s==='downloading'||s==='ready'||s==='installing'||s==='error') && !(s==='available'&&UP.dismissed===d.version);
+  card.hidden=!show; if(!show) return;
+  document.getElementById('upd-ver').textContent='v'+(d.version||'');
+  var meta=[];
+  if(d.channel) meta.push((d.channel==='beta'?'Beta':'稳定')+' 通道');
+  if(d.bytes) meta.push(fmtBytes(d.bytes));
+  if(d.assetName) meta.push(d.assetName);
+  document.getElementById('upd-meta').textContent=meta.join(' · ');
+  var pill=document.getElementById('upd-pill');
+  pill.textContent={available:'有新版本',downloading:'下载中',ready:'已校验',installing:'安装中',error:'失败'}[s]||'';
+  pill.className='pill '+(s==='ready'?'ok':(s==='error'?'err':(s==='installing'?'ok':'')));
+  document.getElementById('upd-notes').textContent=d.notes||'（本次更新没有附更新说明）';
+  var prog=document.getElementById('upd-progress');
+  if(s==='downloading'){
+    prog.hidden=false;
+    var pct=Math.max(0,Math.min(100,+d.pct||0));
+    document.getElementById('upd-bar').style.width=pct.toFixed(1)+'%';
+    document.getElementById('upd-bytes').textContent=(d.done?fmtBytes(d.done):'0 B')+' / '+(d.total?fmtBytes(d.total):fmtBytes(d.bytes||0));
+    document.getElementById('upd-pct').textContent=fmtPct(pct);
+  } else { prog.hidden=true; }
+  var err=document.getElementById('upd-err'), msg=document.getElementById('upd-msg');
+  if(s==='error'){ err.hidden=false; err.textContent=d.message||'更新失败，请重试'; msg.hidden=true; }
+  else {
+    err.hidden=true;
+    var m=d.message||(s==='ready'?'下载完成并通过 SHA-256 校验。点击「立即安装」会启动安装程序，按提示完成升级。':(s==='installing'?'Voicelet 将由安装程序完成替换，请按提示操作。':''));
+    if(m){ msg.hidden=false; msg.textContent=m; } else { msg.hidden=true; }
+  }
+  var primary=document.getElementById('upd-primary'), later=document.getElementById('upd-later'), skip=document.getElementById('upd-skip');
+  function setBtn(el,text,show,cls){ if(!el)return; el.hidden=!show; if(text!==undefined) el.textContent=text; if(cls!==undefined) el.className=cls; }
+  if(s==='available'){
+    setBtn(primary, d.downloadable?'立即更新':'打开发布页', true, 'btn');
+    setBtn(later,'稍后提醒',true,'btn ghost'); setBtn(skip,'跳过此版本',true,'mini');
+  } else if(s==='downloading'){
+    setBtn(primary,'取消下载',true,'btn ghost'); setBtn(later,'',false,'btn ghost'); setBtn(skip,'',false,'mini');
+  } else if(s==='ready'){
+    setBtn(primary,'立即安装',true,'btn'); setBtn(later,'稍后提醒',true,'btn ghost'); setBtn(skip,'',false,'mini');
+  } else if(s==='error'){
+    setBtn(primary,'重试',true,'btn'); setBtn(later,'稍后提醒',true,'btn ghost'); setBtn(skip,'',false,'mini');
+  } else {
+    setBtn(primary,'',false,'btn'); setBtn(later,'',false,'btn ghost'); setBtn(skip,'',false,'mini');
+  }
+}
+window.renderUpdate=renderUpdate;
+window.__updateState=function(s){
+  if(!s||!s.state) return;
+  UP.state=s.state; UP.data=s;
+  if(s.state==='available' && s.version && UP.notified!==s.version){
+    UP.notified=s.version;
+    try{ if(window.toast) toast('发现新版本 v'+s.version+'，可在「关于」页更新','ok'); }catch(_){}
+  }
+  renderUpdate();
+};
 window.__updateStatus=function(s){
-  var st=document.getElementById('update-state');
-  if(!st)return;
-  var text={current:'已是最新版本',throttled:'今天已检查过，明天自动再查',failed:'检查失败，可手动打开下载页'}[s];
-  if(text) st.textContent=text;
+  var m={current:'current',failed:'failed',throttled:'throttled'};
+  UP={state:m[s]||'idle',data:{},notified:UP.notified,dismissed:UP.dismissed};
+  renderUpdate();
 };
 window.__updateAvailable=function(u){
   u=u||{};
-  window.__updateUrl=u.url||null;
-  var st=document.getElementById('update-state');
-  if(st) st.textContent='发现新版本 '+String(u.version||'');
-  if(window.__realToast) window.__realToast('发现新版本 '+String(u.version||''),'ok');
+  UP={state:'available',data:{version:u.version||'',url:u.url||'',notes:'',downloadable:false},notified:UP.notified,dismissed:UP.dismissed};
+  renderUpdate();
 };
+(function(){
+  var chk=document.getElementById('update-check');
+  if(chk) chk.addEventListener('click',function(){ UP.dismissed=''; UP.state='checking'; UP.data={}; renderUpdate(); send({cmd:'checkUpdate',manual:true}); });
+  var p=document.getElementById('upd-primary');
+  if(p) p.addEventListener('click',function(){
+    var d=UP.data||{};
+    if(UP.state==='downloading'){ send({cmd:'cancelUpdateDownload'}); return; }
+    if(UP.state==='ready'){ send({cmd:'installUpdate'}); return; }
+    if(UP.state==='available' && !d.downloadable){ send({cmd:'openUrl',url:d.url||''}); return; }
+    if(UP.state==='available' || UP.state==='error'){ send({cmd:'downloadUpdate'}); }
+  });
+  var l=document.getElementById('upd-later');
+  if(l) l.addEventListener('click',function(){ UP.dismissed=(UP.data&&UP.data.version)||''; renderUpdate(); });
+  var sk=document.getElementById('upd-skip');
+  if(sk) sk.addEventListener('click',function(){ var v=(UP.data&&UP.data.version)||''; if(v) send({cmd:'skipUpdate',version:v}); });
+})();
+if(document.getElementById('update-state')) renderUpdate();
 window.__realConfig=function(c){
   if(c.settings)S.settings=Object.assign(S.settings,c.settings);
   try{applyReduceMotion(S.settings.reduce_motion);}catch(_){}

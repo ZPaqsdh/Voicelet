@@ -309,6 +309,15 @@ impl App {
                     "cancelDownload" => Cmd::CancelDownload,
                     "getPreviewModel" => Cmd::GetPreviewModel,
                     "gpuRetry" => Cmd::GpuRetry,
+                    "checkUpdate" => Cmd::UpdateCheck {
+                        manual: v.get("manual").and_then(|x| x.as_bool()).unwrap_or(true),
+                    },
+                    "downloadUpdate" => Cmd::DownloadUpdate,
+                    "cancelUpdateDownload" => Cmd::CancelUpdateDownload,
+                    "installUpdate" => Cmd::InstallUpdate,
+                    "skipUpdate" => Cmd::SkipUpdate {
+                        version: g("version"),
+                    },
                     "previewDownload" => Cmd::PreviewDownload(
                         v.get("source").and_then(|x| x.as_u64()).map(|x| x as usize),
                         v.get("restart").and_then(|x| x.as_bool()).unwrap_or(false),

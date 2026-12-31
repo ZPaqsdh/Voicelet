@@ -66,11 +66,6 @@ pub(crate) enum Cmd {
     Output(String),
     Copy(String),
     OpenUrl(String),
-    UpdateAvailable {
-        version: String,
-        url: String,
-    },
-    UpdateStatus(String),
     StreamStart(String),
     StreamProgress {
         done: usize,
@@ -182,6 +177,26 @@ pub(crate) enum Cmd {
     },
     DrainPending,
     GpuRetry,
+    /// 手动/自动检查更新（manual=true 绕过节流与跳过版本）
+    UpdateCheck {
+        manual: bool,
+    },
+    UpdateCheckDone(update::Outcome),
+    /// 应用内下载更新包
+    DownloadUpdate,
+    CancelUpdateDownload,
+    InstallUpdate,
+    SkipUpdate {
+        version: String,
+    },
+    /// 从工作线程推更新界面状态（JSON）
+    UpdateUi(serde_json::Value),
+    UpdateDownloadDone {
+        ok: bool,
+        cancelled: bool,
+        msg: String,
+        path: Option<String>,
+    },
 }
 
 /// 命令分发的去向：`Exit` 交回事件循环执行 `el.exit()`。
@@ -196,6 +211,13 @@ impl App {
         if let Some(w) = &self.webview {
             let _ = w.evaluate_script(js);
         }
+    }
+    /// 记录并推送更新界面状态。
+    pub(crate) fn set_update_ui(&mut self, value: serde_json::Value) {
+        self.update_ui = value.clone();
+        self.eval(&format!(
+            "window.__updateState&&window.__updateState({value})"
+        ));
     }
     pub(crate) fn preview_mode(&self) -> bool {
         self.shared.cfg.lock().unwrap().settings.desktop_preview
@@ -232,6 +254,10 @@ impl App {
             "document.documentElement.classList.remove('win-paused')"
         });
         self.push_gpu_status();
+        self.eval(&format!(
+            "window.__updateState&&window.__updateState({})",
+            self.update_ui
+        ));
     }
     /// 把 GPU 管线当前状态推给界面（计算设备行 / 标题栏胶囊 / 关于页）。
     pub(crate) fn push_gpu_status(&self) {
@@ -318,7 +344,13 @@ impl App {
         ));
     }
 
-    pub(crate) fn start_update_check(&self) {
+    pub(crate) fn start_update_check(&self, manual: bool) {
+        if !manual {
+            let g = self.shared.cfg.lock().unwrap();
+            if !g.settings.auto_update || !g.onboarded {
+                return;
+            }
+        }
         let root = self.shared.root.join("data");
         let tx = self.tx.clone();
         let current = option_env!("VOICELET_RELEASE_TAG")
@@ -331,18 +363,21 @@ impl App {
             .unwrap_or("ZPaqsdh/Voicelet")
             .to_string();
         let url_override = std::env::var("VOICELET_UPDATE_URL").ok();
+        if manual {
+            let checking = serde_json::json!({"state":"checking"});
+            let _ = self.tx.send(Cmd::UpdateUi(checking));
+        }
         std::thread::spawn(move || {
-            match update::check(&root, &current, &channel, &repo, url_override.as_deref()) {
-                update::Outcome::Update(u) => {
-                    let _ = tx.send(Cmd::UpdateAvailable {
-                        version: u.version,
-                        url: u.url,
-                    });
-                }
-                other => {
-                    let _ = tx.send(Cmd::UpdateStatus(other.as_str().to_string()));
-                }
-            }
+            let outcome = update::check_with(
+                &root,
+                &current,
+                &channel,
+                &repo,
+                url_override.as_deref(),
+                manual,
+                manual,
+            );
+            let _ = tx.send(Cmd::UpdateCheckDone(outcome));
         });
     }
 
@@ -1481,25 +1516,281 @@ impl App {
                         .spawn();
                 }
             }
-            Cmd::UpdateAvailable { version, url } => {
-                let _ = append_log(
-                    &self.shared.root,
-                    &format!("[{}] [update] available {}", now_cn().0, version),
-                );
-                self.eval(&format!(
-                    "window.__updateAvailable&&window.__updateAvailable({})",
-                    serde_json::json!({"version": version, "url": url})
-                ));
+            Cmd::UpdateCheck { manual } => self.start_update_check(manual),
+            Cmd::UpdateUi(value) => self.set_update_ui(value),
+            Cmd::UpdateCheckDone(outcome) => {
+                let ui = match outcome {
+                    update::Outcome::Update(u) => {
+                        let downloadable = !u.sha256.is_empty() && u.bytes > 0 && !u.url.is_empty();
+                        let _ = append_log(
+                            &self.shared.root,
+                            &format!(
+                                "[{}] [update] available {} ({} bytes, downloadable={})",
+                                now_cn().0,
+                                u.version,
+                                u.bytes,
+                                downloadable
+                            ),
+                        );
+                        let js = serde_json::json!({
+                            "state": "available",
+                            "version": u.version,
+                            "notes": u.notes,
+                            "url": u.url,
+                            "bytes": u.bytes,
+                            "sha256": u.sha256,
+                            "channel": u.channel,
+                            "assetName": u.asset_name,
+                            "assetKind": u.asset_kind,
+                            "downloadable": downloadable,
+                        });
+                        self.pending_update = Some(u);
+                        self.update_ready = None;
+                        js
+                    }
+                    update::Outcome::Skipped(v) => {
+                        let _ = append_log(
+                            &self.shared.root,
+                            &format!("[{}] [update] skipped version {}", now_cn().0, v),
+                        );
+                        self.pending_update = None;
+                        self.update_ready = None;
+                        serde_json::json!({"state": "skipped", "version": v})
+                    }
+                    update::Outcome::Current => {
+                        let _ = append_log(
+                            &self.shared.root,
+                            &format!("[{}] [update] current", now_cn().0),
+                        );
+                        self.pending_update = None;
+                        self.update_ready = None;
+                        serde_json::json!({"state": "current"})
+                    }
+                    update::Outcome::Throttled => serde_json::json!({"state": "throttled"}),
+                    update::Outcome::Failed => {
+                        let _ = append_log(
+                            &self.shared.root,
+                            &format!("[{}] [update] check failed", now_cn().0),
+                        );
+                        serde_json::json!({
+                            "state": "failed",
+                            "message": "检查更新失败，请检查网络后重试"
+                        })
+                    }
+                };
+                self.set_update_ui(ui);
             }
-            Cmd::UpdateStatus(status) => {
+            Cmd::DownloadUpdate => {
+                let Some(u) = self.pending_update.clone() else {
+                    self.set_update_ui(serde_json::json!({
+                        "state": "error",
+                        "message": "没有可下载的更新",
+                        "retryable": false
+                    }));
+                    return AppFlow::Continue;
+                };
+                if u.sha256.is_empty() || u.bytes == 0 || u.url.is_empty() {
+                    self.set_update_ui(serde_json::json!({
+                        "state": "error",
+                        "message": "该更新缺少校验信息（大小/SHA-256），已拒绝下载",
+                        "retryable": false
+                    }));
+                    return AppFlow::Continue;
+                }
+                if update::is_downloading() {
+                    return AppFlow::Continue;
+                }
+                self.set_update_ui(serde_json::json!({
+                    "state": "downloading",
+                    "version": u.version,
+                    "notes": u.notes,
+                    "channel": u.channel,
+                    "assetName": u.asset_name,
+                    "bytes": u.bytes,
+                    "sha256": u.sha256,
+                    "done": 0,
+                    "total": u.bytes,
+                    "pct": 0.0
+                }));
+                let tx = self.tx.clone();
+                let root = self.shared.root.join("data");
+                let u2 = u.clone();
+                std::thread::spawn(move || {
+                    let res = update::download_update(&root, &u2, |done, total| {
+                        let pct = if total > 0 {
+                            (done as f64 / total as f64 * 100.0).min(100.0)
+                        } else {
+                            0.0
+                        };
+                        let _ = tx.send(Cmd::UpdateUi(serde_json::json!({
+                            "state": "downloading",
+                            "version": u2.version,
+                            "notes": u2.notes,
+                            "channel": u2.channel,
+                            "assetName": u2.asset_name,
+                            "bytes": u2.bytes,
+                            "sha256": u2.sha256,
+                            "done": done,
+                            "total": total,
+                            "pct": pct
+                        })));
+                    });
+                    match res {
+                        Ok(path) => {
+                            let _ = tx.send(Cmd::UpdateDownloadDone {
+                                ok: true,
+                                cancelled: false,
+                                msg: "下载完成，校验通过".into(),
+                                path: Some(path.display().to_string()),
+                            });
+                        }
+                        Err(e) if e == "CANCELLED" => {
+                            let _ = tx.send(Cmd::UpdateDownloadDone {
+                                ok: false,
+                                cancelled: true,
+                                msg: "已取消下载".into(),
+                                path: None,
+                            });
+                        }
+                        Err(e) => {
+                            let _ = tx.send(Cmd::UpdateDownloadDone {
+                                ok: false,
+                                cancelled: false,
+                                msg: e,
+                                path: None,
+                            });
+                        }
+                    }
+                });
+            }
+            Cmd::CancelUpdateDownload => update::cancel_download(),
+            Cmd::UpdateDownloadDone {
+                ok,
+                cancelled,
+                msg,
+                path,
+            } => {
+                if ok {
+                    self.update_ready = path.as_ref().map(PathBuf::from);
+                    if let Some(u) = self.pending_update.clone() {
+                        let _ = append_log(
+                            &self.shared.root,
+                            &format!(
+                                "[{}] [update] downloaded & verified {} -> {}",
+                                now_cn().0,
+                                u.version,
+                                path.clone().unwrap_or_default()
+                            ),
+                        );
+                        self.set_update_ui(serde_json::json!({
+                            "state": "ready",
+                            "version": u.version,
+                            "notes": u.notes,
+                            "channel": u.channel,
+                            "assetName": u.asset_name,
+                            "bytes": u.bytes,
+                            "sha256": u.sha256,
+                            "path": path,
+                            "message": "下载完成，已校验"
+                        }));
+                    } else {
+                        self.set_update_ui(serde_json::json!({"state": "ready", "path": path}));
+                    }
+                } else if cancelled {
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!("[{}] [update] download cancelled", now_cn().0),
+                    );
+                    if let Some(u) = self.pending_update.clone() {
+                        self.set_update_ui(serde_json::json!({
+                            "state": "available",
+                            "version": u.version,
+                            "notes": u.notes,
+                            "url": u.url,
+                            "bytes": u.bytes,
+                            "sha256": u.sha256,
+                            "channel": u.channel,
+                            "assetName": u.asset_name,
+                            "assetKind": u.asset_kind,
+                            "downloadable": true,
+                            "message": "已取消下载"
+                        }));
+                    } else {
+                        self.set_update_ui(serde_json::json!({"state": "idle"}));
+                    }
+                } else {
+                    let _ = append_log(
+                        &self.shared.root,
+                        &format!("[{}] [update] download failed: {msg}", now_cn().0),
+                    );
+                    if let Some(u) = self.pending_update.clone() {
+                        self.set_update_ui(serde_json::json!({
+                            "state": "error",
+                            "version": u.version,
+                            "notes": u.notes,
+                            "message": msg,
+                            "retryable": true
+                        }));
+                    } else {
+                        self.set_update_ui(serde_json::json!({
+                            "state": "error",
+                            "message": msg,
+                            "retryable": true
+                        }));
+                    }
+                }
+            }
+            Cmd::InstallUpdate => {
+                let Some(path) = self.update_ready.clone() else {
+                    self.set_update_ui(serde_json::json!({
+                        "state": "error",
+                        "message": "还没有校验通过的更新包",
+                        "retryable": true
+                    }));
+                    return AppFlow::Continue;
+                };
+                match update::launch_installer(&path) {
+                    Ok(()) => {
+                        let version = self
+                            .pending_update
+                            .as_ref()
+                            .map(|u| u.version.clone())
+                            .unwrap_or_default();
+                        let _ = append_log(
+                            &self.shared.root,
+                            &format!(
+                                "[{}] [update] installer launched {}",
+                                now_cn().0,
+                                path.display()
+                            ),
+                        );
+                        self.set_update_ui(serde_json::json!({
+                            "state": "installing",
+                            "version": version,
+                            "message": "安装程序已启动，请按提示完成升级"
+                        }));
+                    }
+                    Err(e) => {
+                        self.set_update_ui(serde_json::json!({
+                            "state": "error",
+                            "message": e,
+                            "retryable": true
+                        }));
+                    }
+                }
+            }
+            Cmd::SkipUpdate { version } => {
+                update::skip_version(&self.shared.root.join("data"), &version);
                 let _ = append_log(
                     &self.shared.root,
-                    &format!("[{}] [update] {}", now_cn().0, status),
+                    &format!("[{}] [update] skip version {}", now_cn().0, version),
                 );
-                self.eval(&format!(
-                    "window.__updateStatus&&window.__updateStatus({})",
-                    serde_json::to_string(&status).unwrap()
-                ));
+                self.pending_update = None;
+                self.update_ready = None;
+                self.set_update_ui(serde_json::json!({
+                    "state": "skipped",
+                    "version": version
+                }));
             }
             Cmd::ExportHistory => {
                 let g = self.shared.cfg.lock().unwrap().clone();
@@ -2092,6 +2383,12 @@ pub(crate) struct App {
     pub(crate) session_hotwords: Vec<config::Hotword>,
     pub(crate) rec_seq: u64,
     pub(crate) long: Option<long_asr::LongSession>,
+    /// 当前待更新的版本（检查结果）
+    pub(crate) pending_update: Option<update::Update>,
+    /// 已下载并通过校验的更新包路径
+    pub(crate) update_ready: Option<PathBuf>,
+    /// 最近一次推给界面的更新状态
+    pub(crate) update_ui: serde_json::Value,
 }
 
 impl Shared {

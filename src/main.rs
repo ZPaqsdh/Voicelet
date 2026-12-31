@@ -112,7 +112,7 @@ impl ApplicationHandler<Cmd> for App {
         self.push_preview_model();
         self.push_mem();
         if !self.bar_test && self.overlay_test.is_none() && !self.preview_demo {
-            self.start_update_check();
+            self.start_update_check(false);
         }
         if self.preview_demo {
             self.start_preview_demo();
@@ -805,6 +805,9 @@ fn main() -> anyhow::Result<()> {
         session_hotwords: initial_hotwords,
         rec_seq: 0,
         long: None,
+        pending_update: None,
+        update_ready: None,
+        update_ui: serde_json::json!({"state": "idle"}),
     };
     ime_delivery::start_server(&ime_root);
     event_loop.run_app(&mut app)?;
@@ -1313,6 +1316,9 @@ mod app_characterization {
                 session_hotwords: Vec::new(),
                 rec_seq: 0,
                 long: None,
+                pending_update: None,
+                update_ready: None,
+                update_ui: serde_json::json!({"state": "idle"}),
             };
             Self {
                 app,
