@@ -23,7 +23,7 @@
 - **验收**：循环依赖 0、向上越层 0；`main.rs` 行数与 fan-out 明显下降；既有功能行为不变；用户 G1 通过。
 - **主要风险**：7k 行入口牵动热键、预览、投递，拆坏不易察觉。应对：先测后拆、一步一测、每步可回退；拆前保留当前 exe 备份。
 - **参考文件**：[依赖分析卡](../../_tmp/dependency-decoupling/dep-analysis-card.md)、[解耦方案卡](../../_tmp/dependency-decoupling/decoupling-plan-card.md)。
-- **执行结果（2026-12-31）**：拆分完成（commit `7a57644` → `6bb1159`）：新增 `hotkey.rs` / `recording.rs` / `app_preview.rs` / `app_window.rs` / `app_commands.rs` / `cli_selftest.rs`，`Shared`/`App` 结构体迁入 `app_commands.rs`；`cargo test --release` 166 → **182 passed**、clippy 0、G0 `RUN_ALL_PASS`；依赖复扫 32 模块、循环 0、越层 0；`main.rs` 非测试非空行 7177 → **1067**、fan_out 25 → **18**。证据：`docs/evidence/2026-12-31-s1-decoupling/操作记录.md`（本地留档，G0/测试/扫描 json 同目录）。真实操作录屏/GUI 回归未做（本机正式实例在运行，全局单实例互斥拦隔离副本），待 G1 审查时确认是否补做；`app/voicelet.exe` 未重新构建部署、版本未升。
+- **执行结果（2026-12-31）**：拆分完成（commit `7a57644` → `6bb1159`）：新增 `hotkey.rs` / `recording.rs` / `app_preview.rs` / `app_window.rs` / `app_commands.rs` / `cli_selftest.rs`，`Shared`/`App` 结构体迁入 `app_commands.rs`；`cargo test --release` 166 → **182 passed**、clippy 0、G0 `RUN_ALL_PASS`；依赖复扫 32 模块、循环 0、越层 0；`main.rs` 非测试非空行 7177 → **1067**、fan_out 25 → **18**。证据：`docs/evidence/2026-12-31-s1-decoupling/操作记录.md`（本地留档，G0/测试/扫描 json 同目录）。真实操作录屏已补做通过（2026-12-31，隔离副本 `_tmp/verify-stage`，主窗应用级录制 + 语音预览上屏多窗口全屏录制，147 字上屏成功，录屏本身无问题；证据 `docs/evidence/录屏实测/2026-12-31-s1-refactor-verify/操作记录.md`），待用户 G1 复核签字；`app/voicelet.exe` 未重新构建部署、版本未升。
 
 ## 三、S2 更新功能完善
 
