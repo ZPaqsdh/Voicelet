@@ -754,16 +754,46 @@ html.dark .app{box-shadow:none}
 @media (max-width:520px){.dlmodal{padding:12px}.dlcard{width:100%}.dlhead{padding:15px 14px 10px}.dlbody{padding:0 14px 14px}.dlfoot{padding:11px 14px 14px}}
 
 /* ===== 关于页 · 更新（S2 Demo） ===== */
-.upd-state{font-size:12px;color:var(--muted)}
+.upd-state{font-size:12px;color:var(--muted);transition:color .3s ease}
 .upd-state.ok{color:var(--ok)}
 .upd-state.bad{color:var(--rec)}
-.updcard{margin-top:14px;border:1px solid var(--border);border-radius:12px;background:var(--card);padding:16px;box-shadow:var(--shadow-sm)}
-.updhead{display:flex;align-items:center;gap:10px}
-.updicon{width:34px;height:34px;border-radius:10px;background:var(--accent);color:var(--fg);display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+/* 阻尼弹簧：与现有 --spring-move / --spring-soft 同源，给展开卡片用稍长、带回弹的曲线 */
+:root{
+  --spring-update: linear(0, .09 10%, .33 21%, .63 33%, .87 44%, 1.02 55%, 1.06 63%, 1.03 72%, .985 82%, .995 90%, 1);
+  --upd-dur: 620ms;
+}
+.updshell{display:grid;grid-template-rows:0fr;opacity:0;margin-top:0;margin-bottom:0;pointer-events:none;
+  transition:grid-template-rows var(--upd-dur) var(--spring-update), margin-top var(--upd-dur) var(--spring-update),
+    margin-bottom var(--upd-dur) var(--spring-update), opacity .26s ease}
+.updshell-in{overflow:hidden;min-height:0}
+.updshell.open{grid-template-rows:1fr;opacity:1;margin-top:14px;margin-bottom:18px;pointer-events:auto}
+.updcard{border:1px solid var(--border);border-radius:12px;background:var(--card);padding:16px;box-shadow:var(--shadow-sm);
+  transform:translateY(-8px) scale(.985);transform-origin:50% 0;opacity:.55;
+  transition:transform var(--upd-dur) var(--spring-update),opacity .28s ease,box-shadow .35s ease}
+.updshell.open .updcard{transform:none;opacity:1}
+.updhead{display:flex;align-items:center;gap:10px;cursor:pointer;border-radius:8px;outline-offset:3px;-webkit-tap-highlight-color:transparent}
+.updhead:focus-visible{outline:2px solid var(--ring);outline-offset:4px}
+.updicon{width:34px;height:34px;border-radius:10px;background:var(--accent);color:var(--fg);display:flex;align-items:center;justify-content:center;flex:0 0 auto;
+  transition:transform .5s var(--spring-update),background-color .2s ease}
+.updcard.expanded .updicon{transform:translateY(-1px)}
 .updhead-main{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
 .updver{font-size:14px;font-weight:650;letter-spacing:-.01em}
 .updmeta{font-size:11.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.updcard .pill{margin-left:auto;flex:0 0 auto}
+.updcard .pill{margin-left:auto;flex:0 0 auto;transition:background-color .25s ease,color .25s ease,border-color .25s ease,transform .45s var(--spring-update)}
+.updtoggle{flex:0 0 auto;display:inline-flex;align-items:center;gap:4px}
+.updtoggle::after{content:'';width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg) translateY(-1px);transition:transform .42s var(--spring-update)}
+.updcard.expanded .updtoggle::after{transform:rotate(-135deg) translateY(-1px)}
+/* 展开/收起：grid 0fr→1fr + 内容逐项上浮，非线性阻尼曲线 */
+.updbody{display:grid;grid-template-rows:0fr;opacity:0;
+  transition:grid-template-rows var(--upd-dur) var(--spring-update),opacity .28s ease}
+.updcard.expanded .updbody{grid-template-rows:1fr;opacity:1}
+.updbody-in{overflow:hidden;min-height:0}
+.updbody-in>*{transform:translateY(7px);opacity:0;
+  transition:transform .52s var(--spring-update),opacity .3s ease}
+.updcard.expanded .updbody-in>*{transform:none;opacity:1}
+.updcard.expanded .updnotes{transition-delay:30ms}
+.updcard.expanded .updprog,.updcard.expanded .upderr,.updcard.expanded .updmsg{transition-delay:60ms}
+.updcard.expanded .updact{transition-delay:90ms}
 .updnotes{font-size:13px;line-height:1.65;color:var(--fg);white-space:pre-line;border-top:1px solid var(--border);margin-top:12px;padding-top:10px;max-height:190px;overflow:auto}
 .updnotes:empty{display:none}
 .updprog{margin-top:12px}
@@ -773,6 +803,8 @@ html.dark .app{box-shadow:none}
 .updact{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:14px}
 .updact .mini{margin-left:auto}
 .navdot{width:6px;height:6px;border-radius:50%;background:var(--primary);display:inline-block;margin-left:2px;flex:0 0 auto}
+.navdot:not([hidden]){animation:updDotPop .5s var(--spring-update)}
+@keyframes updDotPop{0%{transform:scale(0);opacity:0}55%{transform:scale(1.4);opacity:1}100%{transform:scale(1);opacity:1}}
 
 /* ===== v9 动效系统：满动画弹簧 / 减小动效两套 + 自绘 VSelect + 文字输出分类卡片 ===== */
 :root{
@@ -1092,23 +1124,32 @@ html.reduce-motion *::before,html.reduce-motion *::after{animation:none!importan
           <div class="row"><span class="lbl">版本</span><span id="about-version">v0.2.3 · Rust 原生 · 便携版</span></div>
           <div class="row switch-row"><span class="lbl">自动检查更新</span><label class="switch"><input type="checkbox" id="sw-auto-update" aria-label="自动检查更新"><span class="track"></span><span class="sw-label">启动后每天最多检查一次</span></label><button class="mini" id="update-check" type="button">检查更新</button></div>
           <div class="row"><span class="lbl">更新状态</span><span id="update-state" class="upd-state">启动后自动检查</span></div>
-          <div class="updcard" id="update-card" hidden>
-            <div class="updhead">
-              <div class="updicon" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></div>
-              <div class="updhead-main"><b class="updver" id="upd-ver">新版本</b><span class="updmeta" id="upd-meta"></span></div>
-              <span class="pill ok" id="upd-pill">有新版本</span>
-            </div>
-            <div class="updnotes" id="upd-notes"></div>
-            <div class="updprog" id="upd-progress" hidden>
-              <div class="dlbar" style="margin-top:0"><i id="upd-bar"></i></div>
-              <div class="updprogmeta"><span id="upd-bytes"></span><span id="upd-pct"></span></div>
-            </div>
-            <div class="upderr" id="upd-err" hidden></div>
-            <div class="updmsg" id="upd-msg" hidden></div>
-            <div class="updact" id="upd-actions">
-              <button class="btn" id="upd-primary" type="button">立即更新</button>
-              <button class="btn ghost" id="upd-later" type="button">稍后提醒</button>
-              <button class="mini" id="upd-skip" type="button">跳过此版本</button>
+          <div class="updshell" id="update-shell">
+            <div class="updshell-in">
+              <div class="updcard" id="update-card">
+                <div class="updhead" id="upd-head" role="button" tabindex="0" aria-expanded="false" aria-controls="upd-body">
+                  <div class="updicon" aria-hidden="true"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></div>
+                  <div class="updhead-main"><b class="updver" id="upd-ver">新版本</b><span class="updmeta" id="upd-meta"></span></div>
+                  <span class="pill ok" id="upd-pill">有新版本</span>
+                  <button class="mini updtoggle" id="upd-toggle" type="button" aria-expanded="false" aria-controls="upd-body">查看更新</button>
+                </div>
+                <div class="updbody" id="upd-body">
+                  <div class="updbody-in">
+                    <div class="updnotes" id="upd-notes"></div>
+                    <div class="updprog" id="upd-progress" hidden>
+                      <div class="dlbar" style="margin-top:0"><i id="upd-bar"></i></div>
+                      <div class="updprogmeta"><span id="upd-bytes"></span><span id="upd-pct"></span></div>
+                    </div>
+                    <div class="upderr" id="upd-err" hidden></div>
+                    <div class="updmsg" id="upd-msg" hidden></div>
+                    <div class="updact" id="upd-actions">
+                      <button class="btn" id="upd-primary" type="button">立即更新</button>
+                      <button class="btn ghost" id="upd-later" type="button">稍后提醒</button>
+                      <button class="mini" id="upd-skip" type="button">跳过此版本</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
           <div class="row"><span class="lbl">减小动效</span><label class="switch"><input type="checkbox" id="sw-reduce-motion"><span class="track"></span><span class="sw-label">去掉回弹与常驻动画</span></label></div>
@@ -2475,7 +2516,7 @@ window.__appVersion=function(v,release,channel,installed,repo){
   el.textContent='v'+shown+' · Rust 原生 · '+mode;
 };
 /* ===== 关于页 · 更新（S2 Demo） ===== */
-var UP={state:'idle',data:{},notified:'',dismissed:''};
+var UP={state:'idle',data:{},notified:'',dismissed:'',expanded:false,lastVer:''};
 function upAutoOn(){ return !(window.S&&S.settings&&S.settings.auto_update===false); }
 function renderUpdate(){
   var st=document.getElementById('update-state'); if(!st) return;
@@ -2497,9 +2538,16 @@ function renderUpdate(){
   else if(s==='idle' && !upAutoOn()) text='自动检查已关闭，可手动检查';
   st.textContent=text;
   st.className='upd-state'+(s==='failed'||s==='error'?' bad':(s==='current'?' ok':''));
-  var card=document.getElementById('update-card'); if(!card) return;
+  var shell=document.getElementById('update-shell'), card=document.getElementById('update-card'); if(!shell||!card) return;
   var show=(s==='available'||s==='downloading'||s==='ready'||s==='installing'||s==='error') && !(s==='available'&&UP.dismissed===d.version);
-  card.hidden=!show; if(!show) return;
+  shell.classList.toggle('open',show);
+  var expandable=(s==='available');
+  var expanded=expandable?!!UP.expanded:true;
+  card.classList.toggle('expanded',expanded);
+  var toggle=document.getElementById('upd-toggle'), head=document.getElementById('upd-head');
+  if(toggle){ toggle.hidden=!expandable; toggle.textContent=expanded?'收起':'查看更新'; toggle.setAttribute('aria-expanded',String(expanded)); }
+  if(head){ head.setAttribute('aria-expanded',String(expanded)); head.style.cursor=expandable?'pointer':'default'; }
+  if(!show) return;
   document.getElementById('upd-ver').textContent='v'+(d.version||'');
   var meta=[];
   if(d.channel) meta.push((d.channel==='beta'?'Beta':'稳定')+' 通道');
@@ -2543,6 +2591,8 @@ function renderUpdate(){
 window.renderUpdate=renderUpdate;
 window.__updateState=function(s){
   if(!s||!s.state) return;
+  if(s.state!=='available') UP.expanded=true;
+  if(s.state==='available' && s.version && s.version!==UP.lastVer){ UP.lastVer=s.version; UP.expanded=false; }
   UP.state=s.state; UP.data=s;
   if(s.state==='available' && s.version && UP.notified!==s.version){
     UP.notified=s.version;
@@ -2561,6 +2611,16 @@ window.__updateAvailable=function(u){
   renderUpdate();
 };
 (function(){
+  function toggleExpand(e){
+    if(e){ if(e.stopPropagation) e.stopPropagation(); if(e.preventDefault) e.preventDefault(); }
+    if(UP.state!=='available') return;
+    UP.expanded=!UP.expanded;
+    renderUpdate();
+  }
+  var head=document.getElementById('upd-head');
+  if(head){ head.addEventListener('click',function(){ if(UP.state==='available') toggleExpand(); });
+    head.addEventListener('keydown',function(e){ if((e.key==='Enter'||e.key===' ') && UP.state==='available'){ e.preventDefault(); toggleExpand(); } }); }
+  var tg=document.getElementById('upd-toggle'); if(tg) tg.addEventListener('click',function(e){ toggleExpand(e); });
   var chk=document.getElementById('update-check');
   if(chk) chk.addEventListener('click',function(){ UP.dismissed=''; UP.state='checking'; UP.data={}; renderUpdate(); send({cmd:'checkUpdate',manual:true}); });
   var p=document.getElementById('upd-primary');
