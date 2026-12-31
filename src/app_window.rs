@@ -2,15 +2,22 @@
 //! 自 main.rs 拆出（S1.2 第 4 步，行为不变）。
 
 use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering as AO};
+use std::sync::mpsc::Sender;
 use std::sync::{Mutex, OnceLock};
 
 use tray_icon::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tray_icon::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowId};
+use wry::http::Request;
+use wry::WebViewBuilder;
 
-use crate::*;
+use crate::{
+    append_log, apply_hotkey_mode, audio, bar, brand, config, log_cfg_error, now_cn, orb, output,
+    process_utterance, read_wav_mono, stream, App, Cmd, ORB_SEQ,
+};
 
 /// 托盘菜单 ID → 应用命令；`hist` 需要调用方先显示主窗，未知 ID 忽略。
 pub(crate) fn tray_menu_cmd(id: &str, recording: bool) -> Option<Cmd> {

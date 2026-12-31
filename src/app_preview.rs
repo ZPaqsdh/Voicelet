@@ -1,7 +1,12 @@
 //! 预览状态机驱动、预览投递编排与 Preview* 命令分发。
 //! 自 main.rs 拆出（S1.2 第 3 步，行为不变）；stream.rs 只保留浮层渲染与几何。
 
-use crate::*;
+use std::sync::atomic::Ordering as AO;
+
+use crate::{
+    append_log, caret, compute, config, deliver_preview_text, live_asr, now_cn, output,
+    preview_diff, stream, textnorm, App, Cmd, OFFLINE_FINAL_THREADS,
+};
 
 pub(crate) struct PendingPaste {
     text: String,

@@ -1,11 +1,16 @@
 //! 录音起停、采样队列、长句/SayAll 衔接与识别结果处理。
 //! 自 main.rs 拆出（S1.2 第 2 步，行为不变）。
 
-use std::sync::atomic::{AtomicBool, Ordering as AO};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering as AO};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 
-use crate::*;
+use crate::{
+    append_log, asr, audio, compute, config, correct, deliver_ime_primary, download, live_asr,
+    log_cfg_error, long_asr, now_cn, preview_diff, sayall, set_eco_qos, textnorm, vad, App, Cmd,
+    Shared, HK_DOWN, HK_HOLD, HK_RELEASE_TICKS, HK_STARTED, OFFLINE_FINAL_THREADS, REC_FROM_HOTKEY,
+    REC_TICKS,
+};
 
 pub(crate) struct QueuedUtterance {
     samples: Vec<f32>,

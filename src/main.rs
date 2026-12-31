@@ -61,7 +61,7 @@ pub(crate) use recording::{
 
 use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering as AO};
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use tray_icon::menu::MenuItem;
@@ -69,8 +69,6 @@ use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
-use wry::http::Request;
-use wry::WebViewBuilder;
 
 /// 自动听的全局起录冷却（电平兜底与 SayAll 事件监测共用，防止两路同时发 StartRec）。
 pub(crate) const AUTO_START_COOLDOWN_MS: u64 = 1500;
@@ -1984,6 +1982,7 @@ mod app_characterization {
     use super::*;
     use crate::app_commands::{DOWNLOAD_ACTIVE, DOWNLOAD_CANCEL};
     use crate::app_window::{tray_menu_cmd, window_toggle_should_hide};
+    use std::sync::atomic::Ordering as AO;
     use std::sync::mpsc::Receiver;
 
     static APP_CHAR_LOCK: Mutex<()> = Mutex::new(());

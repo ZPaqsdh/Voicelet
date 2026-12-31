@@ -2,9 +2,17 @@
 //! 自 main.rs 拆出（S1.2 第 5 步，行为不变）。
 
 use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering as AO};
 
-use crate::*;
+use crate::{
+    append_log, asr, audio, autostart, brand, compute, config, correct, deliver_ime_primary,
+    download, hotkey_binding_changed, lexicon, live_asr, log_cfg_error, log_cfg_error_text, mem_mb,
+    now_cn, pick_folder, prewarm_recorder, release_confirm_ms, sayall, set_eco_qos,
+    should_schedule_release_stop, should_surface_utterance_error, update, App, HK_DOWN,
+    HK_OTHER_KEY, HK_REC_ID, HK_RELEASE_TICKS, OFFLINE_FINAL_THREADS, REC_FROM_HOTKEY, REC_TICKS,
+    SAYALL_GEN, SAYALL_MODE,
+};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
