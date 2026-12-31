@@ -29,6 +29,9 @@ try {
   RunNative "cargo-clippy" "cargo" @("clippy", "--all-targets", "--message-format=short", "--", "-D", "warnings")
   & node "verify/doc-check.js"
   Check "doc-check" ($LASTEXITCODE -eq 0) ("exit=" + $LASTEXITCODE)
+  # 用户要求（2027-01-01）：预览文字抖动自整脚本每次测试必跑——不抖直接过；抖了自动修 app/ui/preview.html 并复测。
+  & node "verify/preview-jitter-self-heal.js"
+  Check "preview-jitter-self-heal" ($LASTEXITCODE -eq 0) ("exit=" + $LASTEXITCODE)
   & node "verify/no-audio-disk-check.js"
   Check "no-audio-disk" ($LASTEXITCODE -eq 0) ("exit=" + $LASTEXITCODE)
   & "$PSScriptRoot\app-integrity-check.ps1" -AppDir "app"
@@ -74,11 +77,6 @@ try {
     node "verify/preview-wrap-stability-check.js"
     Check "preview-wrap-stability" ($LASTEXITCODE -eq 0) ("exit=" + $LASTEXITCODE)
     Remove-Item Env:PREVIEW_WRAP_OUT -ErrorAction SilentlyContinue
-
-    $env:PREVIEW_SCROLL_OUT = (Join-Path $out "preview-scroll-stability")
-    node "verify/preview-scroll-stability-check.js"
-    Check "preview-scroll-stability" ($LASTEXITCODE -eq 0) ("exit=" + $LASTEXITCODE)
-    Remove-Item Env:PREVIEW_SCROLL_OUT -ErrorAction SilentlyContinue
 
     $env:PREVIEW_WRAP_WRY_OUT = (Join-Path $out "preview-wrap-wry")
     node "verify/preview-wrap-wry-check.js"

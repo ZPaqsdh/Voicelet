@@ -118,7 +118,8 @@ const expectTail = (s, n) => visible(s).slice(-n).join('');
             jitText: jitEls.map(function(w) { return w.textContent; }).join(''),
             jitCount: jitEls.length, boldCount: boldEls.length, wordCount: words.length,
             inWinFirst: inWin.length ? inWin[0].textContent : null,
-            staleAnimCount: stale
+            staleAnimCount: stale,
+            rel: window.__probeT0 ? Math.round(performance.now() - window.__probeT0) : 0
           };
         };
         true;
@@ -156,12 +157,19 @@ const expectTail = (s, n) => visible(s).slice(-n).join('');
       if (samples.some((s) => s.boldCount !== Math.min(5, visible(a).length))) fail(`dsf${dsf} A 单行加粗不是末尾 5 字`);
       for (let k = 0; k < 6; k++) {
         a += '啊';
-        await partial(a);
-        await sleep(160);
-        const st = await sample(120);
-        if (st.some((s) => s.scrollTop !== 0)) fail(`dsf${dsf} A 单行追加后 scrollTop 非 0：${JSON.stringify(st.map((x) => x.scrollTop))}`);
+        // 从点下更新那一刻起 8ms 一帧连续采样：整行跳 1px 这种瞬时抖动必须能抓到（旧版就是这样被抓住的）
+        const st = JSON.parse(await ev(`(async function(){
+          var out = []; window.__probeT0 = performance.now();
+          window.__pvPartial(${JSON.stringify(a)}, []);
+          while (performance.now() - window.__probeT0 < 380) { out.push(window.__pvProbe()); await new Promise(function(r){ setTimeout(r, 8); }); }
+          out.push(window.__pvProbe()); return JSON.stringify(out);
+        })()`));
+        if (st.some((s) => s.scrollTop !== 0)) fail(`dsf${dsf} A 单行追加后 scrollTop 非 0：${JSON.stringify([...new Set(st.map((x) => x.scrollTop))])}`);
         if (st.some((s) => s.jitCount !== 3 || s.jitText !== expectTail(a, 3))) fail(`dsf${dsf} A 单行追加后 jitter 不对`);
+        if (st.some((s) => s.boldCount !== Math.min(5, visible(a).length))) fail(`dsf${dsf} A 单行追加后加粗不是末尾 5 字`);
         if (st.some((s) => s.staleAnimCount > 0)) fail(`dsf${dsf} A 单行追加后旧字上有动画 ${st.find((x) => x.staleAnimCount > 0).staleAnimCount} 个`);
+        if (st.some((s) => s.anchorText !== base.anchorText || s.anchorTop !== base.anchorTop || s.anchorLeft !== base.anchorLeft))
+          fail(`dsf${dsf} A 单行追加后旧字“${base.anchorText}”位置在动（${JSON.stringify([...new Set(st.map((x) => x.anchorTop + '/' + x.anchorLeft))])}）`);
       }
 
       // —— B. 4~5 行（滚动区）：旧版 scrollTop 会随 jitter 相位来回 1px；修复后只在换行时按行跳 ——
@@ -178,19 +186,40 @@ const expectTail = (s, n) => visible(s).slice(-n).join('');
       if (s2.some((s) => s.scrollTop !== bprev.scrollTop)) fail(`dsf${dsf} B 4 行静止时 scrollTop 在动`);
       if (s2.some((s) => s.anchorTop !== bprev.anchorTop || s.anchorText !== bprev.anchorText)) fail(`dsf${dsf} B 4 行静止时可见旧字位置在动`);
       if (s2.some((s) => s.jitCount !== 3 || s.jitText !== expectTail(b, 3))) fail(`dsf${dsf} B 4 行 jitter 不是末尾 3 字`);
+      let prevStable = bprev;
       for (let k = 0; k < 26; k++) {
         b += ['啊', '，', '好', '的'][k % 4];
-        await partial(b);
-        await sleep(70); // reportHeight 的 50ms 延迟后再采样（换行时滚动按行一次性跳到位）
-        const after = await sample(110);
+        // 从更新那一刻起连续采样 400ms：前 100ms 允许 reportHeight 的 50ms 延迟把高度/滚动按行落位，
+        // 100ms 之后 scrollTop、行数、旧字锚点都必须完全稳定；抖动相位变化不许带得整排动
+        const after = JSON.parse(await ev(`(async function(){
+          var out = []; window.__probeT0 = performance.now();
+          window.__pvPartial(${JSON.stringify(b)}, []);
+          while (performance.now() - window.__probeT0 < 400) { out.push(window.__pvProbe()); await new Promise(function(r){ setTimeout(r, 8); }); }
+          out.push(window.__pvProbe()); return JSON.stringify(out);
+        })()`));
         for (const s of after) {
-          const want = expectSt(Math.round(s.lines));
-          if (Math.abs(s.scrollTop - want) > 0.75) fail(`dsf${dsf} B 追加中 scrollTop=${s.scrollTop} 期望≈${want}（lines=${s.lines}）`);
           if (s.jitCount !== 3 || s.jitText !== expectTail(b, 3)) fail(`dsf${dsf} B 追加中 jitter 不对（${s.jitText} vs ${expectTail(b, 3)}）`);
+          if (s.boldCount !== Math.min(5, visible(b).length)) fail(`dsf${dsf} B 追加中加粗不是末尾 5 字`);
           if (s.staleAnimCount > 0) fail(`dsf${dsf} B 追加中旧字带入场动画`);
         }
-        // 同一次追加后的多次采样里 scrollTop 不得变化（抖动相位变化也不许）
-        if (new Set(after.map((s) => s.scrollTop)).size !== 1) fail(`dsf${dsf} B 追加后 scrollTop 自己跳：${JSON.stringify([...new Set(after.map((s) => s.scrollTop))])}`);
+        const stable = after.filter((s) => s.rel >= 100);
+        if (!stable.length) { fail(`dsf${dsf} B 追加后没有稳定采样`); continue; }
+        const f = stable[0];
+        for (const s of stable) {
+          const want = expectSt(Math.round(s.lines));
+          if (Math.abs(s.scrollTop - want) > 0.75) fail(`dsf${dsf} B 追加中 scrollTop=${s.scrollTop} 期望≈${want}（lines=${s.lines}）`);
+          if (Math.abs(s.lines - f.lines) > 0.01) fail(`dsf${dsf} B 追加 100ms 后行数还在变（${f.lines}→${s.lines}）`);
+          if (s.scrollTop !== f.scrollTop) fail(`dsf${dsf} B 追加 100ms 后 scrollTop 自己跳：${f.scrollTop}→${s.scrollTop}`);
+          if (s.anchorText !== f.anchorText || s.anchorTop !== f.anchorTop || s.anchorLeft !== f.anchorLeft)
+            fail(`dsf${dsf} B 追加 100ms 后旧字锚点在动（${f.anchorText}@${f.anchorTop}/${f.anchorLeft} → ${s.anchorText}@${s.anchorTop}/${s.anchorLeft}）`);
+        }
+        // 与上一次更新相比：没换行 → scrollTop 与旧字位置必须完全不变
+        if (Math.abs(f.lines - prevStable.lines) <= 0.01) {
+          if (f.scrollTop !== prevStable.scrollTop) fail(`dsf${dsf} B 未换行但 scrollTop 变了（${prevStable.scrollTop}→${f.scrollTop}）`);
+          if (f.anchorText !== prevStable.anchorText || f.anchorTop !== prevStable.anchorTop || f.anchorLeft !== prevStable.anchorLeft)
+            fail(`dsf${dsf} B 未换行但旧字位置变了（${prevStable.anchorText}@${prevStable.anchorTop}/${prevStable.anchorLeft} → ${f.anchorText}@${f.anchorTop}/${f.anchorLeft}）`);
+        }
+        prevStable = f;
       }
       let bAfter = await probe();
       if (bAfter.lines < 5) fail(`dsf${dsf} B 追加后没到 5 行（${bAfter.lines}）`);
