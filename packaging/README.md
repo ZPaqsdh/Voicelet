@@ -31,7 +31,7 @@ powershell -ExecutionPolicy Bypass -File packaging\verify-release.ps1
 - `Voicelet-<v>-win-x64-setup-online.exe`：小安装器，内置卸载器；读 manifest 下载便携 zip 作为 payload。
 - `Voicelet-<v>-win-x64-setup-full.exe`：单文件 SFX；尾部 `VLSETUP1` trailer + payload/WebView2 bundle，运行时自解压。
 - `Voicelet-<v>-win-x64-portable.zip`：单 exe + runtime/ui/loader，不含 models/data。
-- `manifest.json` / `manifest.local.json` / `SHA256SUMS.txt`。
+- `manifest.json` / `manifest.local.json` / `SHA256SUMS.txt`。`manifest.json` 里有两项资产：`kind:"payload"`（便携 ZIP，给在线安装器）和 `kind:"update"`（完整安装器，给应用内更新下载后启动）；`release_notes` 取 `release-notes.md`「这次改了什么」小节要点，供应用内更新卡片显示。
 
 完整包需要 WebView2 离线安装器：
 

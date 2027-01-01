@@ -560,8 +560,7 @@ pub fn download_update<F: FnMut(u64, u64)>(
     Ok(final_path)
 }
 
-/// 校验通过后把更新包交给安装器（只启动下载的 exe，不自行覆盖正在运行的 Voicelet）。
-pub fn launch_installer(path: &Path) -> Result<(), String> {
+fn check_installer_path(path: &Path) -> Result<(), String> {
     if !path.is_file() {
         return Err("更新包不存在，请重新下载".into());
     }
@@ -573,15 +572,58 @@ pub fn launch_installer(path: &Path) -> Result<(), String> {
     if !is_exe {
         return Err("当前更新包不是可执行的安装程序".into());
     }
-    Command::new(path)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("无法启动安装程序：{e}"))
+    Ok(())
+}
+
+/// 校验通过后把更新包交给安装器：先让调用方退出 Voicelet，约 1 秒后再由系统启动下载好的 exe
+/// （不自行覆盖正在运行的 Voicelet；这样安装器启动时不会看到 Voicelet 仍在运行而拦下安装）。
+pub fn schedule_installer_after_exit(path: &Path) -> Result<(), String> {
+    check_installer_path(path)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        // 路径走环境变量传给子进程，避免带空格/引号的路径在命令行里转义出错。
+        let script =
+            "Start-Sleep -Milliseconds 1200; Start-Process -FilePath $env:VOICELET_PENDING_INSTALLER";
+        Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                script,
+            ])
+            .env("VOICELET_PENDING_INSTALLER", path)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("无法准备启动安装程序：{e}"))
+    }
+    #[cfg(not(windows))]
+    {
+        Err("仅支持 Windows".into())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn schedule_installer_validates_path() {
+        let dir =
+            std::env::temp_dir().join(format!("voicelet-update-sched-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let missing = dir.join("missing.exe");
+        assert!(schedule_installer_after_exit(&missing).is_err());
+        let txt = dir.join("not-installer.txt");
+        std::fs::write(&txt, b"x").unwrap();
+        assert!(schedule_installer_after_exit(&txt).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn release(tag: &str, pre: bool) -> Release {
         Release {

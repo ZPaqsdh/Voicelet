@@ -1,4 +1,4 @@
-﻿param(
+param(
   [string]$Configuration = "Release",
   [string]$Out = "dist",
   [string]$Repo = "OWNER/REPO",
@@ -98,6 +98,21 @@ $shaLines | Set-Content -LiteralPath (Join-Path $dist "SHA256SUMS.txt") -Encodin
 
 $portableHash = (Get-FileHash $portableZip -Algorithm SHA256).Hash.ToLower()
 $portableSize = (Get-Item $portableZip).Length
+$fullHash = (Get-FileHash $fullExe -Algorithm SHA256).Hash.ToLower()
+$fullSize = (Get-Item $fullExe).Length
+$releaseNotes = ""
+$notesPath = Join-Path $root "packaging\release-notes.md"
+if (Test-Path -LiteralPath $notesPath) {
+  $md = Get-Content -LiteralPath $notesPath -Raw -Encoding UTF8
+  # 只写 ASCII（用 \u 转义中文），避免 Windows PowerShell 5.1 按 ANSI 读脚本时匹配不到
+  $m = [regex]::Match($md, '(?s)## \u8fd9\u6b21\u6539\u4e86\u4ec0\u4e48\s*\r?\n(.*?)(?:\r?\n## |\z)')
+  if ($m.Success) {
+    $bullets = $m.Groups[1].Value -split "\r?\n" | Where-Object { $_ -match '^\s*- ' } | ForEach-Object {
+      ([string][char]0x2022) + ' ' + ($_ -replace '^\s*- ', '' -replace '\*\*', '').Trim()
+    }
+    $releaseNotes = ($bullets -join "`n")
+  }
+}
 $manifest = [ordered]@{
   schema_version = 1
   version = $version
@@ -110,13 +125,22 @@ $manifest = [ordered]@{
       url = "https://github.com/$Repo/releases/download/$Tag/Voicelet-$version-win-x64-portable.zip"
       bytes = $portableSize
       sha256 = $portableHash
+    },
+    [ordered]@{
+      name = "Voicelet-$version-win-x64-setup-full.exe"
+      kind = "update"
+      url = "https://github.com/$Repo/releases/download/$Tag/Voicelet-$version-win-x64-setup-full.exe"
+      bytes = $fullSize
+      sha256 = $fullHash
     }
   )
+  release_notes = $releaseNotes
   notes = "Payload is the portable zip. The online installer carries the uninstaller; models are downloaded on first run."
 }
 [IO.File]::WriteAllText((Join-Path $dist "manifest.json"), ($manifest | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
 $local = $manifest
 $local.assets[0].url = ([Uri](Resolve-Path $portableZip).Path).AbsoluteUri
+$local.assets[1].url = ([Uri](Resolve-Path $fullExe).Path).AbsoluteUri
 [IO.File]::WriteAllText((Join-Path $dist "manifest.local.json"), ($local | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
 
 Write-Host "== dist =="

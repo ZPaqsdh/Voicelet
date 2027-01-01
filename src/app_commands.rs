@@ -1749,7 +1749,7 @@ impl App {
                     }));
                     return AppFlow::Continue;
                 };
-                match update::launch_installer(&path) {
+                match update::schedule_installer_after_exit(&path) {
                     Ok(()) => {
                         let version = self
                             .pending_update
@@ -1759,7 +1759,7 @@ impl App {
                         let _ = append_log(
                             &self.shared.root,
                             &format!(
-                                "[{}] [update] installer launched {}",
+                                "[{}] [update] installer scheduled after exit {}",
                                 now_cn().0,
                                 path.display()
                             ),
@@ -1767,8 +1767,10 @@ impl App {
                         self.set_update_ui(serde_json::json!({
                             "state": "installing",
                             "version": version,
-                            "message": "安装程序已启动，请按提示完成升级"
+                            "message": "正在退出 Voicelet，随后启动安装程序…"
                         }));
+                        // 先退出程序（安装器约 1 秒后由系统启动），避免安装器提示“Voicelet 正在运行”。
+                        return AppFlow::Exit;
                     }
                     Err(e) => {
                         self.set_update_ui(serde_json::json!({

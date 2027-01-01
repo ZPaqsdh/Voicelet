@@ -48,7 +48,7 @@
    ```powershell
    powershell -ExecutionPolicy Bypass -File packaging\verify-release.ps1
    ```
-   期望 `VERIFY_RELEASE_OK version=<基础版本> assets=1`；再确认便携 zip 内 `Voicelet.exe` 内嵌目标 tag、UI 含本版标记、`README.txt` 标题为 `beta <N>`。
+   期望 `VERIFY_RELEASE_OK version=<基础版本> assets=2`（便携 payload + 应用内更新用完整安装器）；再确认便携 zip 内 `Voicelet.exe` 内嵌目标 tag、UI 含本版标记、`README.txt` 标题为 `beta <N>`。
 5. **提交源码与文档**：提交信息 `release: <基础版本>-beta.<N> — <摘要>`；推送 `main`；创建并推送 tag：
    ```bash
    git push origin HEAD:main

@@ -1,4 +1,4 @@
-﻿param([string]$Dist = "dist")
+param([string]$Dist = "dist")
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
@@ -6,7 +6,7 @@ Set-Location $root
 $dist = Join-Path $root $Dist
 $manifestPath = Join-Path $dist "manifest.json"
 if (-not (Test-Path $manifestPath)) { throw "missing manifest: $manifestPath" }
-$manifest = Get-Content $manifestPath -Raw | ConvertFrom-Json
+$manifest = Get-Content $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $fail = @()
 foreach ($a in $manifest.assets) {
   $p = Join-Path $dist $a.name
