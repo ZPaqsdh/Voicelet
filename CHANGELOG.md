@@ -7,6 +7,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- **包管理器收录（2027-01-01）**：创建 Scoop 桶 `ZPaqsdh/scoop-voicelet`（`bucket/voicelet.json`，0.2.3-beta.8；安装/卸载流程在隔离 Scoop 中用同字节安装器实测通过）。向 microsoft/winget-pkgs 提交 `Voicelet.Voicelet` 0.2.3-beta.8 清单（PR #524313；1.28 schema，`winget validate --manifest` 通过；等待账号所有者签署 Microsoft CLA 后进入验证与审核）。
+- **未注册的渠道**：PyPI / npm / crates.io / Homebrew 不适用于当前 Windows 桌面程序或没有可用令牌，未创建占位包；Chocolatey 需要账号与 API key，未提交；Scoop 官方 Extras 桶不满足收录门槛（要求 100 star / 50 fork、英文文档、最新稳定版）。
+
 ## [0.2.3-beta.8] - 2027-01-01
 
 ### Added

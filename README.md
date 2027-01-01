@@ -58,6 +58,13 @@ Voicelet 是 Windows 上的本地语音输入工具。按住右 Alt 说话，松
 
 当前版本 **0.2.3-beta.8**，测试版，没有代码签名。在线安装器、完整安装器、便携 ZIP 三选一，都不含模型，第一次打开会引导下载。下载后对一下 `SHA256SUMS.txt`。
 
+也可以用 Scoop（自建桶）安装：
+
+```powershell
+scoop bucket add voicelet https://github.com/ZPaqsdh/scoop-voicelet
+scoop install voicelet
+```
+
 扩展下载：[本地词库](https://github.com/ZPaqsdh/Voicelet-packs)（`.vpack` 词包） · [DLC 增强包](https://github.com/ZPaqsdh/Voicelet-dlc)（后续增强包入口）。
 
 ## 从源码构建
