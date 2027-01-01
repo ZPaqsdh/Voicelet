@@ -463,7 +463,13 @@ impl SetupApp {
             startmenu: self.state.startmenu,
             autostart: self.state.autostart,
             installer_kind: kind.into(),
-            version: voicelet_shared::VERSION.into(),
+            version: option_env!("VOICELET_RELEASE_TAG")
+                .map(|t| {
+                    t.trim_start_matches('v')
+                        .trim_start_matches('V')
+                        .to_string()
+                })
+                .unwrap_or_else(|| voicelet_shared::VERSION.to_string()),
             cancel: None,
         })
     }

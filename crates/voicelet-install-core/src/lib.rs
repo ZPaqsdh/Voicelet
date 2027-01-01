@@ -336,6 +336,10 @@ fn write_uninstall_key(scope: &str, info: &InstallInfo, uninstall_exe: &Path) ->
             "UninstallString",
             format!("\"{}\"", uninstall_exe.display()),
         ),
+        (
+            "QuietUninstallString",
+            format!("\"{}\" --silent", uninstall_exe.display()),
+        ),
         ("NoModify", "1".into()),
         ("NoRepair", "1".into()),
     ];

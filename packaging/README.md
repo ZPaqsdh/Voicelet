@@ -31,7 +31,9 @@ powershell -ExecutionPolicy Bypass -File packaging\verify-release.ps1
 - `Voicelet-<v>-win-x64-setup-online.exe`：小安装器，内置卸载器；读 manifest 下载便携 zip 作为 payload。
 - `Voicelet-<v>-win-x64-setup-full.exe`：单文件 SFX；尾部 `VLSETUP1` trailer + payload/WebView2 bundle，运行时自解压。
 - `Voicelet-<v>-win-x64-portable.zip`：单 exe + runtime/ui/loader，不含 models/data。
-- `manifest.json` / `manifest.local.json` / `SHA256SUMS.txt`。`manifest.json` 的 `version` 写完整发布版本（如 `0.2.3-beta.7`，应用内更新检查用它比较新旧），两项资产为 `kind:"payload"`（便携 ZIP，给在线安装器）和 `kind:"update"`（完整安装器，给应用内更新下载后启动，资产文件名按基础版本 `0.2.3`）；`release_notes` 取 `release-notes.md`「这次改了什么」小节要点，供应用内更新卡片显示。
+- `manifest.json` / `manifest.local.json` / `SHA256SUMS.txt`。`manifest.json` 的 `version` 写完整发布版本（如 `0.2.3-beta.8`，应用内更新检查用它比较新旧），两项资产为 `kind:"payload"`（便携 ZIP，给在线安装器）和 `kind:"update"`（完整安装器，给应用内更新下载后启动，资产文件名按基础版本 `0.2.3`）；`release_notes` 取 `release-notes.md`「这次改了什么」小节要点，供应用内更新卡片显示。
+
+安装器静默开关（给包管理器用）：`Voicelet-<v>-win-x64-setup-full.exe --install-silent [--path=<目录>] [--data=<目录>] [--no-desktop] [--no-startmenu]`；不传 `--path` 时默认装到 `%LOCALAPPDATA%\Programs\Voicelet`，不传 `--data` 时数据放 `%LOCALAPPDATA%\Voicelet`。`uninstall.exe --silent` 静默卸载并保留用户数据；安装时写入注册表 `QuietUninstallString`。
 
 完整包需要 WebView2 离线安装器：
 

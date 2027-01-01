@@ -1,21 +1,23 @@
-# Voicelet 0.2.3 beta 7
+# Voicelet 0.2.3 beta 8
 
-0.2.3 的第七个测试版。**修复应用内更新提示把新版本显示成基础版本号的问题：现在会正确显示“发现新版本 v0.2.3-beta.7”**。应用内更新界面、红色更新提醒点、预览框抖动修复、音频不落盘、SayAll 触发修复等与 beta 6 相同。仍然没有代码签名。
+0.2.3 的第八个测试版。**为 Windows 包管理器（winget / Scoop）收录补齐安装器能力：支持默认路径静默安装、静默卸载，并在系统里登记完整测试版版本号。** 应用功能与 beta 7 相同，没有界面变更，也没有代码签名。
 
 ## 下载哪个
 
-- [在线安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.3-beta.7/Voicelet-0.2.3-win-x64-setup-online.exe)：安装时下载程序主体，需要联网。
-- [完整安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.3-beta.7/Voicelet-0.2.3-win-x64-setup-full.exe)：内置 WebView2，离线也能装，不含模型。
-- [便携 ZIP](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.3-beta.7/Voicelet-0.2.3-win-x64-portable.zip)：解压即用，不写注册表，不含模型。
+- [在线安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.3-beta.8/Voicelet-0.2.3-win-x64-setup-online.exe)：安装时下载程序主体，需要联网。
+- [完整安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.3-beta.8/Voicelet-0.2.3-win-x64-setup-full.exe)：内置 WebView2，离线也能装，不含模型。
+- [便携 ZIP](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.3-beta.8/Voicelet-0.2.3-win-x64-portable.zip)：解压即用，不写注册表，不含模型。
 
 三个包都不带模型，第一次打开会引导下载。
 
 ## 这次改了什么
 
-- **更新提示正确显示测试版版本号**：应用内检查更新发现新版本时会显示完整版本号（例如 v0.2.3-beta.7），不再只显示基础版本号 0.2.3；下载的更新包仍是完整安装器，校验方式不变。
-- **本版同时用于验证真实上线源更新检查**：beta 6 的应用内更新可以从 GitHub 真实 Release 查到本版本，并带上更新说明、包大小与 SHA-256。
-- **其余同 beta 6**：应用内更新界面（检查更新、更新说明卡片、应用内下载进度与网速、取消、SHA-256 校验、退出 Voicelet 并安装）、关于右上角红色更新提醒点、预览框不再整排抖动、说话音频不再落盘、SayAll 自动听触发更稳、关闭 SayAll 后顶栏显示立即恢复。
-- **版本**：0.2.3 beta 7。
+- **安装器支持默认路径静默安装**：完整安装器带 `--install-silent` 时，不再必须传 `--path`；默认装到 `%LOCALAPPDATA%\Programs\Voicelet`，数据放在 `%LOCALAPPDATA%\Voicelet`，便于 winget / Scoop 这类包管理器无人值守安装。交互安装流程不变。
+- **支持静默卸载**：`uninstall.exe --silent` 会移除程序、快捷方式和卸载登记，默认保留配置/历史/模型；安装时同时写入注册表 `QuietUninstallString`，供 winget 静默卸载使用。Windows“设置 → 应用”里手动卸载照旧弹确认。
+- **系统里登记完整版本号**：安装信息与卸载登记（应用和功能）里的版本改为完整发布版本（例如 `0.2.3-beta.8`），不再只写基础版本 `0.2.3`。
+- **本版用途**：为 winget、Scoop 等包管理器收录 Voicelet 做准备（收录审核由各包源决定，不保证随本版立即上架）。
+- **其余同 beta 7**：应用内更新（含版本号修复）、红色更新提醒点、预览框抖动修复、音频不落盘、SayAll 触发修复等均不变。
+- **版本**：0.2.3 beta 8。
 
 ## 这次能用什么
 

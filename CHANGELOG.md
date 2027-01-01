@@ -7,6 +7,18 @@
 
 ## [Unreleased]
 
+## [0.2.3-beta.8] - 2027-01-01
+
+### Added
+
+- **安装器静默安装/静默卸载（为 winget、Scoop 收录做准备）**：`crates/voicelet-installer/src/main.rs` 的 `--install-silent` 在未传 `--path` 时默认装到 `%LOCALAPPDATA%\Programs\Voicelet`（数据默认 `%LOCALAPPDATA%\Voicelet`），不再强制要求 `--path`；`crates/voicelet-uninstaller/src/main.rs` 新增 `--silent`（保留用户数据，删除程序/快捷方式/卸载登记，清掉残留程序目录）；`crates/voicelet-install-core/src/lib.rs` 注册表新增 `QuietUninstallString`（`uninstall.exe --silent`）。
+- **安装登记写完整发布版本号**：安装器与交互安装窗口的 `version` 优先取 `VOICELET_RELEASE_TAG`（去前缀 v），安装信息与 ARP `DisplayVersion` 显示完整测试版号（如 `0.2.3-beta.8`），便于包管理器识别已安装版本；未设置环境变量时回退基础版本 `0.2.3`。
+
+### Changed
+
+- 文档与版本标识同步 beta 8（README、docs/README.txt、packaging/release-notes.md、packaging/README.md）。
+- 本版用于 winget / Scoop 清单收录与真实包管理器安装验证；应用功能与 beta 7 相同。
+
 ## [0.2.3-beta.7] - 2027-01-01
 
 ### Fixed

@@ -21,11 +21,41 @@ fn main() -> anyhow::Result<()> {
         voicelet_install_core::uninstall(&root, keep, &current)?;
         return Ok(());
     }
+    if args.get(1).map(|s| s.as_str()) == Some("--purge") {
+        let root = args
+            .get(2)
+            .map(PathBuf::from)
+            .ok_or_else(|| anyhow::anyhow!("缺少程序根"))?;
+        for _ in 0..40 {
+            if !root.exists() {
+                break;
+            }
+            let _ = std::fs::remove_dir_all(&root);
+            if !root.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(150));
+        }
+        return Ok(());
+    }
 
     let program_root = std::env::current_exe()?
         .parent()
         .map(Path::to_path_buf)
         .ok_or_else(|| anyhow::anyhow!("无法定位程序目录"))?;
+    if args.get(1).map(|s| s.as_str()) == Some("--silent") {
+        let info = voicelet_shared::paths::read_install_info(&program_root)
+            .ok_or_else(|| anyhow::anyhow!("找不到 install.json，无法卸载"))?;
+        let current = std::env::current_exe()?;
+        let keep_data = true;
+        if info.scope == "all-users" && !elevated() {
+            relaunch_cleanup_elevated(&program_root, keep_data)?;
+        } else {
+            voicelet_install_core::uninstall(&program_root, keep_data, &current)?;
+            spawn_purge(&program_root)?;
+        }
+        return Ok(());
+    }
     if voicelet_shared::paths::read_install_info(&program_root).is_none() {
         msg(
             "找不到 install.json；请从程序目录运行卸载器。",
@@ -45,6 +75,20 @@ fn main() -> anyhow::Result<()> {
     } else {
         voicelet_install_core::relaunch_cleanup(&program_root, keep_data)?;
     }
+    Ok(())
+}
+
+fn spawn_purge(program_root: &Path) -> anyhow::Result<()> {
+    let current = std::env::current_exe()?;
+    let temp = std::env::temp_dir().join(format!(
+        "voicelet-uninstall-purge-{}.exe",
+        std::process::id()
+    ));
+    std::fs::copy(&current, &temp)?;
+    std::process::Command::new(&temp)
+        .arg("--purge")
+        .arg(program_root)
+        .spawn()?;
     Ok(())
 }
 
