@@ -115,7 +115,8 @@ if (Test-Path -LiteralPath $notesPath) {
 }
 $manifest = [ordered]@{
   schema_version = 1
-  version = $version
+  # manifest version = full release version (e.g. 0.2.3-beta.7); asset filenames still use base $version.
+  version = $Tag.TrimStart('v', 'V')
   channel = $Channel
   min_webview2 = "100.0.0"
   assets = @(

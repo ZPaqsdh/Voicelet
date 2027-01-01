@@ -7,6 +7,16 @@
 
 ## [Unreleased]
 
+## [0.2.3-beta.7] - 2027-01-01
+
+### Fixed
+
+- **应用内更新把测试版显示成基础版本号**：`packaging/build.ps1` 生成的 `manifest.json` 里 `version` 原为 Cargo 基础版本（`0.2.3`），应用内检查更新会提示“发现新版本 v0.2.3”，连 `v0.2.3-beta.7` 也会被显示成 `0.2.3`。现改为写入完整发布版本（`-Tag` 去掉前缀 `v`，如 `0.2.3-beta.7`）；三件包文件名与资产 URL 仍按基础版本 `0.2.3`。`packaging/verify-release.ps1` 改为从 `Cargo.toml` 读取基础版本校验三件包文件名，不再依赖 `manifest.version`。验证：`cargo test --release` 186 passed；`verify-release` → `VERIFY_RELEASE_OK version=0.2.3-beta.7 assets=2`；G0 `RUN_ALL_PASS`。
+
+### Changed
+
+- **更新检查验证版**：相对 beta 6 界面与功能无改动；在真实上线仓库（GitHub Release `v0.2.3-beta.7`）验证 beta 6 应用内更新可以查到本版本，并返回版本号、更新说明、资产地址/大小与 SHA-256。
+
 ## [0.2.3-beta.6] - 2027-01-01
 
 ### Changed

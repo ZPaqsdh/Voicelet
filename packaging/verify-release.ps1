@@ -8,6 +8,9 @@ $manifestPath = Join-Path $dist "manifest.json"
 if (-not (Test-Path $manifestPath)) { throw "missing manifest: $manifestPath" }
 $manifest = Get-Content $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $fail = @()
+$toml = Get-Content (Join-Path $root "Cargo.toml") -Raw -Encoding UTF8
+$baseVersion = [regex]::Match($toml, '(?ms)^\[package\].*?^version\s*=\s*"([^"]+)"').Groups[1].Value
+if (-not $baseVersion) { $fail += "cannot read base version from Cargo.toml" }
 foreach ($a in $manifest.assets) {
   $p = Join-Path $dist $a.name
   if (-not (Test-Path $p)) { $fail += "missing asset: $($a.name)"; continue }
@@ -16,9 +19,9 @@ foreach ($a in $manifest.assets) {
   $hash = (Get-FileHash $p -Algorithm SHA256).Hash.ToLower()
   if ($a.sha256 -and $hash -ne $a.sha256) { $fail += "sha256 mismatch: $($a.name)" }
 }
-$online = Join-Path $dist ("Voicelet-" + $manifest.version + "-win-x64-setup-online.exe")
-$full = Join-Path $dist ("Voicelet-" + $manifest.version + "-win-x64-setup-full.exe")
-$portable = Join-Path $dist ("Voicelet-" + $manifest.version + "-win-x64-portable.zip")
+$online = Join-Path $dist ("Voicelet-" + $baseVersion + "-win-x64-setup-online.exe")
+$full = Join-Path $dist ("Voicelet-" + $baseVersion + "-win-x64-setup-full.exe")
+$portable = Join-Path $dist ("Voicelet-" + $baseVersion + "-win-x64-portable.zip")
 foreach ($p in @($online, $full, $portable)) {
   if (-not (Test-Path $p)) { $fail += "missing release asset: $p" }
 }

@@ -1,23 +1,21 @@
-# Voicelet 0.2.3 beta 6
+# Voicelet 0.2.3 beta 7
 
-0.2.3 的第六个测试版。**点更新不用再跳网页：应用内就能检查、看更新说明、下载并校验新版本；预览框文字不再整排抖动、说话音频不再落盘、SayAll 自动听触发更稳**。仍然没有代码签名。
+0.2.3 的第七个测试版。**修复应用内更新提示把新版本显示成基础版本号的问题：现在会正确显示“发现新版本 v0.2.3-beta.7”**。应用内更新界面、红色更新提醒点、预览框抖动修复、音频不落盘、SayAll 触发修复等与 beta 6 相同。仍然没有代码签名。
 
 ## 下载哪个
 
-- [在线安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.3-beta.6/Voicelet-0.2.3-win-x64-setup-online.exe)：安装时下载程序主体，需要联网。
-- [完整安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.3-beta.6/Voicelet-0.2.3-win-x64-setup-full.exe)：内置 WebView2，离线也能装，不含模型。
-- [便携 ZIP](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.3-beta.6/Voicelet-0.2.3-win-x64-portable.zip)：解压即用，不写注册表，不含模型。
+- [在线安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.3-beta.7/Voicelet-0.2.3-win-x64-setup-online.exe)：安装时下载程序主体，需要联网。
+- [完整安装器](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.3-beta.7/Voicelet-0.2.3-win-x64-setup-full.exe)：内置 WebView2，离线也能装，不含模型。
+- [便携 ZIP](https://github.com/ZPaqsdh/Voicelet/releases/download/v0.2.3-beta.7/Voicelet-0.2.3-win-x64-portable.zip)：解压即用，不写注册表，不含模型。
 
 三个包都不带模型，第一次打开会引导下载。
 
 ## 这次改了什么
 
-- **应用内更新（不再跳网页）**：关于页可以开关“自动检查更新”、手动点“检查更新”；发现新版本后会显示版本、大小和更新说明，点「立即更新」直接在应用里下载（进度、速度、可取消），下载完自动校验大小和 SHA-256；校验通过后点「退出 Voicelet 并安装」——Voicelet 先退出，约 1 秒后系统会启动下载好的安装程序，由安装程序完成升级。也可以选「稍后提醒」或「跳过此版本」。有更新时，左侧「关于」导航右上角还会出现一个红色小圆点提醒（像未读消息一样），点开「关于」后会自动消失。
-- **预览框不再“整排字一起抖”**：之前正文已经生成的非加粗旧字也会跟着上下跳 1 像素，而且时有时无；现在只有末尾最新 3 个字轻微抖动，最新 5 个字加粗，最新 2 个字模糊，其余旧字完全静止。长句换行、3 行内滚动和终稿切换保持原样。
-- **说话音频不再落盘**：识别改为全程内存处理，不再写 `last.wav`、拒稿留样等音频/旁证文件；启动时会清理旧版留下的这类文件。本机数据目录里不再出现说话录音文件。
-- **SayAll 自动听触发更稳**：配合 SayAll 使用时，CABLE 语音流一出现就自动开始录音，不再等音量超过某个门槛；声音轻、开口晚也能及时起录。
-- **关闭 SayAll 后顶栏显示立即恢复**：关掉 SayAll 模式后，顶栏会马上变回你设置的热键提示（例如“右Alt 按住”），不用重启。
-- **版本**：0.2.3 beta 6（只进测试版序号，基础版本 0.2.3 不变）。
+- **更新提示正确显示测试版版本号**：应用内检查更新发现新版本时会显示完整版本号（例如 v0.2.3-beta.7），不再只显示基础版本号 0.2.3；下载的更新包仍是完整安装器，校验方式不变。
+- **本版同时用于验证真实上线源更新检查**：beta 6 的应用内更新可以从 GitHub 真实 Release 查到本版本，并带上更新说明、包大小与 SHA-256。
+- **其余同 beta 6**：应用内更新界面（检查更新、更新说明卡片、应用内下载进度与网速、取消、SHA-256 校验、退出 Voicelet 并安装）、关于右上角红色更新提醒点、预览框不再整排抖动、说话音频不再落盘、SayAll 自动听触发更稳、关闭 SayAll 后顶栏显示立即恢复。
+- **版本**：0.2.3 beta 7。
 
 ## 这次能用什么
 
